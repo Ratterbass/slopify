@@ -34,6 +34,15 @@ Addresses (`PUBLIC_URL`, `LIDARR_URL`, `SLSKD_URL`, `SOULARR_URL`, `BRAIN_URL`):
 | `ADMIN_USER` / `ADMIN_PASS` | `admin` / `admin` | First account; password change forced on first login |
 | `LOG_LEVEL` | `info` | Fastify log level |
 | `TRUST_PROXY` | `1` | How many proxy hops to trust for the client IP (`true`/`false`/hop count). Keep `1` behind a single nginx; rate limits key on the resulting IP. |
+| `SHARE_PATH_PREFIX` | `/share` | Prefix for public share pages and their scoped metadata/media routes. |
+| `SHARE_MAX_LIFETIME_DAYS` | `365` | Maximum lifetime accepted for a share; every share has an expiry. |
+| `SHARE_STREAM_BITRATE` | `320` | Progressive MP3 bitrate in kbps for public playback (64–320). |
+| `SHARE_CLEANUP_INTERVAL_MS` | `3600000` | How often expired and revoked shares are permanently removed. Cleanup also runs on startup. |
+| `SHARE_PASSWORD_ATTEMPTS` | `10` | Password submissions allowed per client IP per minute. |
+| `SHARE_RATE_MAX` | `2400` | General public share requests per client IP per minute. |
+| `SHARE_STREAM_CONCURRENCY` / `SHARE_STREAM_PER_IP` | `4` / `2` | Simultaneous public transcodes globally and per IP. |
+| `SHARE_DOWNLOAD_CONCURRENCY` | `2` | Simultaneous album/playlist zip downloads globally (one per IP). |
+| `SHARE_MAX_ZIP_BYTES` / `SHARE_MAX_ZIP_MS` | `2147483648` / `1800000` | Album/playlist zip size and generation-time guards. |
 | `LOGIN_RATE_MAX` | `10` | Login attempts per IP per minute |
 | `RATE_MAX` | `600` | All API requests per IP per minute |
 | `SPEAKERS` | `1` | Speaker discovery: Chromecast, BluOS, Sonos / DLNA, AirPlay, Roku (needs host networking in Docker); `0` = off |

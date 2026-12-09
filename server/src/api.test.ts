@@ -186,6 +186,45 @@ describe('streaming', () => {
   }, 60000);
 });
 
+describe('public shares', () => {
+  it('creates expiring scoped shares, tracks one play start, and hides unrelated tracks', async () => {
+    const album = (await get('/api/albums?limit=100')).json().items[0];
+    const ids = (await get(`/api/albums/${album.id}`)).json().tracks.map((t: any) => t.id);
+    const unrelated = (await get('/api/albums?limit=100')).json().items.find((a: any) => a.id !== album.id);
+    const otherId = (await get(`/api/albums/${unrelated.id}`)).json().tracks[0].id;
+    const made = await send('POST', '/api/shares', { resourceType: 'track', resourceId: ids[0], expiresAt: Date.now() + 86400000 });
+    expect(made.statusCode).toBe(200);
+    const token = made.json().token;
+    expect(token.length).toBeGreaterThanOrEqual(22);
+    expect(made.json().allowDownload).toBe(false);
+    const listing = await app.inject({ method: 'GET', url: `/share/api/${token}` });
+    expect(listing.statusCode).toBe(200);
+    expect(listing.json().items.map((t: any) => t.id)).toEqual([ids[0]]);
+    expect((await app.inject({ method: 'POST', url: `/share/api/${token}/play/${otherId}` })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: `/share/api/${token}/play/${ids[0]}` })).statusCode).toBe(200);
+    const fresh = await app.inject({ method: 'POST', url: `/share/api/${token}/play/${ids[0]}` });
+    expect(fresh.statusCode).toBe(200); // a separate play action counts once
+    expect((await get('/api/shares')).json().items.find((s: any) => s.token === token).playCount).toBe(2);
+    const expired = await send('PATCH', `/api/shares/${made.json().id}`, { expiresAt: Date.now() + 86400000, revoked: true });
+    expect(expired.statusCode).toBe(200);
+    const gone = await app.inject({ method: 'GET', url: `/share/api/${token}` });
+    expect(gone.statusCode).toBe(404);
+    expect(gone.json()).toEqual({ error: 'unavailable' });
+    expect((await app.inject({ method: 'GET', url: '/share/api/unknown' })).json()).toEqual(gone.json());
+    expect((await send('POST', '/api/shares', { resourceType: 'album', resourceId: album.id, expiresAt: Date.now() + 1000 * 86400000 })).statusCode).toBe(400);
+  });
+  it('uses the existing Argon2 password scheme and scopes the password cookie', async () => {
+    const album = (await get('/api/albums?limit=1')).json().items[0];
+    const made = await send('POST', '/api/shares', { resourceType: 'album', resourceId: album.id, expiresAt: Date.now() + 86400000, password: 'secret-share-pass' });
+    const token = made.json().token;
+    expect((await app.inject({ method: 'GET', url: `/share/api/${token}` })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'POST', url: `/share/api/${token}/unlock`, payload: { password: 'wrong' } })).statusCode).toBe(401);
+    const unlocked = await app.inject({ method: 'POST', url: `/share/api/${token}/unlock`, payload: { password: 'secret-share-pass' } });
+    expect(unlocked.statusCode).toBe(200);
+    expect(String(unlocked.headers['set-cookie'])).toContain(`Path=/share/api/${token}`);
+  });
+});
+
 describe('likes, playlists, plays, home, prefs', () => {
   let ids: string[] = [];
   beforeAll(async () => { const a = (await get('/api/albums?limit=1')).json().items[0]; ids = (await get(`/api/albums/${a.id}`)).json().tracks.map((t: any) => t.id); });
