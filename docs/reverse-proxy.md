@@ -21,6 +21,68 @@ Keep speakers on the LAN address: `PUBLIC_URL` is what Chromecast and BluOS
 speakers fetch audio from, and it should stay the server's LAN address even
 when you use a public hostname in the apps.
 
+## Public shares
+
+Public player and scoped media endpoints are all below `SHARE_PATH_PREFIX`
+(default `/share`). Point `PUBLIC_URL` at the public HTTPS address so generated
+links and Open Graph URLs work outside the LAN. Keep this location
+unbuffered: stream responses are progressive and album/playlist archives are
+streamed. The app itself enforces per-client limits using `TRUST_PROXY`; proxy
+limits below are an additional coarse guard. Do not cache HTML or share API
+responses, since passwords, expiry, revocation and play limits are checked at
+request time. Cover responses are scoped too and intentionally not immutable.
+
+Example nginx location (inside the `server` block above):
+
+```nginx
+location ^~ /share/ {
+    proxy_pass http://192.168.1.10:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_read_timeout 30m;
+    add_header X-Robots-Tag "noindex, nofollow" always;
+}
+```
+
+Caddy can route the prefix separately without stripping it:
+
+```caddy
+music.example.com {
+    @shares path /share/*
+    handle @shares {
+        reverse_proxy 192.168.1.10:8080 {
+            flush_interval -1
+        }
+    }
+    handle {
+        reverse_proxy 192.168.1.10:8080 {
+            flush_interval -1
+        }
+    }
+}
+```
+
+For Traefik, add a dedicated router and attach the same service; a rate-limit
+middleware can be scoped to that router. Keep the path unchanged:
+
+```yaml
+labels:
+  - traefik.http.routers.slopify-share.rule=Host(`music.example.com`) && PathPrefix(`/share/`)
+  - traefik.http.routers.slopify-share.entrypoints=websecure
+  - traefik.http.routers.slopify-share.tls=true
+  - traefik.http.routers.slopify-share.service=slopify
+  - traefik.http.routers.slopify-share.middlewares=share-limit
+  - traefik.http.middlewares.share-limit.ratelimit.average=40
+  - traefik.http.middlewares.share-limit.ratelimit.period=1s
+```
+
+Adjust the proxy limit for your audience; Slopify's own limit is the
+configurable `SHARE_RATE_MAX` and is substantially more generous to support
+cover, lyrics and audio requests from ordinary listeners.
+
 ## Caddy
 
 Caddy handles HTTPS certificates, WebSockets and forwarded headers on its own:

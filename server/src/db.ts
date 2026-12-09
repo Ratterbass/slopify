@@ -361,6 +361,27 @@ export const MIGRATIONS: string[] = [
     token TEXT NOT NULL
   );
   `,
+  // 41: expiring, scoped public shares. Play sessions make play accounting
+  // idempotent across retries, seeks, and media range requests.
+  `
+  CREATE TABLE shares (
+    id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE, resource_type TEXT NOT NULL CHECK(resource_type IN ('track','album','playlist')),
+    resource_id TEXT NOT NULL, description TEXT, expires_at INTEGER NOT NULL,
+    allow_download INTEGER NOT NULL DEFAULT 0, allow_original INTEGER NOT NULL DEFAULT 0,
+    password_hash TEXT, max_plays INTEGER, play_count INTEGER NOT NULL DEFAULT 0,
+    view_count INTEGER NOT NULL DEFAULT 0, last_accessed_at INTEGER, revoked_at INTEGER
+  );
+  CREATE INDEX shares_token ON shares(token);
+  CREATE INDEX shares_owner ON shares(owner_user_id, created_at DESC);
+  CREATE INDEX shares_expiry ON shares(expires_at, revoked_at);
+  CREATE TABLE share_play_sessions (
+    id TEXT PRIMARY KEY, share_id TEXT NOT NULL REFERENCES shares(id) ON DELETE CASCADE,
+    track_id TEXT NOT NULL, created_at INTEGER NOT NULL, ip_key TEXT NOT NULL
+  );
+  CREATE INDEX share_play_sessions_share ON share_play_sessions(share_id, created_at);
+  `,
 ];
 
 export type DB = Database.Database;

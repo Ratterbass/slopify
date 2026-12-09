@@ -39,6 +39,7 @@ import { defaultServerName, registerServerInfo } from './advertise.js';
 import { registerAddresses } from './addresses.js';
 import { registerDemo } from './demo.js';
 import { registerReports } from './reports.js';
+import { registerShares } from './shares.js';
 
 // The release this server is: SLOPIFY_VERSION, stamped into the image by the
 // Dockerfile (the tag, or main-<commit>), else package.json in development.
@@ -105,6 +106,7 @@ export async function buildServer(opts: BuildOptions = {}) {
   registerAuth(app, db);
   registerDemo(app, db, { enabled: opts.demo ?? config.demo, template: config.adminUser });
   registerLibrary(app, db, cacheDir);
+  registerShares(app, db, musicDir);
   registerRadio(app, db);
   const songCache = new SongCache(db, cacheDir, config.songCacheGb * 1e9, (m) => app.log.warn(m));
   // A song the library lists on the NAS but the ingest has not copied yet is read from the SSD drop folder.

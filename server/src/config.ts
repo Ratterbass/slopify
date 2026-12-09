@@ -60,6 +60,21 @@ export const config = {
   // unless nginx forwards CF-Connecting-IP — out of scope here.
   trustProxy: ((v: string): boolean | number => v === 'true' ? true : v === 'false' ? false : Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : 1)(env('TRUST_PROXY', '1')),
   publicUrl: serviceUrl(env('PUBLIC_URL', '')),
+  // Public share links are always bounded in lifetime. Prefix stays separate
+  // from /api so a reverse proxy can apply dedicated caching and limits.
+  shares: {
+    prefix: `/${env('SHARE_PATH_PREFIX', '/share').split('/').filter(Boolean).join('/')}`,
+    maxLifetimeDays: Math.max(1, Number(env('SHARE_MAX_LIFETIME_DAYS', '365')) || 365),
+    streamBitrate: Math.min(320, Math.max(64, Number(env('SHARE_STREAM_BITRATE', '320')) || 320)),
+    cleanupEveryMs: Math.max(60000, Number(env('SHARE_CLEANUP_INTERVAL_MS', '3600000')) || 3600000),
+    passwordAttempts: Math.max(1, Number(env('SHARE_PASSWORD_ATTEMPTS', '10')) || 10),
+    publicRateMax: Math.max(100, Number(env('SHARE_RATE_MAX', '2400')) || 2400),
+    streamConcurrency: Math.max(1, Number(env('SHARE_STREAM_CONCURRENCY', '4')) || 4),
+    streamPerIp: Math.max(1, Number(env('SHARE_STREAM_PER_IP', '2')) || 2),
+    downloadConcurrency: Math.max(1, Number(env('SHARE_DOWNLOAD_CONCURRENCY', '2')) || 2),
+    maxZipBytes: Math.max(1, Number(env('SHARE_MAX_ZIP_BYTES', String(2 * 1024 ** 3))) || 2 * 1024 ** 3),
+    maxZipMs: Math.max(60000, Number(env('SHARE_MAX_ZIP_MS', '1800000')) || 1800000),
+  },
   adminUser: env('ADMIN_USER', 'admin'),
   adminPass: env('ADMIN_PASS', 'admin'),
   logLevel: env('LOG_LEVEL', 'info'),

@@ -6,6 +6,7 @@ import { useLiked } from '../api/likes.js';
 import { useDownloaded } from '../api/offline.js';
 import { useOfflineMode } from '../offline/net.js';
 import { t } from '../i18n.js';
+import { loadSession } from '../api/slopify.js';
 
 // True on the phone layout (the same breakpoint as app.css's phone block), so
 // components can gate phone-only markup without a prop threaded from App.
@@ -44,8 +45,24 @@ export function usePhone() {
 export const linkBase = () => String(window.slopifyShell?.main || window.location.origin).replace(/\/+$/, '');
 export const shareUrl = (kind, id) => { const u = new URL(`${linkBase()}/`); u.searchParams.set(kind, id); return u.toString(); };
 export async function shareItem({ kind, id, title, by }) {
-  const url = shareUrl(kind, id);
+  const session = loadSession();
   const toast = (m) => window.dispatchEvent(new CustomEvent('slopify:toast', { detail: m }));
+  if (!session?.token || !['track', 'album', 'playlist'].includes(kind)) { toast(t('Sign in to create a share')); return; }
+  // Keep the first action quick while offering a bounded default. The My
+  // shares screen can adjust expiry and permissions after creation.
+  const daysText = window.prompt(t('Share link lifetime in days (1–365)'), '7');
+  if (daysText == null) return;
+  const days = Math.max(1, Math.min(365, Number(daysText) || 7));
+  const download = window.confirm(t('Allow downloads for this share?'));
+  const original = window.confirm(t('Allow original quality for this share?'));
+  const password = window.prompt(t('Optional share password (leave blank for none)'), '') || null;
+  const r = await fetch(`${String(session.baseUrl || '').replace(/\/+$/, '')}/api/shares`, {
+    method: 'POST', headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resourceType: kind, resourceId: id, expiresAt: Date.now() + days * 86400000, allowDownload: download, allowOriginal: original, password }),
+  });
+  if (!r.ok) { toast(t('Could not create the share')); return; }
+  const share = await r.json();
+  const url = share.url?.startsWith('http') ? share.url : `${linkBase()}${share.url || share.path}`;
   try {
     const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     if (coarse && navigator.share) { await navigator.share({ title: by ? `${title} — ${by}` : title, url }); return; }
