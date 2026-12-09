@@ -104,11 +104,12 @@ async function scan(db: DB, opts: ScanOptions, t0: number, scanId: number): Prom
   const coverHashByFile = new Map<string, string>();
   let files = 0, added = 0, changed = 0;
 
-  const upsertTrack = db.prepare(`INSERT INTO tracks (id, path, mtime, size, title, artist, artists, artist_ids, album_id, album, album_artist, track_no, disc_no, year, genres, duration_ms, codec, bitrate, sample_rate, bit_depth, channels, jf_id, added_at)
-    VALUES (@id, @path, @mtime, @size, @title, @artist, @artists, @artist_ids, @album_id, @album, @album_artist, @track_no, @disc_no, @year, @genres, @duration_ms, @codec, @bitrate, @sample_rate, @bit_depth, @channels, @jf_id, @added_at)
+  const upsertTrack = db.prepare(`INSERT INTO tracks (id, path, mtime, size, title, artist, artists, artist_ids, album_id, album, album_artist, track_no, disc_no, year, genres, duration_ms, codec, bitrate, sample_rate, bit_depth, channels, jf_id, mbid, release_mbid, release_group_mbid, isrc, share_ids_scanned, added_at)
+    VALUES (@id, @path, @mtime, @size, @title, @artist, @artists, @artist_ids, @album_id, @album, @album_artist, @track_no, @disc_no, @year, @genres, @duration_ms, @codec, @bitrate, @sample_rate, @bit_depth, @channels, @jf_id, @mbid, @release_mbid, @release_group_mbid, @isrc, 1, @added_at)
     ON CONFLICT(id) DO UPDATE SET path=excluded.path, mtime=excluded.mtime, size=excluded.size, title=excluded.title, artist=excluded.artist, artists=excluded.artists, artist_ids=excluded.artist_ids,
       album_id=excluded.album_id, album=excluded.album, album_artist=excluded.album_artist, track_no=excluded.track_no, disc_no=excluded.disc_no, year=excluded.year, genres=excluded.genres,
-      duration_ms=excluded.duration_ms, codec=excluded.codec, bitrate=excluded.bitrate, sample_rate=excluded.sample_rate, bit_depth=excluded.bit_depth, channels=excluded.channels, jf_id=excluded.jf_id`);
+      duration_ms=excluded.duration_ms, codec=excluded.codec, bitrate=excluded.bitrate, sample_rate=excluded.sample_rate, bit_depth=excluded.bit_depth, channels=excluded.channels, jf_id=excluded.jf_id,
+      mbid=COALESCE(excluded.mbid,tracks.mbid), release_mbid=COALESCE(excluded.release_mbid,tracks.release_mbid), release_group_mbid=COALESCE(excluded.release_group_mbid,tracks.release_group_mbid), isrc=COALESCE(excluded.isrc,tracks.isrc), share_ids_scanned=1`);
   const upsertAlbum = db.prepare(`INSERT INTO albums (id, name, artist_id, artist, year, dir, cover_hash, added_at, sort_name) VALUES (@id, @name, @artist_id, @artist, @year, @dir, @cover_hash, @added_at, @sort_name)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name, artist_id=excluded.artist_id, artist=excluded.artist, year=COALESCE(excluded.year, albums.year), dir=excluded.dir, cover_hash=COALESCE(excluded.cover_hash, albums.cover_hash), sort_name=excluded.sort_name`);
   const upsertArtist = db.prepare(`INSERT INTO artists (id, name, sort_name) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, sort_name=excluded.sort_name`);
@@ -162,6 +163,14 @@ async function scan(db: DB, opts: ScanOptions, t0: number, scanId: number): Prom
       // missing head) can matter. Lyrics once in the database live there; not
       // re-reading sidecars keeps a walk over a NAS to one stat per song.
       seenIds.add(prev.id);
+      const ids = db.prepare('SELECT share_ids_scanned FROM tracks WHERE id=?').get(prev.id) as any;
+      if (ids && !ids.share_ids_scanned) {
+        try {
+          const tags = (await parseFile(file, { duration: false, skipCovers: true })).common as any;
+          db.prepare(`UPDATE tracks SET mbid=COALESCE(?,mbid),release_mbid=COALESCE(?,release_mbid),release_group_mbid=COALESCE(?,release_group_mbid),isrc=COALESCE(?,isrc),share_ids_scanned=1 WHERE id=?`)
+            .run(tags.musicbrainz_recordingid || tags.musicbrainz_trackid || null, tags.musicbrainz_albumid || null, tags.musicbrainz_releasegroupid || null, Array.isArray(tags.isrc) ? tags.isrc[0] : tags.isrc || null, prev.id);
+        } catch (e: any) { log(`MusicBrainz tags failed ${file}: ${e.message}`); db.prepare('UPDATE tracks SET share_ids_scanned=1 WHERE id=?').run(prev.id); }
+      }
       if (!db.prepare('SELECT 1 FROM lyrics WHERE track_id = ?').get(prev.id)) await syncSidecar(db, prev.id, file, upsertLyrics);
       if (opts.heads && !headOf(db, opts.heads.cacheDir, prev.id, st.size)) {
         const d = (db.prepare('SELECT duration_ms FROM tracks WHERE id = ?').get(prev.id) as any)?.duration_ms ?? 0;
@@ -212,7 +221,12 @@ async function scan(db: DB, opts: ScanOptions, t0: number, scanId: number): Prom
         album_id: alId, album, album_artist: albumArtist, track_no: c.track?.no ?? null, disc_no: c.disk?.no ?? null, year: c.year ?? null,
         genres: JSON.stringify(c.genre ?? []), duration_ms: checkedLength(db, id) ?? Math.round((meta.format.duration ?? 0) * 1000), codec: meta.format.codec ?? null,
         bitrate: meta.format.bitrate ? Math.round(meta.format.bitrate) : null, sample_rate: meta.format.sampleRate ?? null, bit_depth: meta.format.bitsPerSample ?? null, channels: meta.format.numberOfChannels ?? null,
-        jf_id: jfId, added_at: prev ? (db.prepare('SELECT added_at FROM tracks WHERE id = ?').get(id) as any)?.added_at ?? now : now,
+        jf_id: jfId,
+        mbid: (c as any).musicbrainz_recordingid || (c as any).musicbrainz_trackid || null,
+        release_mbid: (c as any).musicbrainz_albumid || null,
+        release_group_mbid: (c as any).musicbrainz_releasegroupid || null,
+        isrc: Array.isArray((c as any).isrc) ? (c as any).isrc[0] : (c as any).isrc || null,
+        added_at: prev ? (db.prepare('SELECT added_at FROM tracks WHERE id = ?').get(id) as any)?.added_at ?? now : now,
       });
     });
     // Same path, different audio (a re-rip): the old row steps off the path
