@@ -14,12 +14,13 @@ beforeAll(async()=>{
   app=await buildServer({dataDir:data,musicDir:music,speakers:false});
   db().prepare('UPDATE users SET must_change_pw=0').run();
   const file=path.join(music,'song.flac');fs.writeFileSync(file,Buffer.from('fixture audio'));
+  const mp3=path.join(music,'other.mp3');fs.writeFileSync(mp3,Buffer.from('fixture audio'));
   db().prepare('INSERT INTO artists(id,name,sort_name) VALUES(?,?,?)').run('d'.repeat(32),'Artist','artist');
   db().prepare('INSERT INTO albums(id,name,artist_id,artist,dir,added_at,sort_name) VALUES(?,?,?,?,?,?,?)').run(album,'Album','d'.repeat(32),'Artist',music,Date.now(),'album');
-  const insert=db().prepare(`INSERT INTO tracks(id,path,mtime,size,title,artist,artists,artist_ids,album_id,album,album_artist,genres,duration_ms,added_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
-  insert.run(track,file,Date.now(),13,'Song','Artist','["Artist"]','["dddddddddddddddddddddddddddddddd"]',album,'Album','Artist','[]',1000,Date.now());
-  insert.run(other,path.join(music,'other.mp3'),Date.now(),13,'Other','Other Artist','["Other Artist"]','["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]',album,'Album','Artist','[]',1000,Date.now());
+  const insert=db().prepare(`INSERT INTO tracks(id,path,mtime,size,title,artist,artists,artist_ids,album_id,album,album_artist,genres,duration_ms,added_at,codec)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  insert.run(track,file,Date.now(),13,'Song','Artist','["Artist"]','["dddddddddddddddddddddddddddddddd"]',album,'Album','Artist','[]',1000,Date.now(),'FLAC');
+  insert.run(other,mp3,Date.now(),13,'Other','Other Artist','["Other Artist"]','["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]',album,'Album','Artist','[]',1000,Date.now(),'MPEG 1 Layer 3');
   adminToken=(await app.inject({method:'POST',url:'/api/auth/login',payload:{username:'admin',password:'admin'}})).json().token;
 },30000);
 afterAll(async()=>{await app.close();fs.rmSync(data,{recursive:true,force:true});});
@@ -29,6 +30,7 @@ describe('public share API policy',()=>{
     const made=await app.inject({method:'POST',url:'/api/shares',headers:admin(),payload:{resourceType:'track',resourceId:track,expiresAt:Date.now()+86400000}});
     expect(made.statusCode).toBe(200);const token=made.json().token;expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const list=await app.inject({url:`/share/api/${token}`});expect(list.statusCode).toBe(200);expect(list.json().items.map((x:any)=>x.id)).toEqual([track]);
+    const page=await app.inject({url:`/share/${token}`});expect(page.statusCode).toBe(200);expect(page.body).toContain('id="start">Play track');expect(page.body).toContain('audio preload="none" hidden');
     expect((await app.inject({method:'POST',url:`/share/api/${token}/play/${other}`})).statusCode).toBe(404);
     expect((await app.inject({method:'GET',url:`/share/api/${token}/lyrics/${other}`})).statusCode).toBe(404);
   });
@@ -39,6 +41,13 @@ describe('public share API policy',()=>{
     const ranged=await app.inject({url:`/share/api/${token}/stream/${track}?session=${session}&original=1`,headers:{range:'bytes=0-4'}});
     expect(ranged.statusCode).toBe(206);expect(db().prepare('SELECT play_count FROM shares WHERE id=?').get(made.json().id).play_count).toBe(1);
     expect((await app.inject({method:'POST',url:`/share/api/${token}/play/${track}`})).statusCode).toBe(404);
+  });
+  it('passes lossy share audio through byte-for-byte without transcoding',async()=>{
+    const made=await app.inject({method:'POST',url:'/api/shares',headers:admin(),payload:{resourceType:'track',resourceId:other,expiresAt:Date.now()+86400000}}),token=made.json().token;
+    const play=await app.inject({method:'POST',url:`/share/api/${token}/play/${other}`});expect(play.statusCode).toBe(200);
+    const session=new URLSearchParams(play.json().stream.split('?')[1]).get('session');
+    const ranged=await app.inject({url:`/share/api/${token}/stream/${other}?session=${session}`,headers:{range:'bytes=0-4'}});
+    expect(ranged.statusCode).toBe(206);expect(ranged.headers['content-type']).toContain('audio/mpeg');expect(ranged.body).toBe('fixtu');
   });
   it('uses a share-scoped password cookie and returns uniform unavailable responses',async()=>{
     const made=await app.inject({method:'POST',url:'/api/shares',headers:admin(),payload:{resourceType:'album',resourceId:album,expiresAt:Date.now()+86400000,password:'share-secret'}}),token=made.json().token;

@@ -73,6 +73,15 @@ function knownCompressed(source: { path: string; codec?: string | null } | undef
   if (/lossless|alac|flac/i.test(codec)) return false;
   return copyable(source) || /vorbis|opus|wma|layer [123]|aac|mpeg-4\/aac|ac-3/i.test(codec);
 }
+const LOSSLESS_SOURCE = /flac|alac|pcm|wavpack|monkey.?s audio|\bape\b|\btta\b|\btak\b|dsd|dsf|dff/i;
+const LOSSLESS_FILE = /\.(flac|alac|wav|ape|aiff|aif|wv|wvc|tta|tak|dsf|dff)$/i;
+const LOSSY_SOURCE = /mpeg|mp3|aac|vorbis|opus|wma|ac-?3|dts|mp[12]|amr|speex|atrac|gsm/i;
+const LOSSY_FILE = /\.(mp3|aac|mp2|mpa|mp1|ogg|oga|opus|wma|ac3|eac3|dts|amr|awb|ra|spx)$/i;
+export function shareLossyPassthrough(source: { path: string; codec?: string | null } | undefined) {
+  if (!source) return false;
+  if (LOSSLESS_SOURCE.test(source.codec || '') || LOSSLESS_FILE.test(source.path)) return false;
+  return knownCompressed(source) || LOSSY_SOURCE.test(source.codec || '') || LOSSY_FILE.test(source.path);
+}
 function keepCompressed(source: { path: string; codec?: string | null; bitrate?: number | null } | undefined, profile: string) {
   if (!source || !knownCompressed(source)) return false;
   const rate = bitrateOf(profile);
@@ -675,6 +684,10 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
   app.decorate('shareTranscodedStream', async (id: string, req: any, reply: any, bitrate: number) => {
     const src = await srcOf(id);
     if (!src) return reply.code(404).send({ error: 'no such track' });
+    // Shares always pass through known lossy sources byte-for-byte, regardless
+    // of SHARE_STREAM_BITRATE. Re-encoding a lossy file only degrades it.
+    const format = mediaFormat(id);
+    if (shareLossyPassthrough(format)) return sendRanged(req, reply, src.file, MIME[path.extname(src.name).toLowerCase()] || 'application/octet-stream', 'no-store', src);
     const rounded = Math.round(bitrate), rung = rounded <= 128 ? 96 : rounded <= 240 ? 160 : 320;
     const profile = `aac-${rung}`;
     const dir = transcodeDir(dataDir, id, profile);
