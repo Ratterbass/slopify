@@ -50,7 +50,11 @@ export function registerShares(app: FastifyInstance, db: DB, musicDir: string) {
   const out = (r: ShareRow) => ({ id:r.id, token:r.token, resourceType:r.resource_type, resourceId:r.resource_id, description:r.description, createdAt:r.created_at, expiresAt:r.expires_at, allowDownload:!!r.allow_download, allowOriginal:!!r.allow_original, hasPassword:!!r.password_hash, maxPlays:r.max_plays, playCount:r.play_count, viewCount:r.view_count, lastAccessedAt:r.last_accessed_at, revokedAt:r.revoked_at, url:`${config.publicUrl}${prefix}/${r.token}` });
   const byId = db.prepare('SELECT * FROM shares WHERE id=?');
   app.post('/api/shares', user, async (req:any, reply) => {
-    try { const b=req.body||{}; return out(await createShare(db,req.user.id,b.resourceType,b.resourceId,{description:b.description,expiresAt:Number(b.expiresAt),allowDownload:b.allowDownload,allowOriginal:b.allowOriginal,password:b.password,maxPlays:b.maxPlays})); }
+    try { const b=req.body||{}, share=await createShare(db,req.user.id,b.resourceType,b.resourceId,{description:b.description,expiresAt:Number(b.expiresAt),allowDownload:b.allowDownload,allowOriginal:b.allowOriginal,password:b.password,maxPlays:b.maxPlays});
+      try { (app as any).warmShareTracks?.(resolveShareItems(db,share).map((t:any)=>t.id),config.shares.streamBitrate); }
+      catch(e:any) { app.log.warn(`share transcode warmup could not be queued: ${e.message}`); }
+      return out(share);
+    }
     catch(e:any) { return reply.code(400).send({error:e.message}); }
   });
   app.get('/api/shares', user, async (req:any) => ({items:listShares(db,req.user.id).map(out)}));
