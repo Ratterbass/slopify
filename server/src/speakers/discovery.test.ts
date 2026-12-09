@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Discovery } from './discovery.js';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 // The minute sweep, with the network stubbed: `up` says which host:port
 // answers right now. No /24 is swept, only what is already known.
@@ -36,5 +38,22 @@ describe('speakers found by mDNS age out like the rest', () => {
     up.delete('192.168.1.40:8009');
     await d.sweep();                        // one miss again: still listed
     expect([...d.devices.keys()].sort()).toEqual(['cast:abc', 'cast:grp']);
+  });
+});
+
+describe('WiiM persistent group aliases', () => {
+  it('exposes only ZeroConf aliases marked as groups, backed by the UPnP leader', async () => {
+    const api = http.createServer((_req, res) => res.end(JSON.stringify({ aliases: [
+      { id: 'one', name: 'Living room', isGroup: false }, { id: 'party', name: 'Party', isGroup: true },
+    ] })));
+    await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
+    const port = (api.address() as AddressInfo).port;
+    const changed: any[][] = [];
+    const d = new Discovery((speakers) => changed.push(speakers));
+    (d as any).address = () => '127.0.0.1';
+    d.devices.set('upnp:leader', { id: 'upnp:leader', kind: 'upnp', name: 'Living room', model: 'WiiM Pro', host: '127.0.0.1', port: 49152, avTransport: 'http://127.0.0.1/avt' });
+    await (d as any).readLinkplayAliases({ addresses: ['127.0.0.1'], port, txt: { CPath: '/zc' } });
+    expect(d.list().filter((s) => s.linkplayGroup)).toEqual([expect.objectContaining({ id: 'linkplay-group:127.0.0.1:party', kind: 'upnp', name: 'Party', avTransport: 'http://127.0.0.1/avt' })]);
+    await new Promise<void>((resolve, reject) => api.close((e) => e ? reject(e) : resolve()));
   });
 });
