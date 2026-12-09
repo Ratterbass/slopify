@@ -1,3 +1,4 @@
+// phone-quality-settings-fix 2026-12-08
 // Slopify's service worker: makes the app installable, quick to open on a
 // bad connection, and lets it work with no connection. What it kept comes
 // first; the network refreshes it in the background:

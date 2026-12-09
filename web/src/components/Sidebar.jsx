@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import ContextMenu from './ContextMenu.jsx';
-import { LikedCover, usePhone, I as MI, shareItem, DownloadedMark } from './TrackRow.jsx';
+import { LikedCover, usePhone, I as MI, shareItem, DownloadedMark, ShuffleGlyph } from './TrackRow.jsx';
 import { LIKED_ID } from './Library.jsx';
 import { useLibraryDrag } from './libraryDrag.js';
 import { useOffline } from '../api/offline.js';
@@ -51,6 +51,18 @@ const readOpen = () => { try { return new Set(JSON.parse(localStorage.getItem(OP
 export default function Sidebar({ view, onView, playlists, likedCount, onOpen, onOpenLiked, onCreate, jf, loading,
   savedAlbums = [], followedArtists = [], onOpenAlbum, player, prefs, onUpdatePrefs, onEditPlaylist, onDeletePlaylist, onFollowAlbum, onOpenArtist, onGenerate, onRegeneratePlaylist }) {
   const [menu, setMenu] = useState(null); // { x, y, entry }
+  const [shuffling, setShuffling] = useState(false);
+  const shuffleAll = async () => {
+    if (shuffling || offlineMode || !jf || !player) return;
+    setShuffling(true);
+    try {
+      const items = await jf.libraryTracks();
+      if (!items.length) { toast(t('Your library has no songs')); return; }
+      player.setShuffle('on');
+      await player.playQueue(items, Math.floor(Math.random() * items.length), 'library-shuffle');
+    } catch { toast(t('Could not shuffle your library')); }
+    finally { setShuffling(false); }
+  };
 
   // Your Library's folders and order live on the server (libraryLayout.ts),
   // so every device shows the same; a change shows here at once and goes up
@@ -352,6 +364,7 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
             <Icon name="library" /> <span className="libhead-label">{t('Your Library')}</span>
           </span>
           <span className="libhead-actions">
+            {!offlineMode && <button type="button" className="icon-btn lib-shuffle" onClick={shuffleAll} disabled={loading || shuffling || !jf} title={t(shuffling ? 'Loading…' : 'Shuffle All')} aria-label={t('Shuffle All')}><ShuffleGlyph size={18} /></button>}
             {phone && (
               <button className={`icon-btn ${searching ? 'on' : ''}`} onClick={() => { setSearching((v) => !v); setLibQuery(''); }} title={t('Find in Your Library')} aria-label={t('Find in Your Library')}>
                 <Icon name="search" size={24} />

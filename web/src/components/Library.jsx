@@ -8,7 +8,7 @@ import { useOfflineMode, isOffline } from '../offline/net.js';
 import { canSaveOffline, useOffline, saveOffline, removeOffline, searchOffline, estimateBytes, savesLossless } from '../api/offline.js';
 import { vibrantColor } from '../api/colors.js';
 import { LANGUAGES, userLanguage, t, N_ } from '../i18n.js';
-import { QUALITIES, THEME_PRESETS, DEFAULT_THEME, themeEquals, CROSSFADES, crossfadeLabel } from '../api/prefs.js';
+import { QUALITIES, PHONE_QUALITIES, SHUFFLE_SIZES, shuffleSize, shuffleSizeLabel, THEME_PRESETS, DEFAULT_THEME, themeEquals, CROSSFADES, crossfadeLabel } from '../api/prefs.js';
 import { search as relaySearch, browse as relayBrowse, discography as relayDiscography, similar as relaySimilar, requestAlbum as relayRequest, radar as relayRadar, globalSearch as relayGlobal } from '../api/search.js';
 import Home, { topSongsSub, rankTopArtists, mixSub, inkOn } from './Home.jsx';
 import History from './History.jsx';
@@ -76,6 +76,31 @@ const SEARCH_TYPES = [N_('All'), N_('Songs'), N_('Artists'), N_('Albums'), N_('P
 const recentKey = (x) => `${x.kind}:${x.id}`;
 // A translated sentence with {name} slots filled by elements (links, <code>).
 const rich = (s, nodes) => s.split(/(\{\w+\})/).map((part, i) => { const n = /^\{(\w+)\}$/.exec(part); return n && nodes[n[1]] ? <React.Fragment key={i}>{nodes[n[1]]}</React.Fragment> : part; });
+
+function LastFmSettings({ jf }) {
+  const [status, setStatus] = useState(null), [url, setUrl] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => { let alive = true; jf.lastFmStatus().then((x) => alive && setStatus(x)).catch(() => alive && setError(t('Could not load Last.fm settings.'))); return () => { alive = false; }; }, [jf]);
+  const act = async (fn) => { setBusy(true); setError(''); try { const result = await fn(); if (result?.url) setUrl(result.url); else { setStatus(result); setUrl(''); } } catch (e) { setError(e.message); } finally { setBusy(false); } };
+  return <div className="settings-field" style={{ marginTop: 16 }}><h3>Last.fm</h3>
+    {status && !status.enabled && <p className="settings-hint">{t('Last.fm needs an API key and secret in the server configuration.')}</p>}
+    {status?.enabled && !status.username && !url && <button className="btn-secondary" disabled={busy} onClick={() => act(() => jf.lastFmStart())}>{t('Connect Last.fm')}</button>}
+    {url && <><p className="settings-hint">{t('Approve access on Last.fm, then return here to finish connecting.')}</p><div className="settings-actions"><a href={url} target="_blank" rel="noreferrer">{t('Open Last.fm')}</a><button className="btn-secondary" disabled={busy} onClick={() => act(() => jf.lastFmFinish())}>{t('Finish connecting')}</button><button className="btn-secondary" onClick={() => setUrl('')}>{t('Cancel')}</button></div></>}
+    {status?.username && <div className="settings-actions"><span className="settings-hint">{t('Scrobbling as {user}.', { user: status.username })}</span><button className="btn-secondary" disabled={busy} onClick={() => act(() => jf.lastFmDisconnect())}>{t('Disconnect')}</button></div>}
+    {error && <p className="settings-hint" role="alert">{error}</p>}</div>;
+}
+
+function KoitoSettings({ jf }) {
+  const [status, setStatus] = useState(null), [token, setToken] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => { let alive = true; jf.koitoStatus().then((x) => alive && setStatus(x)).catch(() => alive && setError(t('Could not load Koito settings.'))); return () => { alive = false; }; }, [jf]);
+  const act = async (fn) => { setBusy(true); setError(''); try { setStatus(await fn()); setToken(''); } catch (e) { setError(e.message); } finally { setBusy(false); } };
+  return <div className="settings-field" style={{ marginTop: 16 }}><h3>Koito</h3>
+    {status && !status.enabled && <p className="settings-hint">{t('Koito is not configured on this server.')}</p>}
+    {status?.enabled && <><p className="settings-hint">{t('Send eligible plays to your Koito server. Get the API key from Koito Settings → API Keys.')}</p>
+      {status.connected && <p className="settings-hint">{t('Koito is connected. Enter a key below to replace it.')}</p>}
+      <label>{t('Koito API key')}</label><input className="settings-input" type="password" value={token} onChange={(e) => setToken(e.target.value)} spellCheck="false" autoCapitalize="none" autoComplete="new-password" />
+      <div className="settings-actions" style={{ marginTop: 8 }}><button className="btn-secondary" disabled={busy || !token.trim()} onClick={() => act(() => jf.koitoSave(token.trim()))}>{t('Save Koito key')}</button>{status.connected && <button className="btn-secondary" disabled={busy} onClick={() => act(() => jf.koitoDisconnect())}>{t('Disconnect')}</button>}</div>
+    </>}{error && <p className="settings-hint" role="alert">{error}</p>}</div>;
+}
 
 const CloseGlyph = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M2.47 2.47a.75.75 0 0 1 1.06 0L8 6.94l4.47-4.47a.75.75 0 1 1 1.06 1.06L9.06 8l4.47 4.47a.75.75 0 1 1-1.06 1.06L8 9.06l-4.47 4.47a.75.75 0 0 1-1.06-1.06L6.94 8 2.47 3.53a.75.75 0 0 1 0-1.06z" /></svg>
@@ -786,7 +811,8 @@ export default function Library({
       const theme = { ...DEFAULT_THEME, ...(prefs?.theme || {}) };
       const setColor = (k, v) => onUpdatePrefs({ theme: { ...theme, [k]: v } });
       const quality = QUALITIES.find((q) => q.id === (prefs?.quality || 'original')) || QUALITIES[0];
-      const phoneQuality = QUALITIES.find((q) => q.id === (prefs?.phoneQuality || 'high')) || QUALITIES[1];
+      const phoneQuality = PHONE_QUALITIES.find((q) => q.id === (prefs?.phoneQuality || 'high')) || PHONE_QUALITIES[1];
+      const allSize = shuffleSize(prefs?.shuffleAllSize);
       const preset = THEME_PRESETS.find((p) => themeEquals(p.theme, theme));
       const cur = prefs?.listenbrainz || {};
       const Chev = () => <svg className="setrow-chev" viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M6 3.5 10.5 8 6 12.5 5 11.5 8.5 8 5 4.5z" /></svg>;
@@ -813,6 +839,8 @@ export default function Library({
               <p className="settings-caption">{cur.token ? (cur.user ? t('Scrobbling as {user}.', { user: cur.user }) : t('Scrobbling as your account.')) : t('Scrobbling is off until a token is saved.')}</p>
               {cur.token && <button type="button" className="settings-disconnect" onClick={async () => { await onUpdatePrefs({ listenbrainz: { user: '', token: '' } }); setLbDraft(null); }}>{t('Disconnect')}</button>}
             </form>
+            <LastFmSettings jf={jf} />
+            <KoitoSettings jf={jf} />
           </div>
         );
       }
@@ -846,6 +874,12 @@ export default function Library({
             </button>
             <button className="setrow" onClick={() => onUpdatePrefs({ gapless: prefs?.gapless === false })}>
               <span className="setrow-text"><b>{t('Gapless playback')}</b><small>{prefs?.gapless === false ? t('Off. Not on iPhone yet') : t('On. Not on iPhone yet')}</small></span>
+            </button>
+            <button className="setrow" onClick={() => onUpdatePrefs({ preserveLossy: prefs?.preserveLossy === false })}>
+              <span className="setrow-text"><b>{t('Preserve compressed originals')}</b><small>{prefs?.preserveLossy === false ? t('Off') : t('Keep compatible MP3 and AAC unless lowering quality.')}</small></span>
+            </button>
+            <button className="setrow" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSettingsMenu({ x: r.left, y: r.bottom, kind: 'shuffleAllSize' }); }}>
+              <span className="setrow-text"><b>{t('Shuffle All size')}</b><small>{shuffleSizeLabel(allSize)}</small></span><Chev />
             </button>
 
             <h2>{t('Scrobbling')}</h2>
@@ -899,13 +933,15 @@ export default function Library({
 
             {settingsMenu && (
               <ContextMenu x={settingsMenu.x} y={settingsMenu.y} onClose={() => setSettingsMenu(null)}
-                header={settingsMenu.kind === 'language' ? { icon: MI.gear, title: t('Language'), sub: t('Saved to your account. Automatic follows the server, then this device.') } : settingsMenu.kind === 'crossfade' ? { icon: MI.play, title: t('Crossfade'), sub: t('Songs that end by themselves fade into the next. Albums played in order stay gapless.') } : settingsMenu.kind === 'phoneQuality' ? { icon: MI.play, title: t('Streaming quality on phones'), sub: t('Applies from the next track on every phone signed in as you.') } : settingsMenu.kind === 'quality' ? { icon: MI.play, title: t('Streaming quality elsewhere'), sub: t('Desktop and tablet. Applies from the next track. Speakers always get the original file.') } : { icon: MI.photo, title: t('Theme'), sub: t('Applied to every Slopify you have open, instantly.') }}
+                header={settingsMenu.kind === 'language' ? { icon: MI.gear, title: t('Language'), sub: t('Saved to your account. Automatic follows the server, then this device.') } : settingsMenu.kind === 'crossfade' ? { icon: MI.play, title: t('Crossfade'), sub: t('Songs that end by themselves fade into the next. Albums played in order stay gapless.') } : settingsMenu.kind === 'shuffleAllSize' ? { icon: MI.play, title: t('Shuffle All size'), sub: t('How many songs Shuffle All picks from your library.') } : settingsMenu.kind === 'phoneQuality' ? { icon: MI.play, title: t('Streaming quality on phones'), sub: t('Applies from the next track on every phone signed in as you.') } : settingsMenu.kind === 'quality' ? { icon: MI.play, title: t('Streaming quality elsewhere'), sub: t('Desktop and tablet. Applies from the next track. Speakers always get the original file.') } : { icon: MI.photo, title: t('Theme'), sub: t('Applied to every Slopify you have open, instantly.') }}
                 items={settingsMenu.kind === 'language'
                   ? [['', t('Automatic')], ...LANGUAGES].map(([k, label]) => ({ key: `l${k}`, label, icon: userLanguage() === k ? MI.check : null, onClick: () => onUpdatePrefs({ language: k }) }))
                   : settingsMenu.kind === 'crossfade'
                   ? CROSSFADES.map((sec) => ({ key: `x${sec}`, label: crossfadeLabel(sec), icon: (Number(prefs?.crossfade) || 0) === sec ? MI.check : null, onClick: () => onUpdatePrefs({ crossfade: sec }) }))
+                  : settingsMenu.kind === 'shuffleAllSize'
+                  ? SHUFFLE_SIZES.map((n) => ({ key: n, label: shuffleSizeLabel(n), icon: n === allSize ? MI.check : null, onClick: () => onUpdatePrefs({ shuffleAllSize: n }) }))
                   : settingsMenu.kind === 'phoneQuality'
-                  ? QUALITIES.map((q) => ({ key: q.id, label: t(q.label), icon: q.id === phoneQuality.id ? MI.check : null, onClick: () => onUpdatePrefs({ phoneQuality: q.id }) }))
+                  ? PHONE_QUALITIES.map((q) => ({ key: q.id, label: t(q.label), icon: q.id === phoneQuality.id ? MI.check : null, onClick: () => onUpdatePrefs({ phoneQuality: q.id }) }))
                   : settingsMenu.kind === 'quality'
                   ? QUALITIES.map((q) => ({ key: q.id, label: t(q.label), icon: q.id === quality.id ? MI.check : null, onClick: () => onUpdatePrefs({ quality: q.id }) }))
                   : THEME_PRESETS.map((p) => ({ key: p.name, label: t(p.name), icon: preset?.name === p.name ? MI.check : <span className="theme-dot" style={{ background: p.theme.accent }} />, onClick: () => onUpdatePrefs({ theme: p.theme }) }))} />
@@ -917,6 +953,7 @@ export default function Library({
     if (kind === 'Settings') {
       const theme = { ...DEFAULT_THEME, ...(prefs?.theme || {}) };
       const setColor = (k, v) => onUpdatePrefs({ theme: { ...theme, [k]: v } });
+      const phoneQuality = PHONE_QUALITIES.find((q) => q.id === (prefs?.phoneQuality || 'high')) || PHONE_QUALITIES[1];
       return (
         <div className="content">
 
@@ -948,6 +985,18 @@ export default function Library({
                 <div className="settings-hint">{(() => { const h = QUALITIES.find((q) => q.id === (prefs?.quality || 'original'))?.hint; return h ? t(h) : t('Applies from the next track. Speakers always get the original file.'); })()}</div>
               </div>
               <div className="settings-field">
+                <label>{t('Streaming quality on phones')}</label>
+                <select value={phoneQuality.id} onChange={(e) => onUpdatePrefs({ phoneQuality: e.target.value })}>
+                  {PHONE_QUALITIES.map((q) => <option key={q.id} value={q.id}>{t(q.label)}</option>)}
+                </select>
+                <div className="settings-hint">{t(phoneQuality.hint || 'Applies from the next track on every phone signed in as you.')}</div>
+              </div>
+              <div className="settings-field">
+                <label>{t('Preserve compressed originals')}</label>
+                <select value={prefs?.preserveLossy === false ? 'off' : 'on'} onChange={(e) => onUpdatePrefs({ preserveLossy: e.target.value === 'on' })}><option value="on">{t('On')}</option><option value="off">{t('Off')}</option></select>
+                <div className="settings-hint">{t('Keep compatible MP3 and AAC unless lowering quality.')}</div>
+              </div>
+              <div className="settings-field">
                 <label>{t('Normalize volume')}</label>
                 <select value={prefs?.normalize === false ? 'off' : 'on'} onChange={(e) => onUpdatePrefs({ normalize: e.target.value === 'on' })}>
                   <option value="on">{t('On')}</option>
@@ -969,6 +1018,13 @@ export default function Library({
                   <option value="off">{t('Off')}</option>
                 </select>
                 <div className="settings-hint">{t('The next song starts the moment one ends, so live albums and mixes play through. On computers and Android.')}</div>
+              </div>
+              <div className="settings-field">
+                <label>{t('Shuffle All size')}</label>
+                <select value={shuffleSize(prefs?.shuffleAllSize)} onChange={(e) => onUpdatePrefs({ shuffleAllSize: Number(e.target.value) })}>
+                  {[...new Set([...SHUFFLE_SIZES, shuffleSize(prefs?.shuffleAllSize)])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{shuffleSizeLabel(n)}</option>)}
+                </select>
+                <div className="settings-hint">{t('How many songs Shuffle All picks from your library.')}</div>
               </div>
             </section>
 
@@ -1000,6 +1056,8 @@ export default function Library({
                   </form>
                 );
               })()}
+              <LastFmSettings jf={jf} />
+              <KoitoSettings jf={jf} />
             </section>
 
             <section className="settings-section">

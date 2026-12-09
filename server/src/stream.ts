@@ -38,6 +38,9 @@ export const PROFILES: Record<string, { bitrate: string }> = { 'aac-320': { bitr
 // with 25-odd range requests before the first note, 2 MiB on the wire each
 // (2026-10-16: 2.7 s to start on the home Wi-Fi, 20-30 s on hotel Wi-Fi).
 export const LOSSLESS = 'alac';
+const COPY = 'copy';
+const BANDWIDTH: Record<string, number> = { 'aac-96': 125000, 'aac-160': 200000, 'aac-320': 400000, alac: 1500000 };
+const bitrateOf = (profile: string) => Number.parseInt(PROFILES[profile]?.bitrate ?? '320k', 10) * 1000;
 export const isLossless = (p: string) => p === LOSSLESS;
 export const knownProfile = (p: unknown): p is string => typeof p === 'string' && (Object.hasOwn(PROFILES, p) || isLossless(p));
 export const segmentExt = (p: string) => (isLossless(p) ? 'm4s' : 'ts');
@@ -51,19 +54,34 @@ export const LADDER: [string, number][] = [['aac-96', 125000], ['aac-160', 20000
 // segment is ~50 KB, a fifth of 320k) and steps up as segments arrive faster
 // than they play, back down on a weak signal. All rungs are AAC-LC cut at
 // the same frame boundaries, so a switch mid-song is seamless.
-export function masterPlaylist(max: string, gain: number | null | undefined, tok: string) {
-  const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-INDEPENDENT-SEGMENTS'];
-  // Lossless is its own one-rung ladder: a TS AAC rung next to an fMP4 ALAC
-  // one is a container mix Apple's spec never promises a switch between.
-  if (isLossless(max)) { lines.push('#EXT-X-STREAM-INF:BANDWIDTH=1500000,CODECS="alac"', `${LOSSLESS}/index.m3u8?${tok}abr=1`); return lines.join('\n') + '\n'; }
-  const top = LADDER.findIndex(([p]) => p === max);
-  for (const [profile, bw] of LADDER.slice(0, (top < 0 ? LADDER.length - 1 : top) + 1)) lines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${bw},CODECS="mp4a.40.2"`, `${variantName(profile, gain)}/index.m3u8?${tok}abr=1`);
-  return lines.join('\n') + '\n';
+export function masterPlaylist(profile: string, gain: number | null | undefined, tok: string, sourceBitrate?: number | null) {
+  const clean = knownProfile(profile) || profile === COPY ? profile : 'aac-320';
+  const bandwidth = clean === COPY ? Math.max(128000, Math.ceil((sourceBitrate || 320000) * 1.25)) : BANDWIDTH[clean];
+  const codec = clean === COPY ? '' : clean === LOSSLESS ? ',CODECS="alac"' : ',CODECS="mp4a.40.2"';
+  const variant = clean === COPY || isLossless(clean) ? clean : variantName(clean, gain);
+  return ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-INDEPENDENT-SEGMENTS',
+    `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth}${codec}`, `${variant}/index.m3u8?${tok}abr=1`, ''].join('\n');
+}
+function copyable(source: { path: string; codec?: string | null } | undefined) {
+  if (!source) return false;
+  const ext = path.extname(source.path).toLowerCase();
+  return ext === '.mp3' || ext === '.aac' || (ext === '.m4a' && /aac/i.test(source.codec || ''));
+}
+function knownCompressed(source: { path: string; codec?: string | null } | undefined) {
+  if (!source) return false;
+  const codec = source.codec || '';
+  if (/lossless|alac|flac/i.test(codec)) return false;
+  return copyable(source) || /vorbis|opus|wma|layer [123]|aac|mpeg-4\/aac|ac-3/i.test(codec);
+}
+function keepCompressed(source: { path: string; codec?: string | null; bitrate?: number | null } | undefined, profile: string) {
+  if (!source || !knownCompressed(source)) return false;
+  const rate = bitrateOf(profile);
+  return rate >= 320000 || !source.bitrate || source.bitrate <= rate;
 }
 // A transcode variant: a profile, optionally with a volume-normalization gain
 // baked in (loudness.ts), e.g. 'aac-320g-5.2'. Each is its own cache dir.
 export function parseVariant(v: string): { profile: string; gain: number } | null {
-  if (isLossless(String(v || ''))) return { profile: LOSSLESS, gain: 0 };
+  if (v === COPY || isLossless(String(v || ''))) return { profile: v, gain: 0 };
   const m = /^(aac-\d+)(?:g(-?\d{1,2}(?:\.\d)?))?$/.exec(String(v || ''));
   if (!m || !PROFILES[m[1]]) return null;
   const gain = m[2] == null ? 0 : Number(m[2]);
@@ -231,7 +249,7 @@ async function ensureHls(dataDir: string, id: string, src: Src, profile: string,
         ff = isLossless(v.profile)
           // The samples as they are: no channel or bit-depth change, no gain.
           ? spawnFf([], src, ['-map', '0:a:0', '-vn', '-c:a', 'alac', ...hlsArgs, '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_segment_filename', path.join(dir, 's%04d.m4s'), index], 'ignore', nice)
-          : spawnFf([], src, ['-map', '0:a:0', '-vn', ...(v.gain ? ['-af', `volume=${v.gain}dB`] : []), '-c:a', 'aac', '-b:a', PROFILES[v.profile].bitrate, '-ac', '2',
+          : spawnFf([], src, ['-map', '0:a:0', '-vn', ...(v.profile === COPY ? ['-c:a', 'copy'] : [...(v.gain ? ['-af', `volume=${v.gain}dB`] : []), '-c:a', 'aac', '-b:a', PROFILES[v.profile].bitrate, '-ac', '2']),
             ...hlsArgs, '-hls_segment_filename', path.join(dir, 's%04d.ts'), index], 'ignore', nice);
       } catch (e) { slot(); throw e; }
       let err = '';
@@ -357,6 +375,27 @@ async function joinSegments(dir: string) {
 export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, songs?: SongCache, altOf?: (file: string) => string | null, headsEnabled = true) {
   const dataDir = cacheDir; // transcodes live in the cache
   const auth = { preHandler: (app as any).requireUser };
+  const preferenceRow = db.prepare(`SELECT json_extract(json, '$.phoneQuality') AS phone,
+    json_extract(json, '$.preserveLossy') AS preserveLossy FROM prefs WHERE user_id = ? AND json_valid(json)`);
+  const preferences = (uid: string) => preferenceRow.get(uid) as { phone?: string; preserveLossy?: number } | undefined;
+  const sourceFormat = db.prepare('SELECT path, codec, bitrate FROM tracks WHERE id = ?');
+  const mediaFormat = (id: string) => sourceFormat.get(id) as { path: string; codec?: string | null; bitrate?: number | null } | undefined;
+  const keepOriginal = (uid: string | null, id: string, profile: string) => (uid === null || preferences(uid)?.preserveLossy !== 0) && keepCompressed(mediaFormat(id), profile);
+  const playbackProfile = (req: any, requested: unknown): string => {
+    const ua = req.headers['user-agent'] || '';
+    const mobile = req.query?.mobile === '1' || (/Android|Dalvik|iPhone|iPod/i.test(ua) && !/Android TV|Fire TV|AFT[A-Z]|iPad/i.test(ua));
+    // Legacy mobile clients can send a lower max after a stall. Only the
+    // stored UI choice can lower the bitrate for mobile playback.
+    if (mobile && req.user?.tokenKind !== 'speaker') {
+      switch (preferences(req.user.id)?.phone) {
+        case 'low': return 'aac-96';
+        case 'normal': return 'aac-160';
+        case 'original': return LOSSLESS;
+        default: return 'aac-320';
+      }
+    }
+    return knownProfile(requested) ? requested : 'aac-320';
+  };
   // Every caller is about to play the song (or warm it as next in a queue):
   // the whole file comes from the song cache when it is there, and is fetched
   // into it in the background when it is not.
@@ -446,21 +485,15 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     const last = uid ? lastProfile.get(uid) : undefined;
     const prof = profile && knownProfile(profile) ? profile : last?.profile || 'aac-320';
     const norm = isLossless(prof) ? null : normArg !== undefined ? normArg : last?.norm ?? null;
-    // The start rung of every track first (that is what a skip lands on),
-    // then the profile each one climbs to. Lossless is its own only rung.
-    const rungs = prof === START_PROFILE || isLossless(prof) ? [prof] : [START_PROFILE, prof];
-    for (const p of rungs) {
-      for (const id of ids.slice(0, 10)) {
-        if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) continue;
-        // Not measured yet: measure, then warm at the gain it turns out to need.
-        if (norm && unmeasured(id)) { if (p === rungs[0]) measureSoon(id, () => warm(uid, [id], prof, norm)); continue; }
-        const v = variantFor(id, p, norm);
-        if (warmQueue.some((w) => w.id === id && w.profile === v)) continue;
-        if (running.has(`${id}:${v}`) || fs.existsSync(path.join(transcodeDir(dataDir, id, v), 'done'))) continue;
-        // Bounded: a client posting its whole library warms the newest asks, not everything.
-        if (warmQueue.length >= WARM_QUEUE_MAX) warmQueue.shift();
-        warmQueue.push({ id, profile: v });
-      }
+    for (const id of ids.slice(0, 10)) {
+      if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) continue;
+      if (keepOriginal(uid, id, prof)) continue;
+      if (norm && unmeasured(id)) { measureSoon(id, () => warm(uid, [id], prof, norm)); continue; }
+      const v = variantFor(id, prof, norm);
+      if (warmQueue.some((w) => w.id === id && w.profile === v)) continue;
+      if (running.has(`${id}:${v}`) || fs.existsSync(path.join(transcodeDir(dataDir, id, v), 'done'))) continue;
+      if (warmQueue.length >= WARM_QUEUE_MAX) warmQueue.shift();
+      warmQueue.push({ id, profile: v });
     }
     pumpWarm(dataDir, srcOf, log);
   };
@@ -507,8 +540,17 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     const src = await srcOf(id);
     if (!src) return reply.code(404).send({ error: 'no such track' });
     const q = req.query as any;
-    const kbps = Math.min(320, Math.max(64, Math.round((Number(q.bitrate) || 320000) / 1000)));
+    const requested = Math.min(320, Math.max(64, Math.round((Number(q.bitrate) || 320000) / 1000)));
+    const phone = q.mobile === '1' && req.user?.tokenKind !== 'speaker';
+    const target = phone ? playbackProfile(req, undefined) : null;
+    const kbps = target ? bitrateOf(target) / 1000 : requested;
     const startAt = Math.max(0, Number(q.startAt) || 0);
+    if (target && (target === LOSSLESS || keepOriginal(req.user.id, id, target))) {
+      const srcFormat = mediaFormat(id);
+      const mime = srcFormat ? MIME[path.extname(srcFormat.path).toLowerCase()] : undefined;
+      if (!startAt && mime) return sendRanged(req, reply, src.file, mime, 'private, no-store', src);
+      return reply.code(415).send({ error: 'Use a seekable original or choose an explicitly lower streaming quality.' });
+    }
     // One live encode per listener, bounded like every other ffmpeg here.
     let slot: Slot; try { slot = await acquire('live', 15000); } catch { return reply.code(503).send({ error: 'busy' }); }
     const ff = spawnFf(startAt ? ['-ss', String(startAt)] : [], src, ['-map', '0:a:0', '-vn', '-c:a', 'libmp3lame', '-b:a', `${kbps}k`, '-ac', '2', '-f', 'mp3', '-id3v2_version', '0', '-write_xing', '0', 'pipe:1'], 'pipe');
@@ -580,24 +622,24 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
   // A phone pulls 40-60 segments per track in a burst: keep the HLS routes out
   // of the per-IP rate limit (which, behind nginx, is one bucket for everyone).
   const hls = { ...auth, config: { rateLimit: false } };
-  // Adaptive, lowest rung first (masterPlaylist above): starts are cheap and
-  // the quality climbs to `max` as the link allows.
+  // One fixed bitrate, or a copy of the original compressed audio carried
+  // in HLS for native clients whose loaders expect a playlist.
   app.get('/api/stream/:id/hls/master.m3u8', hls, async (req, reply) => {
     const { id } = req.params as any; const q = req.query as any;
     const src = await srcOf(id);
     if (!src) return reply.code(404).send({ error: 'no such track' });
-    const max = knownProfile(q.max) ? q.max : 'aac-320';
-    // norm=track|album: the gain is baked into the transcode (a phone cannot
-    // scale the audio itself). Not measured yet: plain this time, measured
-    // for the next. Never into lossless.
-    const norm = isLossless(max) ? null : normOf(q);
-    lastProfile.set(req.user!.id, { profile: max, norm });
+    const target = playbackProfile(req, q.max);
+    const original = req.user?.tokenKind !== 'speaker' && keepOriginal(req.user!.id, id, target);
+    if (original && !copyable(mediaFormat(id))) return reply.code(415).send({ error: 'This format cannot be carried as original audio in HLS. Choose a lower streaming quality or disable Preserve compressed originals.' });
+    const profile = original ? COPY : target;
+    const norm = original || isLossless(profile) ? null : normOf(q);
+    lastProfile.set(req.user!.id, { profile: target, norm: isLossless(target) ? null : normOf(q) });
     const gain = norm ? gainFor(db, id, norm) : 0;
     if (norm && gain == null) measureSoon(id);
-    if (gain) handOut(id, LADDER.map(([p]) => variantName(p, gain)));
+    if (gain) handOut(id, [variantName(profile, gain)]);
     const tok = q.token ? `token=${encodeURIComponent(q.token)}&` : '';
     reply.header('Cache-Control', 'no-store').type('application/vnd.apple.mpegurl');
-    return masterPlaylist(max, gain, tok);
+    return masterPlaylist(profile, gain, tok, original ? mediaFormat(id)?.bitrate : null);
   });
   // The whole song as one AAC file (see joinSegments). Waits for the
   // transcode to finish; a phone asks for it while the song before plays.
@@ -610,7 +652,7 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     if (norm && PROFILES[profile]) profile = variantFor(id, profile, norm);
     if (!variantOk(id, profile)) return reply.code(404).send({ error: 'no such profile' });
     // Lossless is fMP4 segments; the one-file join is for the AAC rungs.
-    if (isLossless(profile)) return reply.code(404).send({ error: 'no whole file for lossless' });
+    if (profile === COPY || isLossless(profile)) return reply.code(404).send({ error: 'no whole file for this profile' });
     const src = await srcOf(id);
     if (!src) return reply.code(404).send({ error: 'no such track' });
     const dir = transcodeDir(dataDir, id, profile);
@@ -629,33 +671,41 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
 
   app.get('/api/stream/:id/hls/:profile/index.m3u8', hls, async (req, reply) => {
     const { id, profile } = req.params as any;
-    if (!variantOk(id, profile)) return reply.code(404).send({ error: 'no such profile' });
+    if (!variantOk(id, profile) || (profile === COPY && !copyable(mediaFormat(id)))) return reply.code(404).send({ error: 'no such profile' });
     const src = await srcOf(id);
     if (!src) return reply.code(404).send({ error: 'no such track' });
     const q = req.query as any;
     // A step down inside an adaptive stream is not the quality they chose.
-    if (!q.abr && knownProfile(profile)) lastProfile.set(req.user!.id, { profile, norm: null });
+    if (!q.abr && !q.pre && knownProfile(profile)) lastProfile.set(req.user!.id, { profile, norm: null });
     // A foreground start is the rung every start lands on (or lossless, its
     // only rung) asked for by a player, not a prewarm (?pre=1, the client
     // warming the songs after this one) and not the adaptive climb to a
     // higher rung: those run at low priority outside the foreground slots.
-    const foreground = !q.pre && (!q.abr || isLossless(profile) || parseVariant(profile)?.profile === START_PROFILE);
+    const foreground = !q.pre;
     let index: string;
     let body: string;
     // The nightly trim can delete a finished transcode between ensureHls
     // finding it done and the read: then it is made again, once.
     try {
       index = await ensureHls(dataDir, id, src, profile, log, { nice: !foreground, deadlineMs: deadlineFor(id) });
+      // A packet copy does not have a predictable sample frame count.
+      // Wait for the real VOD playlist, rather than synthesizing AAC offsets.
+      if (profile === COPY) {
+        await finishing.get(`${id}:${profile}`);
+        if (!fs.existsSync(path.join(path.dirname(index), 'done'))) throw new Error('remux failed');
+      }
       try { body = await fsp.readFile(index, 'utf8'); }
       catch (e: any) {
         if (e?.code !== 'ENOENT') throw e;
         index = await ensureHls(dataDir, id, src, profile, log, { nice: !foreground, deadlineMs: deadlineFor(id) });
+        if (profile === COPY) await finishing.get(`${id}:${profile}`);
         body = await fsp.readFile(index, 'utf8');
       }
     }
     catch (e: any) { log(`hls ${id}:${profile}: ${e.message}`); return reply.code(503).send({ error: e instanceof Busy ? 'busy' : 'transcode failed' }); }
     // Segment URIs carry the token, since <audio> cannot send headers.
     const tok = (req.query as any).token ? `?token=${encodeURIComponent((req.query as any).token)}` : '';
+    if (profile === COPY && !/#EXT-X-ENDLIST/.test(body)) return reply.code(503).send({ error: 'remux failed' });
     if (/#EXT-X-ENDLIST/.test(body)) fsp.utimes(path.join(path.dirname(index), 'done'), new Date(), new Date()).catch(() => {}); // last-used, for eviction
     else {
       // Still encoding: the complete playlist it is going to be (see top).
@@ -697,7 +747,7 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
   app.post('/api/stream/warm', hls, async (req, reply) => {
     const b = Warm.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'ids required' });
-    warm(req.user!.id, b.data.ids, b.data.profile, b.data.norm);
+    warm(req.user!.id, b.data.ids, playbackProfile(req, b.data.profile), b.data.norm);
     return { ok: true, queued: warmQueue.length, active: warmActive, ...transcodeLoad() };
   });
 
@@ -753,7 +803,7 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     const cap = config.transcodeCacheGb * 1024 ** 3;
     let t = await trimCache();
     let total = t.total;
-    const ids = hotSet().filter((id) => !fs.existsSync(path.join(transcodeDir(dataDir, id, variantFor(id, 'aac-320', norm)), 'done')));
+    const ids = hotSet().filter((id) => !keepOriginal(null, id, 'aac-320') && !fs.existsSync(path.join(transcodeDir(dataDir, id, variantFor(id, 'aac-320', norm)), 'done')));
     app.log.info(`transcodes: warming ${ids.length} hot tracks (${(total / 1024 ** 3).toFixed(1)} GB of ${config.transcodeCacheGb} GB used)`);
     const PER_SONG = 12 * 1024 ** 2; // ~ one song at 320 plus its start rung
     for (let i = 0; i < ids.length; i += 10) {

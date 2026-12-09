@@ -619,7 +619,7 @@ export class ServerPlayer {
     // End of the queue: the music never stops (the web player's Autoplay).
     // Songs that go with the last one are appended and play on; only when
     // there is nothing to add does it park at the start of the last track.
-    if (await this.extend()) return this.skipTo(n);
+    if (this.ctx !== 'library-shuffle' && await this.extend()) return this.skipTo(n);
     if (auto && this.transport) { this.moveTo(0, false); this.report(); }
   }
   private async extend() {
