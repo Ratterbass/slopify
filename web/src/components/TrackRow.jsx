@@ -69,10 +69,14 @@ export async function shareItem({ kind, id, title, by }) {
   try {
     const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     if (coarse && navigator.share) { await navigator.share({ title: by ? `${title} — ${by}` : title, url }); return; }
-    await navigator.clipboard.writeText(url);
-    toast(t('Link copied'));
   } catch (e) {
-    if (e?.name !== 'AbortError') toast(t('Could not copy the link')); // AbortError: the share sheet was dismissed
+    if (e?.name === 'AbortError') return; // The user dismissed the share sheet.
+  }
+  try { await navigator.clipboard.writeText(url); toast(t('Link copied')); }
+  catch {
+    // Sharing can fail on insecure LAN origins or in embedded webviews. Keep
+    // the successful server-created link available for manual copying.
+    if (window.prompt(t('Copy this share link'), url) === null) toast(t('Could not copy the link'));
   }
 }
 
