@@ -36,13 +36,24 @@ Addresses (`PUBLIC_URL`, `LIDARR_URL`, `SLSKD_URL`, `SOULARR_URL`, `BRAIN_URL`):
 | `TRUST_PROXY` | `1` | How many proxy hops to trust for the client IP (`true`/`false`/hop count). Keep `1` behind a single nginx; rate limits key on the resulting IP. |
 | `SHARE_PATH_PREFIX` | `/share` | Prefix for public share pages and their scoped metadata/media routes. |
 | `SHARE_MAX_LIFETIME_DAYS` | `365` | Maximum lifetime accepted for a share; every share has an expiry. |
-| `SHARE_STREAM_BITRATE` | `320` | Progressive MP3 bitrate in kbps for public playback (64–320). |
+| `SHARE_STREAM_BITRATE` | `320` | Public progressive AAC bitrate in kbps; rounded to the closest supported rung (96, 160 or 320). The existing HLS transcode cache is reused. |
 | `SHARE_CLEANUP_INTERVAL_MS` | `3600000` | How often expired and revoked shares are permanently removed. Cleanup also runs on startup. |
 | `SHARE_PASSWORD_ATTEMPTS` | `10` | Password submissions allowed per client IP per minute. |
 | `SHARE_RATE_MAX` | `2400` | General public share requests per client IP per minute. |
 | `SHARE_STREAM_CONCURRENCY` / `SHARE_STREAM_PER_IP` | `4` / `2` | Simultaneous public transcodes globally and per IP. |
 | `SHARE_DOWNLOAD_CONCURRENCY` | `2` | Simultaneous album/playlist zip downloads globally (one per IP). |
 | `SHARE_MAX_ZIP_BYTES` / `SHARE_MAX_ZIP_MS` | `2147483648` / `1800000` | Album/playlist zip size and generation-time guards. |
+| `SHARE_PLATFORM_LINKS` | `0` | Opt into server-side platform links. Track metadata is sent to MusicBrainz when enabled. |
+| `SHARE_MUSICBRAINZ` | `0` | Use MusicBrainz URL relationships for exact platform URLs (requires platform links enabled). |
+| `MUSICBRAINZ_USER_AGENT` | `Slopify/0.1 (contact: admin@example.invalid)` | Identifying User-Agent. Set a real contact address before enabling lookups. |
+| `SHARE_ODESLI` | `0` | Attempt to expand an exact MusicBrainz platform URL through Odesli. API failures fall back to platform search links. |
+| `SHARE_LINK_CACHE_HIT_DAYS` / `SHARE_LINK_CACHE_MISS_HOURS` | `90` / `24` | Positive and negative platform-link cache durations. |
+
+Platform-link resolution runs after playback begins and is cached by track;
+the browser never contacts MusicBrainz or Odesli directly. MusicBrainz requests
+are serialized at no more than one per second. The public Odesli API may be
+unavailable; when it does not answer, the player retains exact MusicBrainz URLs
+and supplies platform search URLs for the remaining services.
 | `LOGIN_RATE_MAX` | `10` | Login attempts per IP per minute |
 | `RATE_MAX` | `600` | All API requests per IP per minute |
 | `SPEAKERS` | `1` | Speaker discovery: Chromecast, BluOS, Sonos / DLNA, AirPlay, Roku (needs host networking in Docker); `0` = off |

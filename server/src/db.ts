@@ -382,6 +382,15 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX share_play_sessions_share ON share_play_sessions(share_id, created_at);
   `,
+  // 42: metadata for MusicBrainz lookups and cached platform resolution.
+  `
+  ALTER TABLE tracks ADD COLUMN release_mbid TEXT;
+  ALTER TABLE tracks ADD COLUMN release_group_mbid TEXT;
+  ALTER TABLE tracks ADD COLUMN isrc TEXT;
+  ALTER TABLE tracks ADD COLUMN share_ids_scanned INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE share_link_cache (cache_key TEXT PRIMARY KEY, json TEXT NOT NULL, expires_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+  CREATE INDEX share_link_cache_expiry ON share_link_cache(expires_at);
+  `,
 ];
 
 export type DB = Database.Database;
