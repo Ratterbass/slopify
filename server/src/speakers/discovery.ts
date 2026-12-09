@@ -30,6 +30,9 @@ export type Speaker = {
   // WiiM advertises persistent Spotify Connect groups as device aliases.
   // The alias is a logical target backed by the group's UPnP leader.
   linkplayGroup?: boolean;
+  // A WiiM also exposes Cast, but its UPnP renderer is the endpoint Slopify
+  // can use for gapless playback and for the device's LinkPlay group.
+  linkplay?: boolean;
   // Found by SSDP (missed searches count against it, like the sweep).
   ssdp?: boolean;
   // DLNA control endpoints (kind 'upnp').
@@ -123,8 +126,9 @@ export class Discovery {
     const all = [...this.devices.values()];
     const norm = (n: string) => n.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
     const same = (a: string, b: string) => { const x = norm(a), y = norm(b); return !!x && !!y && (x === y || x.startsWith(y) || y.startsWith(x)); };
+    const rank = (d: Speaker) => d.kind === 'upnp' && d.linkplay ? 1 : RANK[d.kind];
     return all
-      .filter((d) => !all.some((o) => o !== d && o.host === d.host && RANK[o.kind] < RANK[d.kind] && same(o.name, d.name)))
+      .filter((d) => !all.some((o) => o !== d && o.host === d.host && rank(o) < rank(d) && same(o.name, d.name)))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
   get(id: string) { return this.devices.get(id) ?? null; }
@@ -166,6 +170,8 @@ export class Discovery {
     u.searchParams.set('version', '2.10.0');
     try {
       const info = JSON.parse(await this.getText(u.toString(), 2500));
+      const isWiiM = /wiim/i.test(`${info.brandDisplayName || ''} ${info.modelDisplayName || ''}`);
+      if (isWiiM) this.linkplayHosts.add(host);
       const groups = (Array.isArray(info.aliases) ? info.aliases : []).filter((a: any) => a && (a.isGroup === true || a.isGroup === 1 || /^(true|1)$/i.test(String(a.isGroup))))
         .map((a: any) => ({ id: String(a.id || a.name || '').slice(0, 80), name: String(a.name || '').trim().slice(0, 64) }))
         .filter((a: any) => a.id && a.name);
@@ -173,9 +179,14 @@ export class Discovery {
       this.publishLinkplayAliases(host);
     } catch { /* not a WiiM ZeroConf endpoint, or temporarily unavailable */ }
   }
+  private linkplayHosts = new Set<string>();
   private publishLinkplayAliases(host: string) {
     const physical = [...this.devices.values()].find((d) => d.host === host && d.kind === 'upnp' && !d.linkplayGroup);
     let changed = false;
+    if (physical && this.linkplayHosts.has(host) && !physical.linkplay) {
+      physical.linkplay = true;
+      changed = true;
+    }
     for (const [id, d] of this.devices) if (d.host === host && d.linkplayGroup) { this.devices.delete(id); changed = true; }
     if (physical) for (const a of this.linkplayAliases.get(host) || []) {
       const id = `linkplay-group:${host}:${a.id}`;
