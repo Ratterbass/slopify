@@ -52,7 +52,7 @@ export type BuildOptions = { dataDir?: string; cacheDir?: string; musicDir?: str
 
 // Tokens ride in URLs (?token=, ?api_key=, ?key= — media elements cannot send
 // headers), so mask their values before a request line reaches the log.
-const maskUrl = (u: string) => u.replace(/([?&](?:token|api_key|key)=)[^&#]*/gi, '$1***');
+const maskUrl = (u: string) => u.replace(/([?&](?:token|api_key|key|session)=)[^&#]*/gi, '$1***');
 
 export async function buildServer(opts: BuildOptions = {}) {
   // Behind nginx: rate limits per real client, not one bucket for the proxy.
