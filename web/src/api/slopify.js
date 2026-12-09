@@ -56,6 +56,7 @@ export const rowTrack = (t) => ({
   ImageTags: t.cover ? { Primary: t.cover } : {}, UserData: { IsFavorite: false, PlayCount: t.plays || 0 }, _identity: t.identity || null,
   // Volume normalization: dB to play it at as a track / within its album (null = not measured yet).
   _gain: t.gain || null,
+  _format: t.format || null,
 });
 export const rowAlbum = (a) => ({
   Id: a.id, Name: a.name, Type: 'MusicAlbum', AlbumArtist: a.artist, AlbumArtists: a.artistId ? [{ Name: a.artist, Id: a.artistId }] : [], ArtistItems: a.artistId ? [{ Name: a.artist, Id: a.artistId }] : [],
@@ -216,10 +217,18 @@ export class Slopify {
   serverInfo() { return this._cachedFor('serverInfo', 10 * 60 * 1000, () => this._fetch('/api/server')); }
   async getPrefs() { return this._fetch('/api/prefs'); }
   async setPrefs(patch) { return this._fetch('/api/prefs', { method: 'PATCH', body: JSON.stringify(patch), retries: 2 }); }
+  lastFmStatus() { return this._fetch('/api/lastfm'); }
+  lastFmStart() { return this._fetch('/api/lastfm/start', { method: 'POST' }); }
+  lastFmFinish() { return this._fetch('/api/lastfm/finish', { method: 'POST' }); }
+  lastFmDisconnect() { return this._fetch('/api/lastfm', { method: 'DELETE' }); }
+  koitoStatus() { return this._fetch('/api/koito'); }
+  koitoSave(token) { return this._fetch('/api/koito', { method: 'PUT', body: JSON.stringify({ token }) }); }
+  koitoDisconnect() { return this._fetch('/api/koito', { method: 'DELETE' }); }
 
   // --- what the local player streams ---------------------------------------
   // 'original' or a transcode. Speakers always get the original file.
   quality = 'original';
+  preserveLossy = true;
   // Phones (App sets it): 'original' streams as Apple Lossless over HLS
   // instead of the file itself. iOS probes a FLAC file with dozens of range
   // requests before the first note (2-3 s on the home Wi-Fi, 20-30 s in a
@@ -235,7 +244,18 @@ export class Slopify {
   //  'hls'     Safari/iOS: AAC segments fetched as needed, seeks natively;
   //  'chunked' everything else: one progressive MP3 (no ranges), seeking by
   //            asking for a new stream that starts at `startAt`.
-  streamMode() {
+  playsOriginal(track) {
+    if (!this.preserveLossy) return false;
+    const format = track?._format || this._knownFormats?.get(track?.Id) || track;
+    if (!format || format.lossless) return false;
+    const max = { normal: 160000, low: 96000 }[this.quality];
+    if (max && Number(format.bitrate) > max) return false;
+    const codec = format.codec || track?.Container || '';
+    if (/^(mp3|mpeg (?:1 |2 )?layer 3)$/i.test(codec) || /^(aac|mp4\/aac)/i.test(codec)) return true;
+    const mime = { 'ogg vorbis': 'audio/ogg; codecs="vorbis"', opus: 'audio/ogg; codecs="opus"' }[codec.toLowerCase()];
+    return !!mime && typeof document !== 'undefined' && !!document.createElement('audio').canPlayType(mime);
+  }
+  streamMode(track) {
     // Android's Chrome and WebView answer yes to HLS now, but their built-in
     // player stalls on a weak link: half a minute with no request at all,
     // segments fetched twice, readyState 4 with nothing buffered (lab, 480
@@ -243,13 +263,14 @@ export class Slopify {
     // transcode it used before: Chrome's own loader, honest buffering.
     const android = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
     const hls = !android && typeof document !== 'undefined' && !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl');
+    if (this.playsOriginal(track)) return 'file';
     if (this.quality === 'original') return hls && this.losslessHls ? 'hls' : 'file';
-    if (!{ high: 320000, normal: 160000, low: 96000 }[this.quality]) return 'file';
+    if (!{ high: 320000, normal: 160000, low: 96000, 'lossless-320': 320000 }[this.quality]) return 'file';
     return hls ? 'hls' : 'chunked';
   }
   // The whole-song file (wholeUrl) exists for the AAC rungs only.
-  hasWhole() { return this.streamMode() === 'hls' && this._profile() !== 'alac'; }
-  transcoded() { return this.streamMode() === 'chunked'; }
+  hasWhole(track) { return this.streamMode(track) === 'hls' && this._profile() !== 'alac'; }
+  transcoded(track) { return this.streamMode(track) === 'chunked'; }
   _warm = new Map();
   // HLS only. Two things at once: the server transcodes the track (and the
   // playlist comes back complete once it has), and the first segments are
@@ -260,8 +281,8 @@ export class Slopify {
   // warmed track.
   // gain: the normalization gain baked into the transcode (dB), when the
   // player has it applied by the server (iPhone); it names the cache variant.
-  prewarm(itemId, { segments = 2, gain = 0 } = {}) {
-    if (!itemId || this.streamMode() !== 'hls') return;
+  prewarm(itemId, { segments = 2, gain = 0, track } = {}) {
+    if (!itemId || this.streamMode(track) !== 'hls') return;
     const at = this._warm.get(itemId); if (at && Date.now() - at < 60000) return;
     this._warm.set(itemId, Date.now());
     const start = this._startProfile();
@@ -281,18 +302,18 @@ export class Slopify {
   }
   // Ask the server to transcode these (low priority, in the background).
   // norm: 'track' | 'album' when the server bakes the normalization gain in.
-  warm(itemIds, norm = null) {
+  warm(itemIds, norm = null, track) {
     const ids = (itemIds || []).filter(Boolean).slice(0, 10);
-    if (!ids.length || this.streamMode() !== 'hls') return Promise.resolve(null);
+    if (!ids.length || this.streamMode(track) !== 'hls') return Promise.resolve(null);
     return this._fetch('/api/stream/warm', { method: 'POST', body: JSON.stringify({ ids, profile: this._profile(), norm }), timeoutMs: 8000 }).catch(() => null);
   }
   _profile() { return { high: 'aac-320', normal: 'aac-160', low: 'aac-96', original: 'alac' }[this.quality] || 'aac-320'; }
   // Every AAC start is on 96k; lossless is one rung, so it starts on itself.
-  _startProfile() { return this._profile() === 'alac' ? 'alac' : 'aac-96'; }
+  _startProfile() { return this._profile(); }
   // norm ('track' | 'album'): have the server bake the normalization gain into
   // the transcode (HLS only: a player that cannot scale the audio itself).
-  playbackUrl(itemId, { startAt = 0, norm = null } = {}) {
-    const mode = this.streamMode();
+  playbackUrl(itemId, { startAt = 0, norm = null, track } = {}) {
+    const mode = this.streamMode(track);
     // Chrome (WebView, Electron): the original in 2 MiB pieces (server: RANGE_CHUNK).
     // Unread bytes of a whole-file response held the HTTP/2 window and stalled
     // every other answer (the TV's lyrics, a song picked from the phone).
@@ -301,16 +322,17 @@ export class Slopify {
     // prewarm() puts in the cache) and iOS climbs to the chosen quality as
     // the link allows, back down on a weak signal instead of stopping.
     // On mobile data after a stall, a rung lower for a while (linkWatch.js).
-    if (mode === 'hls') { const max = cappedProfile(this._profile()); return this._url(`/api/stream/${itemId}/hls/master.m3u8`, norm ? { max, norm } : { max }); }
-    const bitrate = { 'aac-320': 320000, 'aac-160': 160000, 'aac-96': 96000 }[cappedProfile(this._profile())] || 320000;
-    return this.transcodeUrl(itemId, { codec: 'mp3', bitrate, startAt });
+    if (mode === 'hls') return this._url(`/api/stream/${itemId}/hls/master.m3u8`, { max: this._profile(), ...(this.losslessHls ? { mobile: '1' } : {}), ...(norm ? { norm } : {}) });
+    const bitrate = { 'aac-320': 320000, 'aac-160': 160000, 'aac-96': 96000 }[this._profile()] || 320000;
+    return this.transcodeUrl(itemId, { bitrate, startAt, playback: true });
   }
   streamUrl(itemId) { return this._url(`/api/stream/${itemId}`); }
   // The whole song as one AAC file at the phone's quality (HLS mode only):
   // what the player keeps in memory to ride out dead zones.
   wholeUrl(itemId, norm = null) { return this._url(`/api/stream/${itemId}/whole/${cappedProfile(this._profile())}`, norm ? { norm } : undefined); }
-  transcodeUrl(itemId, { bitrate = 320000, startAt = 0 } = {}) {
+  transcodeUrl(itemId, { bitrate = 320000, startAt = 0, playback = false } = {}) {
     const q = { bitrate: String(bitrate) };
+    if (playback && this.losslessHls) q.mobile = '1';
     if (startAt > 0) q.startAt = String(Math.round(startAt * 1000) / 1000);
     return this._url(`/api/stream/${itemId}/mp3`, q);
   }
@@ -322,9 +344,10 @@ export class Slopify {
   // A track's file format ({ codec, lossless, bitrate, sampleRate, bitDepth }), held for the session.
   trackFormat(id) {
     this._formats = this._formats || new Map();
-    if (!this._formats.has(id)) this._formats.set(id, this._fetch(`/api/tracks/${id}`).then((t) => t?.format || null).catch((e) => { this._formats.delete(id); throw e; }));
+    if (!this._formats.has(id)) this._formats.set(id, this._fetch(`/api/tracks/${id}`).then((t) => { const format = t?.format || null; (this._knownFormats ||= new Map()).set(id, format); return format; }).catch((e) => { this._formats.delete(id); throw e; }));
     return this._formats.get(id);
   }
+  async libraryTracks() { return ((await this._fetch('/api/library/tracks')).items || []).map(rowTrack); }
   _albums() { return this._cachedFor('albums', 10 * 60 * 1000, async () => ((await this._fetch('/api/albums?limit=20000')).items || []).map(rowAlbum)); }
   _artists() { return this._cachedFor('artists', 10 * 60 * 1000, async () => ((await this._fetch('/api/artists?limit=20000')).items || []).map(rowArtist)); }
   async albums({ limit, startIndex = 0, search = null } = {}) {

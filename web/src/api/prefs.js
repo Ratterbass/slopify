@@ -12,6 +12,16 @@ export const QUALITIES = [
   { id: 'low', label: N_('Low (96 kbps)'), bitrate: 96000 },
 ];
 
+export const PHONE_QUALITIES = [
+  ...QUALITIES.slice(0, 2),
+  { id: 'lossless-320', label: N_('320 kbps for lossless'), hint: N_('Plays compatible compressed files as-is.'), bitrate: 320000 },
+  ...QUALITIES.slice(2),
+];
+
+export const SHUFFLE_SIZES = [25, 50, 100, 250, 500, 750];
+export const shuffleSize = (value) => Number.isFinite(value) ? Math.max(1, Math.min(750, Math.trunc(value))) : 250;
+export const shuffleSizeLabel = (value) => Number(value) === 1 ? t('1 song') : t('{n} songs', { n: value });
+
 // Crossfade lengths offered (seconds; 0 = off), as Spotify's slider runs 0-12.
 export const CROSSFADES = [0, 1, 2, 3, 5, 8, 12];
 export const crossfadeLabel = (sec) => { const n = Number(sec) || 0; return n ? (n === 1 ? t('1 second') : t('{n} seconds', { n })) : t('Off'); };

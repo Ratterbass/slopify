@@ -21,6 +21,7 @@ import { randomBytes } from 'node:crypto';
 import { Discovery, lanAddress } from './speakers/discovery.js';
 import { airplayConfig, AirPlayPairing, findBinary } from './speakers/airplay.js';
 import { linkedGroups, ServerPlayer } from './speakers/player.js';
+import { boundTransfer } from './libraryShuffle.js';
 import { BluOSTransport } from './speakers/transports.js';
 import { speakerGroups } from './speakers/groups.js';
 import { SpeakerStates } from './speakers/state.js';
@@ -467,9 +468,15 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
   // The next five tracks of whatever is playing get transcoded ahead of time
   // (low priority, the start rung first), so skipping around the queue lands
   // on finished playlists.
-  const warmAhead = (uid: string, ids: string[], index: number) => {
+  const phoneQuality = db.prepare(`SELECT json_extract(json, '$.phoneQuality') AS quality
+    FROM prefs WHERE user_id = ? AND json_valid(json)`);
+  const warmAhead = (client: Client, ids: string[], index: number) => {
     if (index < 0 || !(app as any).warmTracks) return;
-    (app as any).warmTracks(uid, ids.slice(index + 1, index + 6));
+    // The hybrid player warms only tracks that need encoding, with the
+    // correct policy for its codec support. An unfiltered warm defeats that.
+    if ((client.form === 'phone' || client.kind === 'phone')
+      && (phoneQuality.get(client.uid) as any)?.quality === 'lossless-320') return;
+    (app as any).warmTracks(client.uid, ids.slice(index + 1, index + 6));
   };
 
   // --- sleep timer --------------------------------------------------------------------
@@ -516,7 +523,7 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
           const ids = me.queue.map((t: any) => t?.Id).filter((x: any) => typeof x === 'string');
           const idx = s.trackId ? ids.indexOf(s.trackId) : -1;
           s.queue = ids; s.queueItems = me.queue; s.index = idx; s.rev++; s.updatedAt = now; saveSession(db, me.uid, s, log);
-          warmAhead(me.uid, ids, idx);
+          warmAhead(me, ids, idx);
         }
         for (const c of ofUser(me.uid)) if (c.id !== me.id) send(c, { type: 'queue', from: me.id, queue: me.queue });
         break;
@@ -559,7 +566,7 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
           s.nowPlaying = np; s.device = np.device && typeof np.device === 'object' ? { id: String(np.device.id ?? ''), name: String(np.device.name ?? ''), kind: String(np.device.kind ?? '') } : s.device;
           if (me.queue) { if (s.queueItems !== me.queue) { s.queueItems = me.queue; s.queue = me.queue.map((t: any) => t?.Id).filter((x: any) => typeof x === 'string'); } s.index = s.trackId ? s.queue.indexOf(s.trackId) : -1; }
           s.updatedAt = now; saveSession(db, me.uid, s, log);
-          if (np.itemId !== me._lastWarmFor) { me._lastWarmFor = np.itemId; warmAhead(me.uid, s.queue, s.index); }
+          if (np.itemId !== me._lastWarmFor) { me._lastWarmFor = np.itemId; warmAhead(me, s.queue, s.index); }
         }
         broadcastRoster(me.uid);
         break;
@@ -673,7 +680,16 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
       // parsed at all; after it, only the queue may be big.
       if (!self && len > 2048) { ws.close(1009, 'too large'); return; }
       let msg: any; try { msg = JSON.parse(String(raw)); } catch { return; }
-      if (self && msg && msg.type !== 'queue' && len > 64 * 1024) return;
+      if (self && msg && msg.type !== 'queue' && len > 64 * 1024) {
+        // Older clients may hand off an oversized queue. Bound the transfer
+        // before forwarding and keep the regular command limit for everything else.
+        if (msg.type !== 'command' || msg.command?.action !== 'transfer'
+          || !Array.isArray(msg.command.trackIds)
+          || (msg.command.original != null && !Array.isArray(msg.command.original))
+          || (msg.command.queued != null && !Array.isArray(msg.command.queued))) return;
+        msg.command = boundTransfer(msg.command);
+        if (Buffer.byteLength(JSON.stringify(msg)) > 64 * 1024) return;
+      }
       // Anyone can open this socket before signing in: a frame that is not an
       // object ('null', a number) or a token that is not a string used to throw
       // in this listener, and an uncaught throw takes the whole server down.

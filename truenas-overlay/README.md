@@ -1,10 +1,18 @@
-# TrueNAS custom bundle snapshot
+# TrueNAS custom Slopify build
 
-This directory contains the deployed Slopify custom server and web bundles, recovered from `local/slopify:0.1.218-truenas-fixed-quality.3` on TrueNAS. The image metadata identifies upstream revision `107b5b45bd53396558b043610ffb401b03d02ad2` (`v0.1.218`), which is the base commit for this branch.
+This directory preserves the compiled server and web bundles recovered from the deployed image `local/slopify:0.1.218-truenas-fixed-quality.3`. Image metadata identifies upstream revision `107b5b45bd53396558b043610ffb401b03d02ad2` (`v0.1.218`), the base commit for this branch.
 
-The customizations represented by the bundles include Last.fm and Koito scrobbling, library shuffle support and preferences, mobile playback layout/quality settings, and the custom stream quality/original-file handling. The checked-in files are compiled output: the container did not retain the modified TypeScript/React source, and the browser build has no source map. This snapshot makes the currently deployed image reproducible and versioned, but the custom bundle itself is not a source-level patch that can be cleanly rebased. Keep upstream updates on `main`; when recovering or rewriting the custom source changes, replace this snapshot with source commits and remove the overlay stage.
+The deployed image included Last.fm and Koito scrobbling, library shuffle support and preferences, mobile playback layout and quality settings, and custom stream quality/original-file handling. Those bundles remain here as the historical reference. The corresponding source changes have now been reconstructed in `server/src` and `web/src`; the reconstruction was checked against the deployed bundles, though the browser bundle had no source map and the source is not byte-for-byte identical.
 
-Build from the repository root:
+Build the reconstructed source version from the repository root:
+
+```sh
+docker build --target truenas-source \
+  --build-arg SLOPIFY_VERSION=0.1.218-truenas-custom.2 \
+  -t local/slopify:0.1.218-truenas-custom.2 .
+```
+
+To reproduce the exact recovered compiled bundles instead:
 
 ```sh
 docker build --target truenas-custom \

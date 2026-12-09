@@ -7,6 +7,8 @@ import type { FastifyInstance } from 'fastify';
 import type { DB } from './db.js';
 import { ftsQuery, tracksByIds } from './library.js';
 import { matchClassical } from './classical.js';
+import { registerLastFm } from './lastfm.js';
+import { registerKoito } from './koito.js';
 
 const LB = 'https://api.listenbrainz.org/1';
 const UA = 'slopify/0.1 (https://github.com/lukasbaxter/slopify)';
@@ -165,19 +167,30 @@ export function submitListen(db: DB, opts: ExploreOptions, uid: string, trackId:
 
 export function registerScrobbling(app: FastifyInstance, db: DB, opts: ExploreOptions = {}) {
   const o = { ...opts, log: (m: string) => app.log.info(m) };
+  const lastFm = registerLastFm(app, db, opts.fetcher);
+  const koito = registerKoito(app, db, opts.fetcher);
   // Scrobble: the session tells us a play started; we confirm it after half the track.
   const pending = new Map<string, NodeJS.Timeout>();
   app.decorate('scrobbleStart', (uid: string, trackId: string, at: number) => {
-    if (!lbCreds(db, uid)) return;
+    const listenBrainz = !!lbCreds(db, uid);
+    const lastFmAccount = lastFm.account(uid);
+    const koitoToken = koito.tokenFor(uid);
+    if (!listenBrainz && !lastFmAccount && !koitoToken) return;
     const t = tracksByIds(db, [trackId])[0]; if (!t) return;
     const wait = Math.min(t.durationMs / 2, 240000);
     const key = `${uid}:${trackId}:${at}`;
+    if (pending.has(key)) return;
     pending.set(key, setTimeout(() => {
       pending.delete(key);
       const s = (app as any).sessionOf?.(uid);
       const still = s && s.trackId === trackId && (s.playing || s.positionMs >= wait);
       const later = db.prepare('SELECT 1 FROM plays WHERE user_id = ? AND at >= ? LIMIT 1').get(uid, at + wait);
-      if (still || later) submitListen(db, o, uid, trackId, at);
+      if (still || later) {
+        if (listenBrainz) submitListen(db, o, uid, trackId, at);
+        if (lastFmAccount) void lastFm.scrobble(uid, lastFmAccount, t, at);
+        if (koitoToken) void koito.submit(uid, t, at);
+      }
     }, wait).unref());
   });
+  app.addHook('onClose', async () => { for (const timer of pending.values()) clearTimeout(timer); });
 }

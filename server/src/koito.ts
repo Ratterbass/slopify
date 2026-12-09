@@ -1,0 +1,48 @@
+import type { FastifyInstance } from 'fastify';
+import type { DB } from './db.js';
+
+const UA = 'slopify/0.1 (https://github.com/lukasbaxter/slopify)';
+function configuredEndpoint() {
+  const raw = process.env.KOITO_LISTENBRAINZ_URL?.trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return '';
+    return url.toString().replace(/\/+$/, '');
+  } catch { return ''; }
+}
+
+type Track = { durationMs: number; artist: string; title: string; album?: string };
+export function registerKoito(app: FastifyInstance, db: DB, fetcher: typeof fetch = fetch) {
+  const endpoint = configuredEndpoint(), auth = { preHandler: (app as any).requireUser };
+  const uid = (req: any) => req.user.id as string;
+  const find = db.prepare('SELECT token FROM koito_tokens WHERE user_id = ?');
+  const save = db.prepare(`INSERT INTO koito_tokens (user_id, token) VALUES (?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET token = excluded.token`);
+  const remove = db.prepare('DELETE FROM koito_tokens WHERE user_id = ?');
+  const tokenFor = (userId: string) => (find.get(userId) as { token: string } | undefined)?.token ?? null;
+  const status = (userId: string) => ({ enabled: !!endpoint, connected: !!tokenFor(userId) });
+  app.get('/api/koito', auth, async (req: any) => status(uid(req)));
+  app.put('/api/koito', auth, async (req: any, reply) => {
+    if (!endpoint) return reply.code(503).send({ error: 'Koito is not configured on this server.' });
+    const value = req.body?.token, token = typeof value === 'string' ? value.trim() : '';
+    if (!token || token.length > 4096 || /[\r\n]/.test(token)) return reply.code(400).send({ error: 'Enter a valid Koito API key.' });
+    save.run(uid(req), token); return status(uid(req));
+  });
+  app.delete('/api/koito', auth, async (req: any) => { remove.run(uid(req)); return status(uid(req)); });
+  async function submit(userId: string, track: Track, listenedAt: number) {
+    const token = tokenFor(userId);
+    if (!endpoint || !token || !track.artist || !track.title || track.durationMs <= 30000) return;
+    const body = { listen_type: 'single', payload: [{ listened_at: Math.floor(listenedAt / 1000), track_metadata: {
+      artist_name: track.artist, track_name: track.title, ...(track.album ? { release_name: track.album } : {}),
+      additional_info: { duration_ms: track.durationMs, media_player: 'Slopify', submission_client: 'Slopify' },
+    } }] };
+    try {
+      const response = await fetcher(`${endpoint}/submit-listens`, { method: 'POST', headers: {
+        Authorization: `Token ${token}`, 'Content-Type': 'application/json', 'User-Agent': UA,
+      }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000), redirect: 'error' });
+      if (!response.ok) app.log.warn({ status: response.status }, 'Koito scrobble failed');
+    } catch (err) { app.log.warn({ err }, 'Koito scrobble failed'); }
+  }
+  return { tokenFor, submit };
+}

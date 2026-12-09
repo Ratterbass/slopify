@@ -94,3 +94,10 @@ ARG SLOPIFY_VERSION=0.1.218-truenas-custom.1
 ENV SLOPIFY_VERSION=$SLOPIFY_VERSION
 LABEL org.opencontainers.image.source="https://github.com/Ratterbass/slopify" \
       org.opencontainers.image.version=$SLOPIFY_VERSION
+
+# Rebuilt from the reconstructed server/src and web/src customizations.
+FROM runtime AS truenas-source
+ARG SLOPIFY_VERSION=0.1.218-truenas-custom.2
+ENV SLOPIFY_VERSION=$SLOPIFY_VERSION
+LABEL org.opencontainers.image.source="https://github.com/Ratterbass/slopify" \
+      org.opencontainers.image.version=$SLOPIFY_VERSION
