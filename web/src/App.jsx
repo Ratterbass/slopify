@@ -322,6 +322,7 @@ export default function App() {
   const applyPlayback = (p) => {
     jf.quality = deviceQuality(p);
     jf.losslessHls = isMobileRef.current;
+    jf.preserveLossy = p.preserveLossy !== false;
     jf.normalize = p.normalize !== false;
     jf.crossfade = Math.max(0, Math.min(12, Number(p.crossfade) || 0));
     jf.gapless = p.gapless !== false;
@@ -574,7 +575,7 @@ export default function App() {
     const cached = jf.persisted('prefs');
     if (cached) { setPrefs((p) => ({ ...p, ...cached })); applyTheme(cached.theme); applyPlayback(cached); }
     jf.getPrefs().then((p) => {
-      const next = { ...p, theme: { ...DEFAULT_THEME, ...(p.theme || {}) }, quality: p.quality || 'original' };
+      const next = { ...p, theme: { ...DEFAULT_THEME, ...(p.theme || {}) }, quality: p.quality || 'original', phoneQuality: p.phoneQuality || 'high', preserveLossy: p.preserveLossy !== false };
       setPrefs(next); applyTheme(next.theme); applyPlayback(next); jf._persist('prefs', next);
     }).catch(() => {});
   }, [jf]);

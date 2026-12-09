@@ -347,6 +347,20 @@ export const MIGRATIONS: string[] = [
     ref TEXT PRIMARY KEY, name TEXT, added INTEGER NOT NULL, pulled INTEGER, songs INTEGER, error TEXT
   );
   `,
+  // 39: Last.fm authorizations stay on the server and belong to one Slopify account.
+  `
+  CREATE TABLE lastfm_sessions (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    username TEXT NOT NULL, session_key TEXT NOT NULL, api_key TEXT NOT NULL
+  );
+  `,
+  // 40: Koito API keys are private per-Slopify-account credentials.
+  `
+  CREATE TABLE koito_tokens (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token TEXT NOT NULL
+  );
+  `,
 ];
 
 export type DB = Database.Database;

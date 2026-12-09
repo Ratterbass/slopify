@@ -85,8 +85,13 @@ export class Discovery {
     // the interface's own address (multicast-dns's default when given one)
     // never receives multicast on Linux, so pinned browsing heard no
     // announcements at all (advertise.ts has the same fix).
-    try { this.bonjour = new Bonjour((iface ? { interface: iface, bind: '0.0.0.0', reuseAddr: true } : undefined) as any); }
+    try { this.bonjour = new Bonjour((iface ? { interface: iface, bind: '0.0.0.0', reuseAddr: true } : undefined) as any, (e: any) => this.log(`mdns: ${e?.message || e}`)); }
     catch (e: any) { this.log(`mdns: ${e.message}`); return; }
+    // bonjour-service's callback handles response errors, but its underlying
+    // multicast-dns socket can emit bind errors directly (for example when
+    // host Avahi already owns UDP 5353). Handle those so discovery degrades
+    // gracefully instead of taking down the music server.
+    (this.bonjour as any).server?.mdns?.on('error', (e: any) => this.log(`mdns: ${e?.message || e}`));
     const cast = this.bonjour.find({ type: 'googlecast' }, (s) => this.add(this.fromCast(s)));
     const blu = this.bonjour.find({ type: 'musc' }, (s) => this.add(this.fromBluOS(s)));
     const bridge = this.bonjour.find({ type: 'slopify-speaker' }, (s) => { this.identifyBridge(this.address(s), s.port || BRIDGE_PORT).then((d) => d && this.add({ ...d, swept: false })).catch(() => {}); });

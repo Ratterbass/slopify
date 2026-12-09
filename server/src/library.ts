@@ -8,6 +8,7 @@ import { parseFile } from 'music-metadata';
 import path from 'node:path';
 import type { DB } from './db.js';
 import { libraryVersion } from './db.js';
+import { shuffleSize } from './libraryShuffle.js';
 import { artPath, nearestBig, nearestSize, renderBig, SIZES } from './artwork.js';
 import { ensureMosaic, playlistCover } from './mosaic.js';
 import { popularOrder, relatedInLibrary, similarInLibrary } from './discover.js';
@@ -455,6 +456,19 @@ export function registerLibrary(app: FastifyInstance, db: DB, dataDir: string) {
     const ar = db.prepare('SELECT * FROM artists WHERE id = ?').get(id) as any; if (ar) return { kind: 'artist', item: artistOut(ar) };
     const t = tracksByIds(db, [id])[0]; if (t) return { kind: 'track', item: t };
     return reply.code(404).send({ error: 'no such item' });
+  });
+  const shuffleSample = db.prepare(`SELECT t.*, a.cover_hash
+    FROM (SELECT id FROM tracks ORDER BY random() LIMIT ?) sample
+    JOIN tracks t ON t.id = sample.id JOIN albums a ON a.id = t.album_id
+    ORDER BY t.id`);
+  const shufflePreference = db.prepare(`SELECT json_extract(json, '$.shuffleAllSize') AS size
+    FROM prefs WHERE user_id = ? AND json_valid(json)`);
+  app.get('/api/library/tracks', auth, async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const preference = shufflePreference.get((req as any).user.id) as { size?: unknown } | undefined;
+    const rows = shuffleSample.all(shuffleSize(preference?.size)) as TrackRow[];
+    // Older clients paginated this route. A null cursor also bounds their queue.
+    return { items: rows.map(trackOut), next: null };
   });
   app.get('/api/tracks/:id', auth, async (req, reply) => {
     const t = tracksByIds(db, [(req.params as any).id])[0];

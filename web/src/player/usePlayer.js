@@ -355,7 +355,7 @@ export function usePlayer(jf) {
   }) : null), [jf]);
   useEffect(() => () => trackCache?.clear(), [trackCache]);
   // A downloaded song plays from the device (offline/local.js), in any mode.
-  const wholeFor = (id) => localUrl(id) || (jf?.hasWhole?.() ? trackCache?.get(id) || null : null);
+  const wholeFor = (id, track = null) => localUrl(id) || (jf?.hasWhole?.(track) ? trackCache?.get(id) || null : null);
   // The same, for effects that outlive a render (the element listeners are
   // set up once per element, often before sign-in, when jf was still null).
   const wholeForRef = useRef(wholeFor); wholeForRef.current = wholeFor;
@@ -682,7 +682,7 @@ export function usePlayer(jf) {
         // Downloaded: from the device (a few ms from the cache), whatever the
         // quality setting says, and seekable like any file.
         const local = isKept(track.Id) ? await ensureLocal(track.Id) : null;
-        const transcoded = !local && jf.transcoded?.();
+        const transcoded = !local && jf.transcoded?.(track);
         const spare = spareRef.current;
         // Only while the page is visible: with the screen locked iOS may hold
         // play() on an element that was not already playing, and the promise
@@ -742,7 +742,7 @@ export function usePlayer(jf) {
         localBaseRef.current = transcoded ? Math.max(0, seekSeconds) : 0;
         el.dataset.track = track.Id;
         el.muted = false;
-        el.src = local || (!transcoded && wholeFor(track.Id)) || jf.playbackUrl(track.Id, { startAt: transcoded ? seekSeconds : 0, norm: bakeNorm(track) });
+        el.src = local || (!transcoded && wholeFor(track.Id, track)) || jf.playbackUrl(track.Id, { startAt: transcoded ? seekSeconds : 0, norm: bakeNorm(track), track });
         applyNorm(el, track); fadeReset(el);
         mediaLog(`load ${track.Id.slice(0, 6)} at ${Math.round(seekSeconds)} from ${local ? 'download' : el.src.startsWith('blob:') ? 'memory' : 'network'}`);
         el.volume = volume / 100;
@@ -1284,7 +1284,7 @@ export function usePlayer(jf) {
       anchorAt(seconds, playingRef.current);
 
       if (dev.kind === 'local') {
-        if (jf?.transcoded?.()) {
+        if (jf?.transcoded?.(track)) {
           // Cannot seek a transcode: restart it at the new spot (startOn sets
           // the base), keeping play/pause as it was.
           const el = audioRef.current; const wasPlaying = !el.paused;
@@ -1709,7 +1709,8 @@ export function usePlayer(jf) {
     const onDuration = () => {
       // A transcode's element duration is the REMAINDER from its start (or
       // unknown); the track's own length from Jellyfin stays authoritative.
-      if (deviceRef.current.kind === 'local' && Number.isFinite(el.duration) && !localBaseRef.current && !jfNowRef.current?.transcoded?.()) {
+      const currentTrack = queueRef.current.find((track) => track.Id === el.dataset.track);
+      if (deviceRef.current.kind === 'local' && Number.isFinite(el.duration) && !localBaseRef.current && !jfNowRef.current?.transcoded?.(currentTrack)) {
         setDuration(el.duration);
       }
     };
@@ -1772,9 +1773,10 @@ export function usePlayer(jf) {
         const id = el.dataset.track;
         const n = rebuffersRef.current.id === id ? rebuffersRef.current.n + 1 : 1;
         rebuffersRef.current = { id, n, stepped: rebuffersRef.current.id === id && rebuffersRef.current.stepped };
-        const want = /[?&]bitrate=(\d+)/.exec(jfNowRef.current?.playbackUrl?.(id) || '')?.[1];
+        const currentTrack = queueRef.current.find((track) => track.Id === id);
+        const want = /[?&]bitrate=(\d+)/.exec(jfNowRef.current?.playbackUrl?.(id, { track: currentTrack }) || '')?.[1];
         const have = /[?&]bitrate=(\d+)/.exec(el.src || '')?.[1];
-        if (r.capped && n >= 2 && !rebuffersRef.current.stepped && jfNowRef.current?.transcoded?.() && want && have && Number(want) < Number(have)) {
+        if (r.capped && n >= 2 && !rebuffersRef.current.stepped && jfNowRef.current?.transcoded?.(currentTrack) && want && have && Number(want) < Number(have)) {
           rebuffersRef.current.stepped = true;
           const at = localBaseRef.current + el.currentTime;
           mediaLog(`stepping down to ${Math.round(Number(want) / 1000)}k at ${at.toFixed(1)}`);
@@ -1857,7 +1859,7 @@ export function usePlayer(jf) {
         bridgeSinceRef.current = 0; bridgeKeepAlive(false, playingRef.current && deviceRef.current.kind === 'local' ? 'gave up' : 'stopped');
       }
       if (recovering || deviceRef.current.kind !== 'local' || !playingRef.current || el !== audioRef.current || el.paused || el.ended
-        || !el.getAttribute('src') || transitionRef.current || Date.now() < ownUntilRef.current || jfNowRef.current?.transcoded?.()) { stuckSince = 0; lastT = t; return; }
+        || !el.getAttribute('src') || transitionRef.current || Date.now() < ownUntilRef.current || jfNowRef.current?.transcoded?.(queueRef.current.find((track) => track.Id === el.dataset.track))) { stuckSince = 0; lastT = t; return; }
       const gone = rehomeRef.current;
       if (gone && Date.now() > gone.until) rehomeRef.current = null;
       const moved = !!gone && Date.now() <= gone.until && (el.getAttribute('src') || '').startsWith(gone.base);
@@ -1871,7 +1873,8 @@ export function usePlayer(jf) {
       // reload throws away what was on its way: on a weak link the reloads
       // came every few seconds and the song never got going (10-30). Only a
       // connection that stays dead that long is reloaded.
-      const limit = wholeForRef.current(id) ? 3000 : bufferedAhead(el) >= 1 ? 6000 : STUCK_NO_DATA_MS;
+      const currentTrack = queueRef.current[indexRef.current];
+      const limit = wholeForRef.current(id, currentTrack) ? 3000 : bufferedAhead(el) >= 1 ? 6000 : STUCK_NO_DATA_MS;
       if (!moved && Date.now() - stuckSince < limit) return;
       stuckSince = 0; recovering = true;
       mediaLog(moved ? `server moved: ${id.slice(0, 6)} at ${t.toFixed(1)}, reloading from the other address` : `watchdog: ${id.slice(0, 6)} stuck at ${t.toFixed(1)}, reloading`);
@@ -1881,7 +1884,7 @@ export function usePlayer(jf) {
       // `recovering` set, which switched the watchdog off for the element.
       const api = jfNowRef.current;
       if (!api) { recovering = false; return; }
-      const url = wholeForRef.current(id) || api.playbackUrl(id, { norm: bakeNormRef.current(id) });
+      const url = wholeForRef.current(id, currentTrack) || api.playbackUrl(id, { norm: bakeNormRef.current(id), track: currentTrack });
       ownUntilRef.current = Date.now() + 10000;
       el.muted = false; el.src = url;
       // The wait below can outlive the song: a skip, a pause, an element swap
@@ -2148,7 +2151,7 @@ export function usePlayer(jf) {
     const nextItem = q[i + 1] || (repeatRef.current === 'all' ? q[0] : null);
     // Downloaded songs around the playhead, ready as object URLs.
     keepLocal([cur.Id, nextItem?.Id, ...ahead].filter((id) => id && isKept(id)));
-    if (jf.hasWhole?.()) {
+    if (jf.hasWhole?.(cur)) {
       const ms = (t) => (t?.RunTimeTicks ? t.RunTimeTicks / 10000 : 0);
       trackCache?.keep([!isKept(cur.Id) && { id: cur.Id, durationMs: ms(cur) }, nextItem && !isKept(nextItem.Id) && { id: nextItem.Id, durationMs: ms(nextItem) }], { hold: true });
     }
@@ -2157,17 +2160,17 @@ export function usePlayer(jf) {
     // weak link the spare climbing the next song to 320k (and the prewarms)
     // took the bandwidth the song playing was starving for (10-30, 4G).
     const el = audioRef.current;
-    const roomy = !el || isKept(cur.Id) || !!wholeFor(cur.Id) || jf.streamMode?.() !== 'hls' || bufferedAhead(el) >= NET_EXTRAS_S || bufferedToEnd(el) || el.ended;
+    const roomy = !el || isKept(cur.Id) || !!wholeFor(cur.Id, cur) || jf.streamMode?.(cur) !== 'hls' || bufferedAhead(el) >= NET_EXTRAS_S || bufferedToEnd(el) || el.ended;
     if (!roomy) {
       clearTimeout(preloadRetryRef.current);
       preloadRetryRef.current = setTimeout(() => { if (queueRef.current[indexRef.current]?.Id === cur.Id) preloadRef.current(); }, 2000);
       return;
     }
     const bake = bakeNorm(nextItem || cur);
-    jf.warm?.(ahead, bake);
+    jf.warm?.(ahead, bake, nextItem || cur);
     // A few seconds apart: each one costs the server a short foreground
     // transcode, and this track may be climbing rungs of its own right now.
-    aheadItems.forEach((item, k) => setTimeout(() => jf.prewarm?.(item.Id, { gain: bakeNorm(item) ? gainDbFor(item) : 0 }), k * 3000));
+    aheadItems.forEach((item, k) => setTimeout(() => jf.prewarm?.(item.Id, { gain: bakeNorm(item) ? gainDbFor(item) : 0, track: item }), k * 3000));
     // The next song's loudness, when the row was fetched before the server
     // measured it (the server measures what is coming up as it is queued).
     if (nextItem && jf.normalize !== false && nextItem._gain?.track == null) {
@@ -2191,9 +2194,9 @@ export function usePlayer(jf) {
     // Not while the spare is the song still fading out.
     const spare = spareRef.current;
     const hiddenOk = !document.hidden || (!IS_IOS && !IS_ANDROID);
-    if (spare && !IS_IOS && hiddenOk && !jf.transcoded?.() && spare.dataset.track !== ahead[0] && fadeRef.current?.el !== spare) {
+    if (spare && !IS_IOS && hiddenOk && !jf.transcoded?.(aheadItems[0]) && spare.dataset.track !== ahead[0] && fadeRef.current?.el !== spare) {
       spare.dataset.track = ahead[0];
-      spare.muted = false; spare.src = wholeFor(ahead[0]) || jf.playbackUrl(ahead[0]);
+      spare.muted = false; spare.src = wholeFor(ahead[0], aheadItems[0]) || jf.playbackUrl(ahead[0], { track: aheadItems[0] });
       try { spare.load(); } catch { /* not unlocked yet */ }
     }
   };
@@ -2216,7 +2219,7 @@ export function usePlayer(jf) {
   // on 4G (10-30). Paused, the download keeps its bytes and goes on with a
   // Range request once the buffer is back.
   useEffect(() => {
-    if (device.kind !== 'local' || !playing || !jf || !current || !jf.hasWhole?.() || !trackCache) return undefined;
+    if (device.kind !== 'local' || !playing || !jf || !current || !jf.hasWhole?.(current) || !trackCache) return undefined;
     const t0 = Date.now();
     let t; let open = false;
     const tick = () => {
@@ -2224,7 +2227,7 @@ export function usePlayer(jf) {
       const ahead = bufferedAhead(el);
       // Buffered to the end of the song counts as plenty, however little is left.
       const toEnd = bufferedToEnd(el);
-      const fromMemory = !!wholeFor(current.Id);
+      const fromMemory = !!wholeFor(current.Id, current);
       if (open) {
         if (!fromMemory && !el?.ended && !toEnd && (ahead < WHOLE_PAUSE_S || starvedWithin(10000))) { trackCache.pause(); open = false; mediaLog(`whole-song download paused: ${ahead.toFixed(1)} s buffered`); }
         // Held again by a preload re-run (the queue changed, its retry, the
@@ -2275,7 +2278,7 @@ export function usePlayer(jf) {
     const spare = spareRef.current;
     if (!spare || spare.dataset.track === next.Id || fadeRef.current?.el === spare) return;
     spare.dataset.track = next.Id;
-    spare.muted = false; spare.src = wholeFor(next.Id) || jf.playbackUrl(next.Id);
+      spare.muted = false; spare.src = wholeFor(next.Id, next) || jf.playbackUrl(next.Id, { track: next });
     try { spare.load(); } catch { /* not unlocked yet */ }
     mediaLog(`spare: ${next.Id.slice(0, 6)} loaded for the transition`);
   };
