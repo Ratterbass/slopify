@@ -56,9 +56,12 @@ export async function shareItem({ kind, id, title, by }) {
   const download = window.confirm(t('Allow downloads for this share?'));
   const original = window.confirm(t('Allow original quality for this share?'));
   const password = window.prompt(t('Optional share password (leave blank for none)'), '') || null;
+  const description = window.prompt(t('Optional description shown with the shared music'), '') || null;
+  const playsText = window.prompt(t('Optional maximum number of plays (leave blank for unlimited)'), '');
+  const maxPlays = playsText?.trim() ? Math.max(1, Number(playsText) || 1) : null;
   const r = await fetch(`${String(session.baseUrl || '').replace(/\/+$/, '')}/api/shares`, {
     method: 'POST', headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ resourceType: kind, resourceId: id, expiresAt: Date.now() + days * 86400000, allowDownload: download, allowOriginal: original, password }),
+    body: JSON.stringify({ resourceType: kind, resourceId: id, expiresAt: Date.now() + days * 86400000, allowDownload: download, allowOriginal: original, password, description, maxPlays }),
   });
   if (!r.ok) { toast(t('Could not create the share')); return; }
   const share = await r.json();

@@ -211,6 +211,9 @@ describe('public shares', () => {
     expect(gone.statusCode).toBe(404);
     expect(gone.json()).toEqual({ error: 'unavailable' });
     expect((await app.inject({ method: 'GET', url: '/share/api/unknown' })).json()).toEqual(gone.json());
+    const limited=await send('POST','/api/shares',{resourceType:'track',resourceId:ids[0],expiresAt:Date.now()+86400000,maxPlays:1});
+    expect((await app.inject({method:'POST',url:`/share/api/${limited.json().token}/play/${ids[0]}`})).statusCode).toBe(200);
+    expect((await app.inject({method:'GET',url:`/share/api/${limited.json().token}`})).statusCode).toBe(404);
     expect((await send('POST', '/api/shares', { resourceType: 'album', resourceId: album.id, expiresAt: Date.now() + 1000 * 86400000 })).statusCode).toBe(400);
   });
   it('uses the existing Argon2 password scheme and scopes the password cookie', async () => {
@@ -222,6 +225,22 @@ describe('public shares', () => {
     const unlocked = await app.inject({ method: 'POST', url: `/share/api/${token}/unlock`, payload: { password: 'secret-share-pass' } });
     expect(unlocked.statusCode).toBe(200);
     expect(String(unlocked.headers['set-cookie'])).toContain(`Path=/share/api/${token}`);
+  });
+  it('keeps management private to the owner and requires admin for the global list', async () => {
+    const db=(app as any).db, uid=`share-user-${Date.now()}`, userToken=`share-token-${Date.now()}`;
+    db.prepare('INSERT INTO users(id,name,pass_hash,role,created) VALUES(?,?,?,?,?)').run(uid,uid,'unused','user',Date.now());
+    db.prepare('INSERT INTO tokens(token,user_id,device,kind,created,last_seen) VALUES(?,?,?,?,?,?)').run(userToken,uid,'test','web',Date.now(),Date.now());
+    const album=(await get('/api/albums?limit=1')).json().items[0];
+    const made=await send('POST','/api/shares',{resourceType:'album',resourceId:album.id,expiresAt:Date.now()+86400000});
+    const headers={authorization:`Bearer ${userToken}`};
+    expect((await app.inject({method:'GET',url:'/api/shares',headers})).json().items).toEqual([]);
+    expect((await app.inject({method:'GET',url:'/api/admin/shares',headers})).statusCode).toBe(403);
+    expect((await app.inject({method:'PATCH',url:`/api/shares/${made.json().id}`,headers,payload:{description:'stolen'}})).statusCode).toBe(404);
+    expect((await app.inject({method:'DELETE',url:`/api/shares/${made.json().id}`,headers})).statusCode).toBe(404);
+    expect((await get('/api/admin/shares')).json().items.some((s:any)=>s.id===made.json().id)).toBe(true);
+    expect((await app.inject({method:'GET',url:'/api/admin/shares'})).statusCode).toBe(401);
+    db.prepare('DELETE FROM users WHERE id=?').run(uid);
+    expect(db.prepare('SELECT 1 FROM shares WHERE owner_user_id=?').get(uid)).toBeUndefined();
   });
 });
 

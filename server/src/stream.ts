@@ -669,6 +669,27 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     return sendRanged(req, reply, out, 'audio/mp4', 'private, max-age=86400, immutable');
   });
 
+  // Public share playback uses the same AAC transcode/cache as signed-in
+  // playback. Authorization and share membership are checked by shares.ts;
+  // this adapter only delivers the already-scoped track at a fixed profile.
+  app.decorate('shareTranscodedStream', async (id: string, req: any, reply: any, bitrate: number) => {
+    const src = await srcOf(id);
+    if (!src) return reply.code(404).send({ error: 'no such track' });
+    const rounded = Math.round(bitrate), rung = rounded <= 128 ? 96 : rounded <= 240 ? 160 : 320;
+    const profile = `aac-${rung}`;
+    const dir = transcodeDir(dataDir, id, profile);
+    let out = path.join(dir, 'whole.m4a');
+    if (!fs.existsSync(out)) {
+      try {
+        await ensureHls(dataDir, id, src, profile, log);
+        await finishing.get(`${id}:${profile}`);
+        if (!fs.existsSync(path.join(dir, 'done'))) return reply.code(503).send({ error: 'transcode failed' });
+        out = await joinSegments(dir);
+      } catch (e: any) { log(`share stream ${id}:${profile}: ${e.message}`); return reply.code(503).send({ error: e instanceof Busy ? 'busy' : 'transcode failed' }); }
+    }
+    return sendRanged(req, reply, out, 'audio/mp4', 'no-store');
+  });
+
   app.get('/api/stream/:id/hls/:profile/index.m3u8', hls, async (req, reply) => {
     const { id, profile } = req.params as any;
     if (!variantOk(id, profile) || (profile === COPY && !copyable(mediaFormat(id)))) return reply.code(404).send({ error: 'no such profile' });

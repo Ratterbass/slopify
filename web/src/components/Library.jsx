@@ -15,6 +15,7 @@ import History from './History.jsx';
 import Downloads from './Downloads.jsx';
 import { AdminSettings } from './AdminSettings.jsx';
 import About from './About.jsx';
+import ShareManagement from './ShareManagement.jsx';
 import { LogsDialog } from './Logs.jsx';
 import SpotifyImport from './SpotifyImport.jsx';
 import FittedTitle from './FittedTitle.jsx';
@@ -913,6 +914,8 @@ export default function Library({
               <span className="setrow-text"><b>{t('Reset to default')}</b></span>
             </button>
             <p className="settings-caption">{t('Saved to your account and applied to every Slopify you have open.')}</p>
+            <ShareManagement />
+            {me?.Policy?.IsAdministrator && <ShareManagement admin />}
             {me?.Policy?.IsAdministrator && <AdminSettings jf={jf} me={me} notify={notify} phone />}
 
             {SHELL_SERVERS && (<>
@@ -1098,6 +1101,9 @@ export default function Library({
               </div>
               <button className="btn-secondary" style={{ marginTop: 16 }} onClick={() => onUpdatePrefs({ theme: DEFAULT_THEME })} disabled={themeEquals(theme, DEFAULT_THEME)}>{t('Reset to default')}</button>
             </section>
+
+            <ShareManagement />
+            {me?.Policy?.IsAdministrator && <ShareManagement admin />}
 
             {me?.Policy?.IsAdministrator && <AdminSettings jf={jf} me={me} notify={notify} />}
 
@@ -1383,7 +1389,7 @@ export default function Library({
               ] } : null,
               lead ? { label: t('Go to artist'), icon: MI.artist, offline: true, onClick: () => onOpenArtistById(lead.Id) } : null,
               kind === 'Album' ? { label: item.UserData?.IsFavorite ? t('Remove from Your Library') : t('Save to Your Library'), icon: item.UserData?.IsFavorite ? MI.heartOn : MI.heart, onClick: () => onFollowAlbum?.(item, !item.UserData?.IsFavorite) } : null,
-              kind === 'Album' || isArtist ? { label: t('Share'), icon: MI.share, onClick: () => shareItem({ kind: isArtist ? 'artist' : 'album', id: item.Id, title: item.Name, by: isArtist ? null : lead?.Name }) } : null,
+              kind === 'Album' ? { label: t('Share'), icon: MI.share, onClick: () => shareItem({ kind: 'album', id: item.Id, title: item.Name, by: lead?.Name }) } : null,
               // Kept for offline (api/offline.js): the same actions as the header's download button.
               ...(dl ? [
                 dl.held
