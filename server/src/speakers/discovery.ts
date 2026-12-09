@@ -27,6 +27,9 @@ import { airplayConfig } from './airplay.js';
 export type SpeakerKind = 'cast' | 'bluos' | 'bridge' | 'upnp' | 'airplay' | 'roku';
 export type Speaker = {
   id: string; kind: SpeakerKind; name: string; model: string; host: string; port: number; swept?: boolean;
+  // WiiM advertises persistent Spotify Connect groups as device aliases.
+  // The alias is a logical target backed by the group's UPnP leader.
+  linkplayGroup?: boolean;
   // Found by SSDP (missed searches count against it, like the sweep).
   ssdp?: boolean;
   // DLNA control endpoints (kind 'upnp').
@@ -95,9 +98,10 @@ export class Discovery {
     const cast = this.bonjour.find({ type: 'googlecast' }, (s) => this.add(this.fromCast(s)));
     const blu = this.bonjour.find({ type: 'musc' }, (s) => this.add(this.fromBluOS(s)));
     const bridge = this.bonjour.find({ type: 'slopify-speaker' }, (s) => { this.identifyBridge(this.address(s), s.port || BRIDGE_PORT).then((d) => d && this.add({ ...d, swept: false })).catch(() => {}); });
+    const spotify = this.bonjour.find({ type: 'spotify-connect' }, (s) => { this.readLinkplayAliases(s).catch(() => {}); });
     const raop = this.bonjour.find({ type: 'raop' }, (s) => this.addAirPlay(s, 'raop'));
     const air = this.bonjour.find({ type: 'airplay' }, (s) => this.addAirPlay(s, 'airplay'));
-    this.browsers = [cast, blu, bridge];
+    this.browsers = [cast, blu, bridge, spotify];
     for (const b of this.browsers) b.on('down', (s) => this.remove(s));
     for (const b of [raop, air]) b.on('down', (s) => this.removeAirPlay(s));
     this.browsers.push(raop, air);
@@ -149,6 +153,36 @@ export class Discovery {
     const before = JSON.stringify(this.devices.get(dev.id));
     this.devices.set(dev.id, dev);
     if (before !== JSON.stringify(dev)) this.onChange(this.list());
+  }
+
+  private linkplayAliases = new Map<string, { id: string; name: string }[]>();
+  private async readLinkplayAliases(service: any) {
+    const host = this.address(service);
+    if (!host) return;
+    const path = String(service.txt?.CPath || service.txt?.cpath || '/zc');
+    if (!path.startsWith('/') || path.includes('..')) return;
+    const u = new URL(path, `http://${host}:${service.port || 5356}`);
+    u.searchParams.set('action', 'getInfo');
+    u.searchParams.set('version', '2.10.0');
+    try {
+      const info = JSON.parse(await this.getText(u.toString(), 2500));
+      const groups = (Array.isArray(info.aliases) ? info.aliases : []).filter((a: any) => a && (a.isGroup === true || a.isGroup === 1 || /^(true|1)$/i.test(String(a.isGroup))))
+        .map((a: any) => ({ id: String(a.id || a.name || '').slice(0, 80), name: String(a.name || '').trim().slice(0, 64) }))
+        .filter((a: any) => a.id && a.name);
+      this.linkplayAliases.set(host, groups);
+      this.publishLinkplayAliases(host);
+    } catch { /* not a WiiM ZeroConf endpoint, or temporarily unavailable */ }
+  }
+  private publishLinkplayAliases(host: string) {
+    const physical = [...this.devices.values()].find((d) => d.host === host && d.kind === 'upnp' && !d.linkplayGroup);
+    let changed = false;
+    for (const [id, d] of this.devices) if (d.host === host && d.linkplayGroup) { this.devices.delete(id); changed = true; }
+    if (physical) for (const a of this.linkplayAliases.get(host) || []) {
+      const id = `linkplay-group:${host}:${a.id}`;
+      this.devices.set(id, { ...physical, id, name: a.name, model: `${physical.model} group`, linkplayGroup: true });
+      changed = true;
+    }
+    if (changed) this.onChange(this.list());
   }
   private remove(service: any) {
     const host = this.address(service);
@@ -209,6 +243,7 @@ export class Discovery {
         this.devices.set(dev.id, dev);
         if (before !== JSON.stringify(dev)) changed = true;
       }));
+      for (const host of this.linkplayAliases.keys()) this.publishLinkplayAliases(host);
       // UDP answers go missing: three searches in a row without it.
       for (const [id, d] of this.devices) {
         if (!d.ssdp) continue;

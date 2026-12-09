@@ -156,6 +156,32 @@ describe('Cast ended guard', () => {
   });
 });
 
+describe('UPnP gapless queue transition', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_000_000); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('updates the queue on the preloaded URI without issuing another play command', async () => {
+    const calls: string[] = [];
+    const p = custom();
+    p.ctx = 'library-shuffle';
+    p.device = { id: 'upnp:wiiM', kind: 'upnp', name: 'WiiM' };
+    p.queue = [row, row2]; p.index = 0;
+    p.transport = {
+      async play() { calls.push('play'); }, async queueNext() { calls.push('queueNext'); return true; },
+      async status() { return { playing: true, state: 'PLAYING', position: 0.2, duration: 210, volume: null, streamUrl: 'http://x/api/stream/t2/track.mp3', trackChanged: true }; },
+      resume: async () => {}, pause: async () => {}, stop: async () => { calls.push('stop'); }, seek: async () => {}, setVolume: async () => {}, close: () => {},
+    };
+    await p.start(row, 0, true);
+    expect(calls).toEqual(['play', 'queueNext']);
+    await p.tick();
+    expect(p.index).toBe(1);
+    expect(p.current.Id).toBe('t2');
+    expect(calls).toEqual(['play', 'queueNext']); // no reload or restart on transition
+    expect(p.transport).not.toBe(null);
+    await p.stopAll();
+  });
+});
+
 describe('speaker arbitration and command order', () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_000_000); });
   afterEach(() => { vi.useRealTimers(); });

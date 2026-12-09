@@ -87,6 +87,7 @@ export class ServerPlayer {
   // speaker's own app (Summer Madness, 2026-10-05: frozen at 0:00.75 and the
   // queue went quiet). The end is judged by this instead.
   private reached = 0;
+  private armedNextId: string | null = null;
   private busyUntil = 0; // a seek/toggle in flight: the poll leaves the clock alone until then
   private ops: Promise<void> = Promise.resolve();
   private playLogTimer: NodeJS.Timeout | null = null;
@@ -188,10 +189,11 @@ export class ServerPlayer {
         let at = this.index + 1;
         while (at < this.queue.length && this.queue[at]?._queued) at += 1;
         this.queue.splice(at, 0, ...rows); this.keepOriginal(rows); this.d.reportQueue(this.queue);
+        await this.armNext();
       }
-      else if (a === 'queueRemove') { const i = cmd.index | 0; if (i !== this.index && this.queue[i]) { this.queue.splice(i, 1); if (i < this.index) this.index--; this.keepOriginal(); this.d.reportQueue(this.queue); this.report(); } }
-      else if (a === 'queueMove') { const from = cmd.from | 0, to = cmd.to | 0; if (this.queue[from] && this.queue[to]) { const [m] = this.queue.splice(from, 1); this.queue.splice(to, 0, m); const cur = this.current; this.index = Math.max(0, this.queue.indexOf(cur as Row)); this.keepOriginal(); this.d.reportQueue(this.queue); this.report(); } }
-      else if (a === 'queueClear') { const cur = this.current; this.queue = this.queue.filter((t, i) => i <= this.index || !t._queued); this.index = cur ? this.queue.indexOf(cur) : -1; this.keepOriginal(); this.d.reportQueue(this.queue); }
+      else if (a === 'queueRemove') { const i = cmd.index | 0; if (i !== this.index && this.queue[i]) { this.queue.splice(i, 1); if (i < this.index) this.index--; this.keepOriginal(); this.d.reportQueue(this.queue); this.report(); await this.armNext(); } }
+      else if (a === 'queueMove') { const from = cmd.from | 0, to = cmd.to | 0; if (this.queue[from] && this.queue[to]) { const [m] = this.queue.splice(from, 1); this.queue.splice(to, 0, m); const cur = this.current; this.index = Math.max(0, this.queue.indexOf(cur as Row)); this.keepOriginal(); this.d.reportQueue(this.queue); this.report(); await this.armNext(); } }
+      else if (a === 'queueClear') { const cur = this.current; this.queue = this.queue.filter((t, i) => i <= this.index || !t._queued); this.index = cur ? this.queue.indexOf(cur) : -1; this.keepOriginal(); this.d.reportQueue(this.queue); await this.armNext(); }
       else if (a === 'skipTo') await this.skipTo(cmd.index | 0);
       else if (a === 'toggle') await this.toggle();
       // Asks for a state rather than flipping it: a pause sent while the
@@ -204,8 +206,8 @@ export class ServerPlayer {
       else if (a === 'previous') await this.previous();
       // The last skip of a burst that moved nowhere (the end of the queue): the song shown still plays.
       if (NAV.has(a) && this.coalesced && this.navWaiting === 0 && this.current) await this.start(this.current, 0, true);
-      else if (a === 'setRepeat') { this.repeat = ['off', 'all', 'one'].includes(cmd.mode) ? cmd.mode : 'off'; this.report(); }
-      else if (a === 'setShuffle') { this.setShuffle(cmd.mode === 'on' ? 'on' : 'off'); }
+      else if (a === 'setRepeat') { this.repeat = ['off', 'all', 'one'].includes(cmd.mode) ? cmd.mode : 'off'; this.report(); await this.armNext(); }
+      else if (a === 'setShuffle') { this.setShuffle(cmd.mode === 'on' ? 'on' : 'off'); await this.armNext(); }
       else if (a === 'yield') await this.yield();
       else if (a === 'patchLiked' && cmd.itemId) { for (const t of this.queue) if (t.Id === cmd.itemId) t.UserData = { IsFavorite: !!cmd.liked }; this.report(); }
     } catch (e: any) { this.d.log(`speaker ${this.device?.name || '?'}: ${a} FAILED: ${e.message}`); }
@@ -419,6 +421,7 @@ export class ServerPlayer {
   }
   private async start(t: Row, startAt: number, play: boolean) {
     if (!this.transport || !t) return;
+    this.armedNextId = null;
     this.parked = false;
     this.coalesced = false;
     this.starting = true;
@@ -435,6 +438,38 @@ export class ServerPlayer {
     } finally { this.starting = false; }
     this.report();
     this.startPolling();
+    await this.armNext();
+  }
+  private async armNext() {
+    const tr = this.transport;
+    if (!tr?.queueNext || !this.current) return;
+    let next = this.repeat === 'one' ? this.current : this.queue[this.index + 1];
+    if (!next && this.repeat === 'all' && this.queue.length > 1) next = this.queue[0];
+    // Autoplay already extends this queue at the end of a track. Extend it
+    // while there is still time to preload that continuation gaplessly.
+    if (!next && this.repeat === 'off' && this.ctx !== 'library-shuffle' && await this.extend()) next = this.queue[this.index + 1];
+    if (!next) {
+      if (this.armedNextId) await tr.queueNext(null).catch(() => false);
+      this.armedNextId = null;
+      return;
+    }
+    const currentId = this.current.Id;
+    const ok = await tr.queueNext(this.url(`/api/stream/${next.Id}`), this.meta(next)).catch(() => false);
+    if (this.transport === tr && this.current?.Id === currentId) this.armedNextId = ok ? next.Id : null;
+  }
+  private acceptGaplessTransition(position: number) {
+    const id = this.armedNextId;
+    const at = id ? this.queue.findIndex((r) => r.Id === id) : -1;
+    if (at < 0) return false;
+    this.index = at;
+    this.armedNextId = null;
+    this.duration = this.current!.RunTimeTicks / 10000000;
+    this.moveTo(position, true);
+    this.reached = position;
+    this.armLogPlay(this.current!.Id);
+    this.report();
+    void this.armNext();
+    return true;
   }
   // A play is logged once the same track has kept playing for 8 s, the same
   // confirmation clients get: skip-hunting on a speaker never enters history.
@@ -737,6 +772,7 @@ export class ServerPlayer {
     const s = await tr.status();
     if (Date.now() < this.busyUntil) return; // a seek/toggle started while we read: stale
     if (seq !== this.cmdSeq || this.cmds) return; // a command came in while we read: so is this
+    if (s.trackChanged && this.acceptGaplessTransition(s.position)) return;
     const readAt = (t0 + Date.now()) / 2;
     // Mirror the speaker's own volume (someone used the dial or the BluOS
     // app), but never a muted reading and never right after we set it.
