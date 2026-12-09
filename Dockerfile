@@ -84,3 +84,13 @@ FROM base AS runtime
 # value rebuilds only this layer.
 ARG SLOPIFY_VERSION=
 ENV SLOPIFY_VERSION=$SLOPIFY_VERSION
+
+# TrueNAS custom image: overlay the exact custom bundles recovered from the
+# deployed 0.1.218 image. See truenas-overlay/README.md for provenance.
+FROM runtime AS truenas-custom
+COPY truenas-overlay/server/dist/ /app/server/dist/
+COPY truenas-overlay/web/dist/ /app/web/dist/
+ARG SLOPIFY_VERSION=0.1.218-truenas-custom.1
+ENV SLOPIFY_VERSION=$SLOPIFY_VERSION
+LABEL org.opencontainers.image.source="https://github.com/Ratterbass/slopify" \
+      org.opencontainers.image.version=$SLOPIFY_VERSION
