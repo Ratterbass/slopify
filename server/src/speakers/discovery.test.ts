@@ -41,9 +41,9 @@ describe('speakers found by mDNS age out like the rest', () => {
   });
 });
 
-describe('WiiM persistent group aliases', () => {
-  it('exposes only ZeroConf aliases marked as groups, backed by the UPnP leader', async () => {
-    const api = http.createServer((_req, res) => res.end(JSON.stringify({ aliases: [
+describe('WiiM discovery', () => {
+  it('prefers the WiiM UPnP target to its Cast duplicate and only exposes aliases marked as groups', async () => {
+    const api = http.createServer((_req, res) => res.end(JSON.stringify({ brandDisplayName: 'Wiim', modelDisplayName: 'Pro', aliases: [
       { id: 'one', name: 'Living room', isGroup: false }, { id: 'party', name: 'Party', isGroup: true },
     ] })));
     await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
@@ -52,7 +52,10 @@ describe('WiiM persistent group aliases', () => {
     const d = new Discovery((speakers) => changed.push(speakers));
     (d as any).address = () => '127.0.0.1';
     d.devices.set('upnp:leader', { id: 'upnp:leader', kind: 'upnp', name: 'Living room', model: 'WiiM Pro', host: '127.0.0.1', port: 49152, avTransport: 'http://127.0.0.1/avt' });
+    d.devices.set('cast:leader', { id: 'cast:leader', kind: 'cast', name: 'Living room', model: 'WiiM Pro', host: '127.0.0.1', port: 8009 });
     await (d as any).readLinkplayAliases({ addresses: ['127.0.0.1'], port, txt: { CPath: '/zc' } });
+    expect(d.list().some((s) => s.kind === 'cast')).toBe(false);
+    expect(d.list()).toContainEqual(expect.objectContaining({ id: 'upnp:leader', kind: 'upnp', linkplay: true }));
     expect(d.list().filter((s) => s.linkplayGroup)).toEqual([expect.objectContaining({ id: 'linkplay-group:127.0.0.1:party', kind: 'upnp', name: 'Party', avTransport: 'http://127.0.0.1/avt' })]);
     await new Promise<void>((resolve, reject) => api.close((e) => e ? reject(e) : resolve()));
   });
