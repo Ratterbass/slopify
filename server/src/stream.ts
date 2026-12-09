@@ -507,6 +507,23 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     pumpWarm(dataDir, srcOf, log);
   };
   app.decorate('warmTracks', warm);
+  // Sharing sends the first request from an anonymous browser, so do not make
+  // that visitor wait for the first encode. Warm every currently shared track
+  // that uses the AAC path, with the same bounded low-priority worker as other
+  // background transcodes. Lossy sources are passed through and need no cache.
+  app.decorate('warmShareTracks', (ids: string[], bitrate: number) => {
+    const rounded = Math.round(bitrate), profile = `aac-${rounded <= 128 ? 96 : rounded <= 240 ? 160 : 320}`;
+    const eligible = [...new Set(ids)].filter((id) => /^[0-9a-f]{32}$/.test(id) && !shareLossyPassthrough(mediaFormat(id)));
+    const enqueue = async () => {
+      for (let i = 0; i < eligible.length; i += 10) {
+        // Keep the shared job behind a bounded queue and let foreground work
+        // start first. Backpressure here only delays warmup, never link creation.
+        while (warmQueue.length >= WARM_QUEUE_MAX - 10) await new Promise<void>((resolve) => { const timer = setTimeout(resolve, 500); timer.unref(); });
+        warm(null, eligible.slice(i, i + 10), profile, null);
+      }
+    };
+    void enqueue().catch((e) => log(`share transcode warmup: ${e.message}`));
+  });
   // A variant in a URL must be one the server itself chose for that song: a
   // client cannot fill the cache with arbitrary gains. Chosen means the gain
   // it would pick now (track or album), or one a master playlist already

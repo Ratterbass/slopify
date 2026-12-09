@@ -36,7 +36,7 @@ Addresses (`PUBLIC_URL`, `LIDARR_URL`, `SLSKD_URL`, `SOULARR_URL`, `BRAIN_URL`):
 | `TRUST_PROXY` | `1` | How many proxy hops to trust for the client IP (`true`/`false`/hop count). Keep `1` behind a single nginx; rate limits key on the resulting IP. |
 | `SHARE_PATH_PREFIX` | `/share` | Prefix for public share pages and their scoped metadata/media routes. |
 | `SHARE_MAX_LIFETIME_DAYS` | `365` | Maximum lifetime accepted for a share; every share has an expiry. |
-| `SHARE_STREAM_BITRATE` | `320` | Public AAC bitrate in kbps for lossless sources; rounded to 96, 160 or 320 and served from the existing transcode cache. Known lossy sources always pass through byte-for-byte, regardless of this setting. |
+| `SHARE_STREAM_BITRATE` | `320` | Public AAC bitrate in kbps for lossless sources; rounded to 96, 160 or 320 and served from the existing transcode cache. A new share queues the cache warmup in the background. Known lossy sources always pass through byte-for-byte, regardless of this setting. |
 | `SHARE_CLEANUP_INTERVAL_MS` | `3600000` | How often expired and revoked shares are permanently removed. Cleanup also runs on startup. |
 | `SHARE_PASSWORD_ATTEMPTS` | `10` | Password submissions allowed per client IP per minute. |
 | `SHARE_RATE_MAX` | `2400` | General public share requests per client IP per minute. |

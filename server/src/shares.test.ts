@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,8 +27,10 @@ afterAll(async()=>{await app.close();fs.rmSync(data,{recursive:true,force:true})
 
 describe('public share API policy',()=>{
   it('creates long random expiring tokens and scopes track membership',async()=>{
+    const warm=vi.spyOn(app as any,'warmShareTracks');
     const made=await app.inject({method:'POST',url:'/api/shares',headers:admin(),payload:{resourceType:'track',resourceId:track,expiresAt:Date.now()+86400000}});
     expect(made.statusCode).toBe(200);const token=made.json().token;expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(warm).toHaveBeenCalledWith([track],expect.any(Number));warm.mockRestore();
     const list=await app.inject({url:`/share/api/${token}`});expect(list.statusCode).toBe(200);expect(list.json().items.map((x:any)=>x.id)).toEqual([track]);
     const page=await app.inject({url:`/share/${token}`});expect(page.statusCode).toBe(200);expect(page.body).toContain('id="start">Play track');expect(page.body).toContain('audio preload="none" hidden');
     expect((await app.inject({method:'POST',url:`/share/api/${token}/play/${other}`})).statusCode).toBe(404);
