@@ -160,7 +160,7 @@ describe('shuffle and queue edits', () => {
     expect(p.playing).toBe(false);
     await p.stopAll();
   });
-  it('turning shuffle off keeps songs added and leaves out songs removed while it was on', async () => {
+  it('turning shuffle off keeps appended songs at the end and leaves out songs removed while shuffled', async () => {
     const p = player();
     await p.execute({ action: 'play', trackIds: ['a', 'b', 'c', 'd'], index: 0 });
     await p.execute({ action: 'setShuffle', mode: 'on' });
@@ -168,7 +168,7 @@ describe('shuffle and queue edits', () => {
     await p.execute({ action: 'enqueue', trackIds: ['x'] });
     await p.execute({ action: 'queueRemove', index: p.queue.findIndex((t: any) => t.Id === 'c') });
     await p.execute({ action: 'setShuffle', mode: 'off' });
-    expect(ids(p.queue)).toEqual(['a', 'x', 'b', 'd']);
+    expect(ids(p.queue)).toEqual(['a', 'b', 'd', 'x']);
     expect(p.current.Id).toBe('a');
     await p.stopAll();
   });
@@ -186,10 +186,10 @@ describe('shuffle and queue edits', () => {
     const p = player();
     await p.execute({ action: 'play', trackIds: ['a', 'b', 'c'], index: 0 });
     await p.execute({ action: 'enqueue', trackIds: ['x'] });
-    await p.execute({ action: 'queueRemove', index: 2 }); // b
+    await p.execute({ action: 'queueRemove', index: 1 }); // b
     await p.execute({ action: 'setShuffle', mode: 'on' });
     await p.execute({ action: 'setShuffle', mode: 'off' });
-    expect(ids(p.queue)).toEqual(['a', 'x', 'c']);
+    expect(ids(p.queue)).toEqual(['a', 'c', 'x']);
     await p.stopAll();
   });
 });
