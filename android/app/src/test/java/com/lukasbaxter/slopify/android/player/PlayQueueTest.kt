@@ -54,6 +54,16 @@ class PlayQueueTest {
         assertEquals(listOf("a", "n", "b", "x"), ids(q))
     }
 
+    @Test fun moveToNextPrecedesOrdinaryQueuedEntriesAndStacksPlayNext() {
+        val q = PlayQueue()
+        q.start(playerTracks("a", "b", "c", "d"), 0, null, rng)
+        q.add(playerTracks("x"))
+        assertTrue(q.moveToNext(2))
+        assertEquals(listOf("a", "c", "b", "d", "x"), ids(q))
+        q.insertNext(playerTracks("n"))
+        assertEquals(listOf("a", "c", "n", "b", "d", "x"), ids(q))
+    }
+
     @Test fun removeNeverCurrentAndShiftsIndex() {
         val q = PlayQueue()
         q.start(playerTracks("a", "b", "c", "d"), 2, null, rng)

@@ -11,7 +11,7 @@ import kotlin.random.Random
  * shuffle pick mixed in (web `_rec`), never part of the remembered original order.
  */
 @Serializable
-data class QueueEntry(val track: Track, val queued: Boolean = false, val rec: Boolean = false)
+data class QueueEntry(val track: Track, val queued: Boolean = false, val rec: Boolean = false, val playNext: Boolean = false)
 
 /** What happens when a song ends (`auto`) or next is pressed (web `advance`). */
 sealed interface Advance {
@@ -93,12 +93,13 @@ data class PlayQueue(
         return false
     }
 
-    /** "Play next": straight after the current song, ahead of other queued songs (marked queued). */
+    /** "Play next": stacks after earlier play-next entries, before ordinary queued entries. */
     fun insertNext(list: List<Track>): Boolean {
         if (list.isEmpty()) return false
         if (entries.isEmpty()) return add(list)
-        val flagged = list.map { QueueEntry(it, queued = true) }
-        val at = minOf(index + 1, entries.size)
+        val flagged = list.map { QueueEntry(it, queued = true, playNext = true) }
+        var at = minOf(index + 1, entries.size)
+        while (at < entries.size && entries[at].playNext) at++
         entries = entries.take(at) + flagged + entries.drop(at)
         original = original + flagged
         return false
@@ -108,9 +109,9 @@ data class PlayQueue(
     fun moveToNext(from: Int): Boolean {
         if (from <= index || from >= entries.size || from == index + 1) return false
         val rows = entries.toMutableList()
-        val entry = rows.removeAt(from).copy(queued = true)
+        val entry = rows.removeAt(from).copy(queued = true, playNext = true)
         var at = (index + 1).coerceAtMost(rows.size)
-        while (at < rows.size && rows[at].queued) at++
+        while (at < rows.size && rows[at].playNext) at++
         rows.add(at, entry)
         entries = rows
         if (shuffle == ShuffleMode.Off) original = rows
