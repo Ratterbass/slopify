@@ -2,6 +2,11 @@ import Foundation
 
 /// Typed wrappers for the endpoints the app uses (docs/API.md section in each comment).
 extension APIClient {
+    struct PublicShareLink: Decodable { let url: String }
+    func createPublicShare(type: String, resourceId: String) async throws -> PublicShareLink {
+        struct B: Encodable { let resourceType: String; let resourceId: String }
+        return try await send("POST", "api/shares", body: B(resourceType: type, resourceId: resourceId))
+    }
     // §3 auth
     func login(username: String, password: String, device: String) async throws -> LoginResponse {
         struct B: Encodable { var username, password, device: String; var kind = "phone" }
