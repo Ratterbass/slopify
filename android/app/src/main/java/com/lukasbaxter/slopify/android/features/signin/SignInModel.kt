@@ -19,6 +19,8 @@ internal interface SignInBackend {
     suspend fun tryDemo(base: String): Boolean
     /** Through `base`; `main` (when set) is kept as the server address (`base` is then home). */
     suspend fun signIn(base: String, main: String?, username: String, password: String)
+    suspend fun pair(base: String, main: String?, code: String) { throw IllegalStateException("Pairing is unavailable on this server.") }
+    suspend fun passwordLoginEnabled(base: String): Boolean = true
     suspend fun register(base: String, main: String?, invite: String, username: String, password: String)
     suspend fun changePassword(new: String)
     /** A home address typed before sign-in, applied once signed in. */
@@ -46,6 +48,8 @@ internal data class SignInUiState(
     // Sign-in form
     val username: String = "",
     val password: String = "",
+    val pairCode: String = "",
+    val passwordLoginEnabled: Boolean = true,
     val loginError: String? = null,
     val busy: Boolean = false,
     /** Invite code from an invite link: the form becomes sign-up. */
@@ -59,6 +63,7 @@ internal data class SignInUiState(
     /** Cancel shows on the server screen only when a server is already known (editing). */
     val canCancelServer: Boolean get() = base != null
     val canLogIn: Boolean get() = !busy && username.isNotEmpty()
+    val canPair: Boolean get() = !busy && pairCode.isNotBlank()
     val canSavePassword: Boolean get() = !saving && newPassword.isNotEmpty()
 }
 
@@ -91,6 +96,7 @@ internal class SignInModel(private val backend: SignInBackend, private val store
     fun setHome(v: String) = set { copy(home = v) }
     fun setUsername(v: String) = set { copy(username = v) }
     fun setPassword(v: String) = set { copy(password = v) }
+    fun setPairCode(v: String) = set { copy(pairCode = v.uppercase()) }
     fun setNewPassword(v: String) = set { copy(newPassword = v) }
     fun setAgain(v: String) = set { copy(again = v) }
 
@@ -154,11 +160,12 @@ internal class SignInModel(private val backend: SignInBackend, private val store
     private suspend fun enter() {
         val s = flow.value
         val base = s.base ?: return
+        val passwordEnabled = backend.passwordLoginEnabled(base)
         if (s.invite == null) {
             set { copy(stage = SignInStage.Starting) }
             if (backend.tryDemo(base)) return
         }
-        set { copy(stage = SignInStage.Login) }
+        set { copy(stage = SignInStage.Login, passwordLoginEnabled = passwordEnabled) }
     }
 
     // Invite
@@ -170,6 +177,8 @@ internal class SignInModel(private val backend: SignInBackend, private val store
         set {
             copy(invite = link.code, base = link.base, main = link.base, awayMain = null, loginError = null, stage = SignInStage.Login)
         }
+        // The API check is performed when the normal server-entry flow starts; invite links can
+        // open directly, so the form submit still remains protected by the server's hard gate.
         return true
     }
 
@@ -198,6 +207,20 @@ internal class SignInModel(private val backend: SignInBackend, private val store
         } finally {
             set { copy(busy = false) }
         }
+    }
+
+    suspend fun pairDevice() {
+        val s = flow.value
+        if (!s.canPair) return
+        val base = s.base ?: return
+        set { copy(busy = true, loginError = null) }
+        try {
+            backend.pair(base, s.awayMain, s.pairCode.trim().uppercase())
+            set { copy(awayMain = null, pairCode = "") }
+            s.pendingHome?.let { backend.setHome(it); set { copy(pendingHome = null) } }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { set { copy(loginError = SignInRules.message(e)) } }
+        finally { set { copy(busy = false) } }
     }
 
     // First password

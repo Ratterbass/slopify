@@ -103,6 +103,47 @@ function KoitoSettings({ jf }) {
     </>}{error && <p className="settings-hint" role="alert">{error}</p>}</div>;
 }
 
+function IdentitySettings({ jf }) {
+  const [identities, setIdentities] = useState([]), [error, setError] = useState(''), [busy, setBusy] = useState(false), [pair, setPair] = useState(null);
+  const reload = () => jf.oidcIdentities().then((r) => setIdentities(r.identities || [])).catch((e) => setError(e.message));
+  useEffect(() => { reload(); }, [jf]);
+  const link = async () => { setBusy(true); setError(''); try { const r = await jf.startOidcLink(); window.location.assign(r.url); } catch (e) { setError(e.message); setBusy(false); } };
+  const unlink = async (id) => { setBusy(true); setError(''); try { await jf.removeOidcIdentity(id); await reload(); } catch (e) { setError(e.message); } finally { setBusy(false); } };
+  const providerLogout = async () => { setBusy(true); setError(''); try { const r = await jf.oidcLogout(); if (r.url) window.location.assign(r.url); else setError(t('The identity provider does not offer remote logout.')); } catch (e) { setError(e.message); } finally { setBusy(false); } };
+  return <section className="settings-section"><h2>{t('Sign-in methods')}</h2><p className="settings-hint">{t('Link an SSO identity to sign in through your identity provider. Keep another sign-in method before unlinking it.')}</p>
+    {identities.map((identity) => <div className="settings-actions" key={identity.id}><span>{identity.issuer}{identity.email ? ` · ${identity.email}` : ''}</span><button className="btn-secondary" disabled={busy} onClick={() => unlink(identity.id)}>{t('Unlink')}</button></div>)}
+    <button className="btn-secondary" disabled={busy} onClick={link}>{t('Link SSO account')}</button>
+    {identities.length > 0 && <button className="btn-secondary" disabled={busy} onClick={providerLogout}>{t('Sign out from identity provider')}</button>}
+    <div className="settings-field" style={{ marginTop: 16 }}><h3>{t('Pair a device')}</h3><p className="settings-hint">{t('Generate a short-lived code here, then enter it in Slopify on the device. It signs that device into this account without a password.')}</p><button className="btn-secondary" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { setPair(await jf.startDevicePair()); } catch (e) { setError(e.message); } finally { setBusy(false); } }}>{t('Generate pairing code')}</button>{pair && <p className="settings-name" aria-live="polite">{pair.code} <small>{t('Expires in 5 minutes')}</small></p>}</div>
+    {error && <p role="alert" className="settings-hint">{error}</p>}
+  </section>;
+}
+
+function DeviceSettings({ jf }) {
+  const [devices, setDevices] = useState([]), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const reload = () => jf.devices().then((r) => setDevices(r.devices || [])).catch((e) => setError(e.message));
+  useEffect(() => { reload(); }, [jf]);
+  const revoke = async (fn) => { setBusy(true); setError(''); try { await fn(); await reload(); } catch (e) { setError(e.message); } finally { setBusy(false); } };
+  return <section className="settings-section"><h2>{t('Devices and sessions')}</h2><p className="settings-hint">{t('Tokens are device sign-ins. Revoke a device if it is lost or no longer in use.')}</p>
+    {devices.map((d) => <div className="settings-actions" key={d.id}><span>{d.device}{d.current ? ` · ${t('This device')}` : ''}<small className="settings-hint">{d.lastSeen ? new Date(d.lastSeen).toLocaleString() : ''}</small></span>{!d.current && <button className="btn-secondary" disabled={busy} onClick={() => revoke(() => jf.revokeDevice(d.id))}>{t('Revoke')}</button>}</div>)}
+    {devices.some((d) => !d.current) && <button className="btn-secondary" disabled={busy} onClick={() => revoke(() => jf.revokeOtherDevices())}>{t('Sign out other devices')}</button>}
+    {error && <p role="alert" className="settings-hint">{error}</p>}
+  </section>;
+}
+
+function AdminSecuritySettings({ jf }) {
+  const [value, setValue] = useState(null), [error, setError] = useState(''), [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false);
+  const reload = () => jf.securitySettings().then(setValue).catch((e) => setError(e.message));
+  useEffect(() => { reload(); }, [jf]);
+  const save = async (enabled) => { setBusy(true); setError(''); try { await jf.updateSecuritySettings(enabled); setConfirm(false); await reload(); } catch (e) { setError(e.message); } finally { setBusy(false); } };
+  if (!value) return <section className="settings-section"><h2>{t('Security')}</h2>{error && <p role="alert">{error}</p>}</section>;
+  return <section className="settings-section"><h2>{t('Security')}</h2><div className="settings-field"><label>{t('Allow password login')}</label><select disabled={busy || value.passwordLoginEnv !== null} value={value.passwordLoginEnabled ? 'on' : 'off'} onChange={(e) => e.target.value === 'off' ? setConfirm(true) : save(true)}><option value="on">{t('On')}</option><option value="off">{t('Off')}</option></select><p className="settings-hint">{value.passwordLoginEnv !== null ? t('Controlled by server configuration.') : t('Disabling password login blocks password sign-in, registration and password resets for every client.')}</p></div>
+    <p className="settings-hint">{value.oidc.enabled ? `${t('SSO')}: ${value.oidc.ready ? t('Ready') : t('Unavailable')}` : t('Configure OIDC on the server before disabling passwords.')}</p>
+    {confirm && <div className="modal-backdrop" role="presentation"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="disable-password-title"><h3 id="disable-password-title">{t('Disable password login?')}</h3><p>{t('All users, including native apps, will need SSO or a paired device. Confirm that at least one administrator can sign in through SSO. Password-based registration and reset will stop working.')}</p><div className="settings-actions"><button className="btn-secondary" onClick={() => setConfirm(false)}>{t('Cancel')}</button><button className="primary" disabled={busy} onClick={() => save(false)}>{t('Disable password login')}</button></div></section></div>}
+    {error && <p role="alert" className="settings-hint">{error}</p>}
+  </section>;
+}
+
 const CloseGlyph = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M2.47 2.47a.75.75 0 0 1 1.06 0L8 6.94l4.47-4.47a.75.75 0 1 1 1.06 1.06L9.06 8l4.47 4.47a.75.75 0 1 1-1.06 1.06L8 9.06l-4.47 4.47a.75.75 0 0 1-1.06-1.06L6.94 8 2.47 3.53a.75.75 0 0 1 0-1.06z" /></svg>
 );
@@ -996,6 +1037,10 @@ export default function Library({
               <h2>{t('Sharing')}</h2>
               <ShareDefaultsSettings prefs={prefs} onUpdatePrefs={onUpdatePrefs} />
             </section>
+
+            <IdentitySettings jf={jf} />
+            <DeviceSettings jf={jf} />
+            {me?.role === 'admin' && <AdminSecuritySettings jf={jf} />}
 
             <section className="settings-section">
               <h2>{t('Playback')}</h2>

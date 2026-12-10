@@ -12,6 +12,15 @@ extension APIClient {
         struct B: Encodable { var username, password, device: String; var kind = "phone" }
         return try await send("POST", "api/auth/login", body: B(username: username, password: password, device: device))
     }
+    func pair(code: String, device: String) async throws -> LoginResponse {
+        struct B: Encodable { var code, device: String; var kind = "phone" }
+        return try await send("POST", "api/auth/pair/exchange", body: B(code: code, device: device))
+    }
+    func passwordLoginEnabled() async throws -> Bool {
+        struct R: Decodable { let passwordLoginEnabled: Bool }
+        let r: R = try await get("api/auth/oidc/config")
+        return r.passwordLoginEnabled
+    }
     /// nil on a normal server (204), a guest session on a demo server.
     func demoSignIn(device: String) async throws -> LoginResponse? {
         struct B: Encodable { var device: String }

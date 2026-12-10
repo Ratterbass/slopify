@@ -2,6 +2,7 @@ package com.lukasbaxter.slopify.android.features.signin
 
 import com.lukasbaxter.slopify.android.core.api.ApiClient
 import com.lukasbaxter.slopify.android.core.api.healthzOK
+import com.lukasbaxter.slopify.android.core.api.passwordLoginEnabled
 import com.lukasbaxter.slopify.android.core.auth.Account
 
 /** The real backend: `Account` for sign-in state, throwaway `ApiClient`s for probes. */
@@ -13,6 +14,9 @@ internal class SignInAccountBackend(private val account: Account) : SignInBacken
 
     override suspend fun signIn(base: String, main: String?, username: String, password: String) =
         account.signIn(base, main, username, password)
+
+    override suspend fun pair(base: String, main: String?, code: String) = account.pair(base, main, code)
+    override suspend fun passwordLoginEnabled(base: String): Boolean = runCatching { ApiClient(base, http = account.api.http).passwordLoginEnabled() }.getOrDefault(true)
 
     /** Web Login: register, then the normal sign-in (so the token carries this device's name). */
     override suspend fun register(base: String, main: String?, invite: String, username: String, password: String) =

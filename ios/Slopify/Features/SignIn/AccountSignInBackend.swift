@@ -19,6 +19,10 @@ final class AccountSignInBackend: SignInBackend {
         try await account.signIn(base: base, main: main, username: username, password: password)
     }
 
+    func pair(base: URL, code: String) async throws { try await account.pair(base: base, code: code) }
+    func pair(base: URL, main: URL, code: String) async throws { try await account.pair(base: base, main: main, code: code) }
+    func passwordLoginEnabled(base: URL) async -> Bool { (try? await APIClient(baseURL: base).passwordLoginEnabled()) ?? true }
+
     /// Web Login: register, then the normal sign-in (so the token carries this device's name).
     func register(base: URL, invite: String, username: String, password: String) async throws {
         try await account.register(base: base, invite: invite, username: username, password: password)

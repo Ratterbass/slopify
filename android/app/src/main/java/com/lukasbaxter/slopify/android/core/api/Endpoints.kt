@@ -86,6 +86,11 @@ private fun tzo() = timezoneOffsetMinutes().toString()
 suspend fun ApiClient.login(username: String, password: String, device: String): LoginResponse =
     call("POST", "api/auth/login", buildJsonObject { put("username", username); put("password", password); put("device", device); put("kind", "phone") })
 
+@Serializable private data class AuthOptionsR(val passwordLoginEnabled: Boolean = true)
+suspend fun ApiClient.passwordLoginEnabled(): Boolean = get<AuthOptionsR>("api/auth/oidc/config").passwordLoginEnabled
+suspend fun ApiClient.pair(code: String, device: String): LoginResponse =
+    call("POST", "api/auth/pair/exchange", buildJsonObject { put("code", code); put("device", device); put("kind", "phone") })
+
 /** null on a normal server (204), a guest session on a demo server. */
 suspend fun ApiClient.demoSignIn(device: String): LoginResponse? {
     val req = Request.Builder().url(url("api/auth/demo"))
