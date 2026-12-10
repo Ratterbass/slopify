@@ -27,9 +27,10 @@ function bounded<T>(p: Promise<T>, what: string, ms = CAST_TIMEOUT_MS): Promise<
 }
 
 export type PlayMeta = { duration?: number; title?: string; artist?: string; album?: string; artwork?: string; artworkFallback?: string; contentType?: string };
-export type Status = { playing: boolean; state: string | null; title?: string | null; artist?: string | null; album?: string | null; position: number; duration: number; volume: number | null; muted?: boolean; streamUrl?: string | null; ended?: boolean; gone?: boolean; canSeek?: boolean; coarse?: boolean; service?: string | null; serviceName?: string | null; inputId?: string | null; image?: string | null };
+export type Status = { playing: boolean; state: string | null; title?: string | null; artist?: string | null; album?: string | null; position: number; duration: number; volume: number | null; muted?: boolean; streamUrl?: string | null; trackChanged?: boolean; ended?: boolean; gone?: boolean; canSeek?: boolean; coarse?: boolean; service?: string | null; serviceName?: string | null; inputId?: string | null; image?: string | null };
 export interface Transport {
   play(url: string, meta?: PlayMeta, startAt?: number): Promise<unknown>;
+  queueNext?(url: string | null, meta?: PlayMeta): Promise<boolean>;
   resume(): Promise<unknown>; pause(): Promise<unknown>; stop(): Promise<unknown>;
   seek(seconds: number): Promise<unknown>; setVolume(level: number): Promise<unknown>;
   status(): Promise<Status>; close(): void;
