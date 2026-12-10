@@ -235,6 +235,16 @@ export class SessionLink {
 
   // Tell another client to do something.
   command(toClientId, command) {
+    if (command.action === 'transfer' && command.trackIds.length > 750
+      && new TextEncoder().encode(JSON.stringify({ type: 'command', to: toClientId, command })).length > 64 * 1024) {
+      // Keep the playhead and as much of the upcoming queue as fits in Connect.
+      const start = Math.min(Math.max(0, command.index), command.trackIds.length - 750);
+      const trackIds = command.trackIds.slice(start, start + 750);
+      const kept = new Set(trackIds);
+      command = { ...command, trackIds, index: command.index - start,
+        queued: command.queued?.slice(start, start + 750),
+        original: command.original?.filter((id) => kept.has(id)).slice(0, 750) };
+    }
     this._send({ type: 'command', to: toClientId, command });
   }
 

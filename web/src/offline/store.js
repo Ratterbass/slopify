@@ -8,6 +8,8 @@
 // Download URLs carry the login token, so they are never stored.
 
 export const CACHE = 'slopify-offline';
+export const STREAM_CACHE = 'slopify-stream-cache';
+export const STREAM_CACHE_MAX_BYTES = 512 * 1024 * 1024;
 // The library is per account (two people sharing a phone each see their own
 // downloads); the song and cover files are shared by id, and a removal
 // deletes only what no account's library still holds.
@@ -21,6 +23,73 @@ export const coverKey = (id) => `/offline/cover/${encodeURIComponent(id)}`;
 const PARALLEL = 2;
 
 export const supported = () => typeof window !== 'undefined' && 'caches' in window && 'serviceWorker' in navigator && !window.ReactNativeWebView;
+
+const recentKey = (id, variant) => `/offline/stream/${uid()}/${encodeURIComponent(id)}/${encodeURIComponent(variant)}`;
+
+// Opportunistic playback cache. Unlike explicit downloads, these entries are
+// never listed as pinned offline music and are the first audio removed under
+// storage pressure. Variants are separate so a normalized AAC copy cannot be
+// mistaken for an original or a different quality.
+export async function recentStreamUrl(id, variant) {
+  if (!id || !variant || uid() === 'x') return null;
+  try {
+    const c = await caches.open(STREAM_CACHE);
+    let key = recentKey(id, variant);
+    let r = await c.match(key);
+    // If the user changed quality while offline, use the most recent complete
+    // copy with the same normalization mode; quality is a preference, not an
+    // availability requirement. Never cross normalization variants.
+    if (!r) {
+      const suffix = `-${String(variant).split('-').at(-1)}`;
+      const prefix = `/offline/stream/${uid()}/${encodeURIComponent(id)}/`;
+      const candidates = [];
+      for (const req of await c.keys()) {
+        const path = new URL(req.url).pathname;
+        if (!path.startsWith(prefix) || !decodeURIComponent(path.slice(prefix.length)).endsWith(suffix)) continue;
+        const candidate = await c.match(req);
+        if (candidate) candidates.push({ req, candidate, at: Number(candidate.headers.get('X-Slopify-Cached-At')) || 0 });
+      }
+      candidates.sort((a, b) => b.at - a.at);
+      if (candidates[0]) { key = candidates[0].req; r = candidates[0].candidate; }
+    }
+    if (!r) return null;
+    return URL.createObjectURL(await r.blob());
+  } catch { return null; }
+}
+
+async function pruneRecent(c, incoming = 0) {
+  const rows = [];
+  for (const req of await c.keys()) {
+    const res = await c.match(req);
+    rows.push({ req, at: Number(res?.headers.get('X-Slopify-Cached-At')) || 0, bytes: Number(res?.headers.get('X-Slopify-Cached-Bytes')) || 0 });
+  }
+  let total = rows.reduce((n, r) => n + r.bytes, 0);
+  rows.sort((a, b) => a.at - b.at);
+  while (rows.length && total + incoming > STREAM_CACHE_MAX_BYTES) {
+    const old = rows.shift();
+    await c.delete(old.req);
+    total -= old.bytes;
+  }
+}
+
+export async function keepRecentStream(id, variant, blob) {
+  if (!supported() || !id || !variant || uid() === 'x' || !(blob instanceof Blob) || !blob.size || blob.size > STREAM_CACHE_MAX_BYTES) return false;
+  try {
+    const c = await caches.open(STREAM_CACHE);
+    const key = recentKey(id, variant);
+    const previous = await c.match(key);
+    const previousBytes = Number(previous?.headers.get('X-Slopify-Cached-Bytes')) || 0;
+    await pruneRecent(c, Math.max(0, blob.size - previousBytes));
+    const headers = new Headers({
+      'Content-Type': blob.type || 'application/octet-stream',
+      'X-Slopify-Cached-At': String(Date.now()),
+      'X-Slopify-Cached-Bytes': String(blob.size),
+    });
+    await c.put(key, new Response(blob, { status: 200, headers }));
+    try { await navigator.storage?.persist?.(); } catch { /* browser may decline */ }
+    return true;
+  } catch { return false; } // quota limits vary by browser and installed-app mode
+}
 
 // --- the library, as plain data (store.test.js) ---
 // { collections: [{ id, name, kind, cover, trackIds, added }],

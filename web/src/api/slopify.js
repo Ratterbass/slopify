@@ -228,12 +228,15 @@ export class Slopify {
   // --- what the local player streams ---------------------------------------
   // 'original' or a transcode. Speakers always get the original file.
   quality = 'original';
-  preserveLossy = true;
+  // Offline files use an independent account preference; absent on older
+  // servers/accounts means original source files.
+  downloadQuality = 'original';
   // Phones (App sets it): 'original' streams as Apple Lossless over HLS
   // instead of the file itself. iOS probes a FLAC file with dozens of range
   // requests before the first note (2-3 s on the home Wi-Fi, 20-30 s in a
   // hotel); an ALAC segment is one request. Still bit-perfect, no gain baked.
   losslessHls = false;
+  preserveLossy = true;
   // Playback settings from the account prefs (App sets them, like quality):
   // volume normalization on/off, crossfade seconds (0 = off), gapless on/off.
   normalize = true;
@@ -256,6 +259,7 @@ export class Slopify {
     return !!mime && typeof document !== 'undefined' && !!document.createElement('audio').canPlayType(mime);
   }
   streamMode(track) {
+    if (this.playsOriginal(track)) return 'file';
     // Android's Chrome and WebView answer yes to HLS now, but their built-in
     // player stalls on a weak link: half a minute with no request at all,
     // segments fetched twice, readyState 4 with nothing buffered (lab, 480
@@ -268,8 +272,10 @@ export class Slopify {
     if (!{ high: 320000, normal: 160000, low: 96000, 'lossless-320': 320000 }[this.quality]) return 'file';
     return hls ? 'hls' : 'chunked';
   }
-  // The whole-song file (wholeUrl) exists for the AAC rungs only.
-  hasWhole(track) { return this.streamMode(track) === 'hls' && this._profile() !== 'alac'; }
+  // A full-file form is available for playback caching at every quality: AAC
+  // for transcoded modes, or the source file for original/preserved audio.
+  // The foreground stream can still use HLS or progressive MP3 as before.
+  hasWhole(track) { return this.quality === 'original' || this.playsOriginal(track) || this._profile() !== 'alac'; }
   transcoded(track) { return this.streamMode(track) === 'chunked'; }
   _warm = new Map();
   // HLS only. Two things at once: the server transcodes the track (and the
@@ -308,7 +314,6 @@ export class Slopify {
     return this._fetch('/api/stream/warm', { method: 'POST', body: JSON.stringify({ ids, profile: this._profile(), norm }), timeoutMs: 8000 }).catch(() => null);
   }
   _profile() { return { high: 'aac-320', normal: 'aac-160', low: 'aac-96', original: 'alac' }[this.quality] || 'aac-320'; }
-  // Every AAC start is on 96k; lossless is one rung, so it starts on itself.
   _startProfile() { return this._profile(); }
   // norm ('track' | 'album'): have the server bake the normalization gain into
   // the transcode (HLS only: a player that cannot scale the audio itself).
@@ -318,18 +323,24 @@ export class Slopify {
     // Unread bytes of a whole-file response held the HTTP/2 window and stalled
     // every other answer (the TV's lyrics, a song picked from the phone).
     if (mode === 'file') return CHROMIUM ? this._url(`/api/stream/${itemId}`, { chunk: '1' }) : this.streamUrl(itemId);
-    // Adaptive: every start is on 96k (the first variant listed, the one
-    // prewarm() puts in the cache) and iOS climbs to the chosen quality as
-    // the link allows, back down on a weak signal instead of stopping.
-    // On mobile data after a stall, a rung lower for a while (linkWatch.js).
-    if (mode === 'hls') return this._url(`/api/stream/${itemId}/hls/master.m3u8`, { max: this._profile(), ...(this.losslessHls ? { mobile: '1' } : {}), ...(norm ? { norm } : {}) });
+    if (mode === 'hls') return this._url(`/api/stream/${itemId}/hls/master.m3u8`,
+      { max: this._profile(), ...(this.losslessHls ? { mobile: '1' } : {}), ...(norm ? { norm } : {}) });
     const bitrate = { 'aac-320': 320000, 'aac-160': 160000, 'aac-96': 96000 }[this._profile()] || 320000;
     return this.transcodeUrl(itemId, { bitrate, startAt, playback: true });
+
   }
   streamUrl(itemId) { return this._url(`/api/stream/${itemId}`); }
-  // The whole song as one AAC file at the phone's quality (HLS mode only):
-  // what the player keeps in memory to ride out dead zones.
-  wholeUrl(itemId, norm = null) { return this._url(`/api/stream/${itemId}/whole/${cappedProfile(this._profile())}`, norm ? { norm } : undefined); }
+  // A complete, seekable file at the selected streaming quality. Original
+  // playback uses the source; compressed qualities use the server's joined
+  // AAC rendition so Android and iOS can share the same persistent cache.
+  wholeUrl(itemId, norm = null, track = null) {
+    if (this.quality === 'original' || this.playsOriginal(track)) return this._url(`/api/stream/${itemId}/whole/original`);
+    return this._url(`/api/stream/${itemId}/whole/${this._profile()}`, norm ? { norm } : undefined);
+  }
+  wholeCacheVariant(norm = null, track = null) {
+    const profile = this.quality === 'original' || this.playsOriginal(track) ? 'original' : this._profile();
+    return `${profile}-${norm || 'none'}`;
+  }
   transcodeUrl(itemId, { bitrate = 320000, startAt = 0, playback = false } = {}) {
     const q = { bitrate: String(bitrate) };
     if (playback && this.losslessHls) q.mobile = '1';

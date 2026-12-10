@@ -2,11 +2,12 @@
 // in Cache Storage (store.js), online or not, so a downloaded song never
 // uses the network. Kept for the few songs around the playhead (the one
 // playing and the next ones); the rest are released.
-import { blobUrl, songKey } from './store.js';
+import { blobUrl, recentStreamUrl, songKey } from './store.js';
 import { isKept } from '../api/offline.js';
 
 const urls = new Map(); // id -> object URL
 const pending = new Map(); // id -> Promise
+const recentUrls = new Map(); // id:variant -> object URL
 
 /** The object URL for a downloaded song, if it is loaded. */
 export const localUrl = (id) => urls.get(id) || null;
@@ -19,6 +20,22 @@ export function ensureLocal(id) {
     pending.set(id, blobUrl(songKey(id)).then((u) => { pending.delete(id); if (u) urls.set(id, u); return u; }));
   }
   return pending.get(id);
+}
+
+/** Load a complete, opportunistically cached stream in the same way on iOS and Android. */
+export async function ensureRecentLocal(id, variant) {
+  if (!id || !variant) return null;
+  const key = `${id}:${variant}`;
+  if (recentUrls.has(key)) return recentUrls.get(key);
+  const url = await recentStreamUrl(id, variant);
+  if (url) recentUrls.set(key, url);
+  return url;
+}
+
+/** Revoke the object URL after the audio element has moved to another track. */
+export function releaseRecentLocal(id) {
+  if (!id) return;
+  for (const [key, url] of recentUrls) if (key.startsWith(`${id}:`)) { URL.revokeObjectURL(url); recentUrls.delete(key); }
 }
 
 /** Keep these loaded (and load them); release the others. */
