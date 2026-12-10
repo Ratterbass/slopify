@@ -5,7 +5,7 @@ import Marquee from './Marquee.jsx';
 const NOT_A_SWIPE = '.devicemenu, .ctxmenu, .ctxmenu-scrim, input, .dm-volume';
 import QualityBadge, { useQuality } from './QualityBadge.jsx';
 import DevicePicker, { useThrottledVolume, DeviceIcon } from './DevicePicker.jsx';
-import { usePhone, Heart, ShuffleGlyph, ArtistLinks, useTrackMenu } from './TrackRow.jsx';
+import { usePhone, Heart, ShuffleGlyph, ArtistLinks, useTrackMenu, trackTitle } from './TrackRow.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import { vibrantColor } from '../api/colors.js';
 import { seekHover } from '../api/seekHover.js';
@@ -207,7 +207,7 @@ export default function Player({ player, jf, devices, onOpenAlbum, onOpenArtist,
   } }));
   const nowMenuItems = useTrackMenu(menuTrack, {
     onAddToQueue: (track) => queueToast(t('Added to queue: {title}', { title: track.Name }), player.addToQueue([track])),
-    onPlayNext: (track) => queueToast(t('Playing next: {title}').replace('{title}', track.Name), player.playNext([track])),
+    onPlayNext: (track) => queueToast(t('Playing next: {title}').replace('{title}', trackTitle(track)), player.playNext([track])),
     playlists, onNewPlaylist, onAddTo, onLike, onExclude, onDownload, jf,
     onRadio: onOpenRadio, onOpenArtist, onOpenAlbum,
   });
