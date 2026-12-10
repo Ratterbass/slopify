@@ -56,7 +56,7 @@ describe('DIDL', () => {
 });
 
 // A renderer: records SOAP actions, answers with what the test sets.
-const r = { actions: [] as { action: string; body: string }[], sink: 'http-get:*:audio/mpeg:*,http-get:*:audio/flac:*', state: 'PLAYING', rel: '0:00:10', dur: '0:03:00', uri: '' };
+const r = { actions: [] as { action: string; body: string }[], sink: 'http-get:*:audio/mpeg:*,http-get:*:audio/flac:*', state: 'PLAYING', rel: '0:00:10', dur: '0:03:00', uri: '', nextUri: '' };
 let server: http.Server; let base = '';
 beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -65,6 +65,7 @@ beforeAll(async () => {
       const action = String(req.headers.soapaction || '').replace(/"/g, '').split('#')[1] || '';
       r.actions.push({ action, body });
       if (action === 'SetAVTransportURI') r.uri = (/<CurrentURI>([^<]*)<\/CurrentURI>/.exec(body) || [])[1]?.replace(/&amp;/g, '&') || '';
+      if (action === 'SetNextAVTransportURI') r.nextUri = (/<NextURI>([^<]*)<\/NextURI>/.exec(body) || [])[1]?.replace(/&amp;/g, '&') || '';
       const out: Record<string, string> = {
         GetProtocolInfo: `<Source></Source><Sink>${r.sink}</Sink>`,
         GetTransportInfo: `<CurrentTransportState>${r.state}</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus>`,
@@ -79,7 +80,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => server.close());
-beforeEach(() => { r.actions = []; r.state = 'PLAYING'; r.uri = ''; r.rel = '0:00:10'; r.sink = 'http-get:*:audio/mpeg:*,http-get:*:audio/flac:*'; });
+beforeEach(() => { r.actions = []; r.state = 'PLAYING'; r.uri = ''; r.nextUri = ''; r.rel = '0:00:10'; r.sink = 'http-get:*:audio/mpeg:*,http-get:*:audio/flac:*'; });
 const renderer = () => new UpnpTransport({ id: 'upnp:x', kind: 'upnp', name: 'Kitchen', model: 'Sonos One', host: '127.0.0.1', port: 1400, avTransport: `${base}/avt`, renderingControl: `${base}/rc`, connectionManager: `${base}/cm` });
 const URL0 = 'http://192.0.2.1:8090/api/stream/abc?token=t0k';
 
@@ -106,6 +107,22 @@ describe('UPnP transport', () => {
     await t.play(URL0, { contentType: 'audio/flac' }, 0);
     await t.seek(75);
     expect(r.actions.find((a) => a.action === 'Seek')?.body).toContain('<Target>00:01:15</Target>');
+  });
+  it('preloads the next track and reports the renderer transition without reloading it', async () => {
+    const t = renderer();
+    await t.play(URL0, { title: 'First', contentType: 'audio/flac', duration: 180 }, 0);
+    const second = 'http://192.0.2.1:8090/api/stream/def?token=t0k';
+    expect(await t.queueNext!(second, { title: 'Second', contentType: 'audio/flac', duration: 210 })).toBe(true);
+    expect(new URL(r.nextUri).pathname).toBe('/api/stream/def/track.flac');
+    expect(r.actions.map((a) => a.action)).toEqual(['GetProtocolInfo', 'Stop', 'SetAVTransportURI', 'Play', 'SetNextAVTransportURI']);
+    r.uri = r.nextUri;
+    r.rel = '0:00:01';
+    const status = await t.status();
+    expect(status).toMatchObject({ trackChanged: true, streamUrl: r.nextUri, position: 1 });
+    expect((await t.status()).trackChanged).toBeFalsy();
+    expect(r.actions.filter((a) => a.action === 'SetAVTransportURI')).toHaveLength(1);
+    expect(await t.queueNext!(null)).toBe(true);
+    expect(r.actions.filter((a) => a.action === 'SetNextAVTransportURI')).toHaveLength(2);
   });
   it('status: position, duration, volume; our stream finishing reads as ended', async () => {
     const t = renderer();

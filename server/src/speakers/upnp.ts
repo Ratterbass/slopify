@@ -73,6 +73,7 @@ export async function soap(controlUrl: string, service: string, action: string, 
 export class UpnpTransport implements Transport {
   private sink: string | null = null; // GetProtocolInfo Sink, read once
   private last: { url: string; meta: PlayMeta; seekable: boolean; base: string } | null = null;
+  private next: { url: string; base: string; meta: PlayMeta; choice: { url: string; mime: string; seekable: boolean } } | null = null;
   private offset = 0; // a transcode started at `offset` reports positions from 0
   private lastState: string | null = null;
   private playedOurs = false;
@@ -104,8 +105,29 @@ export class UpnpTransport implements Transport {
   async play(url: string, meta: PlayMeta = {}, startAt = 0) {
     if (!/^http:/i.test(url)) throw new Error(`${this.device.name} can only fetch http:// streams; set PUBLIC_URL to the server's plain LAN address`);
     const choice = await this.pick(url, meta.contentType);
+    this.next = null;
     this.last = { url: choice.url, meta, seekable: choice.seekable, base: url };
     return this.load(choice, meta, startAt);
+  }
+  // Preload the next item using the renderer's native gapless slot. If a
+  // renderer rejects this action, the player keeps its normal end-of-track
+  // transition as a fallback.
+  async queueNext(url: string | null, meta: PlayMeta = {}) {
+    if (!url) {
+      try { await this.av('SetNextAVTransportURI', { NextURI: '', NextURIMetaData: '' }, 10000); this.next = null; return true; }
+      catch { return false; }
+    }
+    if (!/^http:/i.test(url)) return false;
+    const choice = await this.pick(url, meta.contentType);
+    const item = { url: choice.url, base: url, meta, choice };
+    try {
+      await this.av('SetNextAVTransportURI', {
+        NextURI: choice.url,
+        NextURIMetaData: didl(choice.url, meta, choice.mime, meta.duration || 0),
+      }, 10000);
+      this.next = item;
+      return true;
+    } catch { this.next = null; return false; }
   }
   private async load(choice: { url: string; mime: string; seekable: boolean }, meta: PlayMeta, startAt: number) {
     let target = choice.url;
@@ -137,6 +159,7 @@ export class UpnpTransport implements Transport {
   async stop() {
     if (!this.playedOurs) return null; // never touch what someone else is playing on it
     this.playedOurs = false;
+    this.next = null;
     return this.av('Stop').catch(() => null);
   }
   async seek(seconds: number) {
@@ -174,6 +197,14 @@ export class UpnpTransport implements Transport {
     }
     const state = (xtag(ti, 'CurrentTransportState') || 'STOPPED').toUpperCase();
     const trackUri = xtag(pi, 'TrackURI') || '';
+    let trackChanged = false;
+    if (this.next && trackUri === this.next.url) {
+      this.last = { url: this.next.choice.url, meta: this.next.meta, seekable: this.next.choice.seekable, base: this.next.base };
+      this.next = null;
+      this.offset = 0;
+      this.lastState = null;
+      trackChanged = true;
+    }
     const meta = xtag(pi, 'TrackMetaData') || '';
     const v = await this.volume();
     const ours = !trackUri || trackUri.includes('/api/stream');
@@ -193,6 +224,7 @@ export class UpnpTransport implements Transport {
       duration: parseHms(xtag(pi, 'TrackDuration')) ? parseHms(xtag(pi, 'TrackDuration')) + this.offset : 0,
       volume: v.level, muted: v.muted,
       streamUrl: trackUri || null,
+      trackChanged,
       ended,
       service: theirs ? (/^x-sonos-spotify|spotify/i.test(trackUri) ? 'Spotify' : trackUri.split(':')[0] || 'other') : 'url',
       serviceName: theirs ? (/spotify/i.test(trackUri) ? 'Spotify' : 'another app') : null,
