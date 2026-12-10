@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import TrackRow, { PlayGlyph, PauseGlyph, Heart, ShuffleGlyph, LikedCover, usePhone, I as MI, shareItem } from './TrackRow.jsx';
+import TrackRow, { PlayGlyph, PauseGlyph, Heart, ShuffleGlyph, LikedCover, usePhone, I as MI, shareItem, trackTitle } from './TrackRow.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import { ctxOf } from '../api/context.js';
 import { downloadPlaylistZip } from '../api/download.js';
@@ -284,7 +284,10 @@ export default function Library({
   const offlineMode = useOfflineMode();
   const queueCounts = useMemo(() => {
     const counts = new Map();
-    for (const entry of player.queue || []) counts.set(entry.Id, (counts.get(entry.Id) || 0) + 1);
+    for (const entry of player.queue || []) {
+      const id = entry?.Id ?? entry?.id ?? entry?.track?.Id ?? entry?.track?.id;
+      if (id) counts.set(id, (counts.get(id) || 0) + 1);
+    }
     return counts;
   }, [player.queue]);
   // Phone search: tapping the field enters Spotify's focus mode (Cancel at the
@@ -717,9 +720,9 @@ export default function Library({
     onLike, playlists, onAddTo, onNewPlaylist,
     onOpenArtist: onOpenArtistById, onOpenAlbum: onOpenAlbumById,
     onAddToQueue: (track) => { const ids = player.addToQueue([track]); queueToast(t('Added to queue: {title}', { title: track.Name }), ids, player); },
-    onPlayNext: (track) => { const ids = player.playNext([track]); queueToast(t('Playing next: {title}').replace('{title}', track.Name), ids, player); },
+    onPlayNext: (track) => { const ids = player.playNext([track]); queueToast(t('Playing next: {title}').replace('{title}', trackTitle(track)), ids, player); },
     swipeAction: 'add', onSwipeAction: (track) => { const ids = player.addToQueue([track]); queueToast(t('Added to queue: {title}', { title: track.Name }), ids, player); },
-    queueCount: player.nowPlayingId === tracks[i].Id ? 0 : (queueCounts.get(tracks[i].Id) || 0),
+    queueCount: player.nowPlayingId === (tracks[i].Id ?? tracks[i].id) ? 0 : (queueCounts.get(tracks[i].Id ?? tracks[i].id) || 0),
     onRadio: (t) => onOpenRadio?.(t),
     onExclude, onDownload,
     snippet: tracks[i]._snippet || null, snippetAt: tracks[i]._snippetAt ?? null,
@@ -1451,7 +1454,7 @@ export default function Library({
             })() : null;
             const heroItems = [
               { label: t('Add to queue'), icon: MI.queue, offline: true, onClick: () => { const ids = player.addToQueue(tracks); queueToast(t('{n} tracks added to queue', { n: tracks.length }), ids, player); } },
-              { label: t('Play next'), icon: MI.queue, offline: true, onClick: () => { const ids = player.playNext(tracks); queueToast(t('Playing next: {title}').replace('{title}', item.Name), ids, player); } },
+              { label: t('Play next'), icon: MI.queue, offline: true, onClick: () => { const ids = player.playNext(tracks); queueToast(t('Playing next: {title}').replace('{title}', trackTitle(item)), ids, player); } },
               isArtist ? { label: isFollowed ? t('Unfollow') : t('Follow'), icon: MI.follow, onClick: () => toggleFollow(item) } : null,
               // A Daily Mix's radio is its artist's; a radio page refreshes instead; Top Songs has none.
               !isLiked && !item._mix ? { label: t('Go to radio'), icon: MI.radio, onClick: () => onOpenRadio?.(item) } : null,

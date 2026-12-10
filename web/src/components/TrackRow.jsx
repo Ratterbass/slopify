@@ -8,6 +8,8 @@ import { useOfflineMode } from '../offline/net.js';
 import { t } from '../i18n.js';
 import { loadSession } from '../api/slopify.js';
 
+export const trackTitle = (track, fallback = t('Unknown title')) => track?.Name || track?.name || track?.title || fallback;
+
 // True on the phone layout (the same breakpoint as app.css's phone block), so
 // components can gate phone-only markup without a prop threaded from App.
 const PHONE_MQ = '(max-width: 760px)';
