@@ -10,6 +10,7 @@ import Sidebar from './components/Sidebar.jsx';
 import Library, { LIKED_ID } from './components/Library.jsx';
 import { mixSub, radioColor } from './components/Home.jsx';
 import Player, { PlayingElsewhereBar, sessionDeviceOf } from './components/Player.jsx';
+import ShareDialog from './components/ShareDialog.jsx';
 import RightPanel from './components/RightPanel.jsx';
 import FullScreen from './components/FullScreen.jsx';
 import { downloadTrack } from './api/download.js';
@@ -1870,6 +1871,7 @@ pos=${Math.round(player.position)} playing=${player.playing} vol=${player.volume
         onDownload={onDownload}
       />
       <PlayingElsewhereBar player={player} />
+      <ShareDialog prefs={prefs} />
       {fullScreen && <FullScreen player={player} jf={jf} onClose={closeFullScreen} onOpenArtist={leaveFullScreenTo(openArtistById)} onOpenAlbum={leaveFullScreenTo(openAlbumById)} onOpenRadio={leaveFullScreenTo(openRadio)} onLike={onLike} onAddTo={onAddTo} onNewPlaylist={onNewPlaylistWithTrack} playlists={playlists} prefs={prefs} onUpdatePrefs={updatePrefs} onPanel={setPanel} devices={[...devices, ...player.relayDevices, ...player.lanDevices]} sessionDevice={sessionDeviceOf(player, [...devices, ...player.relayDevices, ...player.lanDevices])} />}
     </div>
   );
