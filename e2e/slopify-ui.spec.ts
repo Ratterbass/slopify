@@ -128,6 +128,7 @@ test('phone queue: list only, swipe down closes', async ({ page, isMobile }) => 
   await page.locator('.fs button[aria-label="Queue"]').locator('visible=true').first().click();
   const panel = page.locator('.rightpanel');
   await expect(panel.locator('.qrow').first()).toBeVisible({ timeout: 10000 });
+  await expect(panel.locator('.qrow-swipe-next').first()).toHaveCSS('opacity', '0');
   for (const label of ['Previous', 'Next', 'Shuffle', 'Repeat']) await expect(panel.locator(`button[title="${label}"]`)).toHaveCount(0);
   await panel.locator('.panel-header').evaluate((h) => {
     const r = h.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
