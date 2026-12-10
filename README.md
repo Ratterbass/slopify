@@ -92,6 +92,17 @@ main address when you're out. Change either one in Settings > Server address.
 In 22 languages. Set `LANGUAGE` in compose for everyone (e.g. `de`, `ja`,
 `pt-BR`), or let each person pick in Settings. Default follows the device.
 
+## Playback queue and sharing
+
+The web player supports **Add to queue**, **Play next**, **Play now**, and
+removing individual queue entries. Repeated tracks are kept as separate queue
+entries. On touch screens, swipe right on a library track to add it, or swipe
+left/right on a queue entry to remove it or move it next. Queued tracks show an
+accent-colored **In queue** badge in the library. The play bar can create a
+share link for the current track; each user can set share defaults in
+Settings › Sharing. See [queue behavior and limitations](docs/queue-semantics.md)
+and [sharing configuration](docs/configuration.md#sharing-defaults-and-limits).
+
 ## Works with
 
 | | |
@@ -118,6 +129,7 @@ talks to and how to turn each one off.
 ## Docs
 
 [Configuration](docs/configuration.md) ·
+[Queue operations](docs/queue-semantics.md) ·
 [OIDC and device pairing](docs/sso.md) ·
 [Security audit](docs/security/audit.md) ·
 [Reverse proxy](docs/reverse-proxy.md) ·

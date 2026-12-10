@@ -1,11 +1,10 @@
 # Queue operations
 
-Each occurrence in a queue has an `_entryId`. Track IDs may repeat; queue edits
-that operate on a specific occurrence use `_entryId`, not a list position. The
-queue remains owned by the active player (browser, native client, or server
-speaker); account session messages publish its latest snapshot to the other
-devices. Commands are routed over the existing authenticated `/api/ws` channel
-to that active player.
+Each occurrence in a web or server-speaker queue has an `_entryId`. Track IDs
+may repeat; queue edits that operate on a specific occurrence use `_entryId`,
+not a list position. The active player owns the queue; account session
+messages publish its latest snapshot to the other devices. Commands are routed
+over the existing authenticated `/api/ws` channel to that active player.
 
 ## Ordering and playback
 
@@ -33,6 +32,18 @@ removed row restores its occurrence at the prior position, clamped to the
 current queue length. These are queue edits; they do not reverse audio already
 heard.
 
+## Web controls
+
+Track, album, and playlist menus provide **Add to queue** and **Play next**;
+queue entries provide **Play now**, **Play next**, and **Remove**. Queue rows
+can also be double-clicked (or double-tapped) to play immediately. On touch
+screens, swipe right on a library track to append it; swipe left on a queue row
+to remove it and right to move it next. Swipe labels appear only while a row is
+actively being swiped. Queue tracks in library lists show a small accent
+colored **In queue** badge. The play bar's share control opens a share for the
+currently playing track. Share defaults are configured per user under
+**Settings › Sharing**; see [configuration](configuration.md#sharing-defaults-and-limits).
+
 ## Realtime commands
 
 The authenticated WebSocket `command` envelope supports `playNext` and
@@ -44,13 +55,14 @@ markers, through the existing queue message. Older index-based `queueRemove`,
 `queueMove`, and `skipTo` commands remain supported for compatibility.
 
 The server serializes commands for its speaker player and broadcasts resulting
-snapshots. Browser and native playback still serialize mutations in the active
+snapshots. Browser and native playback serialize mutations in the active
 client's player implementation; the server does not independently mutate a
-browser/native audio queue while that client is offline. Native menu actions
-and local Play next/Add to queue ordering are updated, and the library retains
-its existing swipe-to-add gesture. Native occurrence IDs are not included in
-the session protocol yet, so stable-ID queue editing and queue-row swipe
-actions remain follow-up work for those native UI models.
+browser/native audio queue while that client is offline. Native apps have
+player sharing and an **In queue** badge. Native queue menus support their
+local ordering, but native occurrence IDs are not included in the session
+protocol; while mirroring a session, native **Play next** currently falls back
+to enqueue/append. Queue-row swipe actions are web-only for now. Stable-ID
+cross-device queue editing for native queue models remains future work.
 
 ## Manual device checks
 

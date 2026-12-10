@@ -66,12 +66,6 @@ Addresses (`PUBLIC_URL`, `LIDARR_URL`, `SLSKD_URL`, `SOULARR_URL`, `BRAIN_URL`):
 | `MUSICBRAINZ_USER_AGENT` | `Slopify/0.1 (contact: admin@example.invalid)` | Identifying User-Agent. Set a real contact address before enabling lookups. |
 | `SHARE_ODESLI` | `0` | Attempt to expand an exact MusicBrainz platform URL through Odesli. API failures fall back to platform search links. |
 | `SHARE_LINK_CACHE_HIT_DAYS` / `SHARE_LINK_CACHE_MISS_HOURS` | `90` / `24` | Positive and negative platform-link cache durations. |
-
-Platform-link resolution runs after playback begins and is cached by track;
-the browser never contacts MusicBrainz or Odesli directly. MusicBrainz requests
-are serialized at no more than one per second. The public Odesli API may be
-unavailable; when it does not answer, the player retains exact MusicBrainz URLs
-and supplies platform search URLs for the remaining services.
 | `LOGIN_RATE_MAX` | `10` | Login attempts per IP per minute |
 | `RATE_MAX` | `600` | All API requests per IP per minute |
 | `SPEAKERS` | `1` | Speaker discovery: Chromecast, BluOS, Sonos / DLNA, AirPlay, Roku (needs host networking in Docker); `0` = off |
@@ -101,3 +95,26 @@ and supplies platform search URLs for the remaining services.
 | `DOWNLOADS_INDEXER_FALLBACK` | `1` | Watch downloads searches Lidarr's own indexers once before giving up on an album Soulseek never found (`0` = Soulseek only) |
 | `ALIGN_MODEL` | `turbo` | Whisper model that lines lyrics up (gpu image) |
 | `ALIGN_PYTHON` / `ALIGN_SCRIPT` | gpu image paths | Where the aligner lives, if you run it outside the gpu image |
+
+## Sharing defaults and limits
+
+Each user can choose defaults in **Settings › Sharing**: expiry (preset or a
+number of days), whether downloads and original quality are allowed, whether
+the public player shows who shared the item, and an optional play limit. New
+shares use these defaults only for options the client omitted; explicit values
+always win. Passwords are never stored as a default. The built-in expiry is 7
+days, and `SHARE_MAX_LIFETIME_DAYS` caps the expiry a user can select. The
+server generates public links under `PUBLIC_URL` and `SHARE_PATH_PREFIX`.
+
+Platform-link resolution runs after playback begins and is cached by track;
+the browser never contacts MusicBrainz or Odesli directly. MusicBrainz requests
+are serialized at no more than one per second. The public Odesli API may be
+unavailable; when it does not answer, the player retains exact MusicBrainz URLs
+and supplies platform search URLs for the remaining services. Optional
+platform search links can be enabled with `SHARE_PLATFORM_LINKS`; the
+MusicBrainz and Odesli lookup settings above control exact-link enrichment.
+
+Queue controls, touch gestures, and current-track sharing are described in the
+[queue operations guide](queue-semantics.md). The web/server-speaker queue has
+a fixed maximum of 5,000 entries. Adding tracks to an empty queue leaves it
+paused; it does not start playback automatically.
