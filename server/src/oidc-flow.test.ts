@@ -51,7 +51,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => idp.listen(0, '127.0.0.1', resolve));
   const port = (idp.address() as any).port;
   issuer = `http://127.0.0.1:${port}`;
-  config.publicUrl = 'http://slopify.test';
+  config.publicUrl = 'http://localhost:3000';
   config.oidc.enabled = true; config.oidc.issuer = issuer; config.oidc.clientId = 'slopify-test'; config.oidc.clientSecret = '';
   config.oidc.allowHttp = true; config.oidc.autoCreateUsers = true; config.oidc.requireEmailVerified = true;
   config.oidc.allowEmailLinking = false; config.oidc.adminGroup = ''; config.oidc.allowedGroup = '';
