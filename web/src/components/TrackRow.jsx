@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { syncLyrics, useLyricJob } from '../api/lyricsync.js';
 import ContextMenu from './ContextMenu.jsx';
 import { FORMATS } from '../api/download.js';
@@ -174,7 +174,7 @@ export const DownloadedMark = () => (
 // downloaded; separators tidied so none leads, trails or doubles.
 // Labels are compared as shown (translated).
 export function offlineMenu(items, playable = true) {
-  const ok = new Set([t('Go to artist'), t('Go to album'), t('Add to queue')]);
+  const ok = new Set([t('Go to artist'), t('Go to album'), t('Add to queue'), t('Play next')]);
   const kept = items.filter((it) => it && (it.sep || (ok.has(it.label) && (it.label !== t('Add to queue') || playable))));
   return kept.filter((it, i) => !it.sep || (i > 0 && i < kept.length - 1 && !kept[i - 1].sep));
 }
@@ -184,7 +184,7 @@ export function offlineMenu(items, playable = true) {
  * Shared by the track rows and the player bar's cover, so a right-click on
  * either shows the same menu. Offline, only what works without the server.
  */
-export function useTrackMenu(track, { onAddToQueue, playlists = [], onNewPlaylist, onAddTo, onRemove, onLike, onExclude, onRadio, onOpenArtist, onOpenAlbum, jf, onDownload } = {}) {
+export function useTrackMenu(track, { onAddToQueue, onPlayNext, playlists = [], onNewPlaylist, onAddTo, onRemove, onLike, onExclude, onRadio, onOpenArtist, onOpenAlbum, jf, onDownload } = {}) {
   const lyricJob = useLyricJob(track?.Id);
   const liked = useLiked(track?.Id);
   const kept = useDownloaded(track?.Id);
@@ -194,6 +194,7 @@ export function useTrackMenu(track, { onAddToQueue, playlists = [], onNewPlaylis
   const artistsOf = track.ArtistItems?.length ? track.ArtistItems : (track.Artists || []).map((n2) => ({ Name: n2 }));
   const allItems = [
     onAddToQueue ? { label: t('Add to queue'), icon: I.queue, onClick: () => onAddToQueue(track) } : null,
+    onPlayNext ? { label: t('Play next'), icon: I.queue, onClick: () => onPlayNext(track) } : null,
     { label: t('Add to playlist'), icon: I.plus, sub: [
       { label: t('New playlist'), icon: I.plus, onClick: () => onNewPlaylist?.(track) },
       playlists.length ? { sep: true } : null,
@@ -222,7 +223,7 @@ export default function TrackRow({
   track, n, active, isPlaying = false, onPlay, onRowOpen, onToggle, onLike, playlists = [], onAddTo, onNewPlaylist,
   onRemove, draggable = false, onDragStart, onDragOver, onDrop, showArt = false, jf,
   onOpenArtist, onOpenAlbum, hideArtists = false, subtitle = null,
-  onAddToQueue, onExclude, onRadio, onDownload, hideAlbum = false, snippet = null, snippetAt = null, onPlayAt, highlight = false,
+  onAddToQueue, onPlayNext, queueCount = 0, swipeAction = null, onSwipeAction, onExclude, onRadio, onDownload, hideAlbum = false, snippet = null, snippetAt = null, onPlayAt, highlight = false,
 }) {
   // {x, y} while the context menu is open (from the dots button or a right-click).
   const [menu, setMenu] = useState(null);
@@ -234,14 +235,41 @@ export default function TrackRow({
   // Offline, only downloaded songs can play: the rest grey out (Spotify's way).
   const offline = useOfflineMode();
   const unavailable = offline && !kept;
+  const rowRef = useRef(null), gesture = useRef(null), suppressClick = useRef(false);
+  const swipeDown = (e) => {
+    if (!swipeAction || e.pointerType !== 'touch' || e.clientX < 20) return;
+    gesture.current = { x: e.clientX, y: e.clientY, at: performance.now(), axis: null };
+  };
+  const swipeMove = (e) => {
+    const g = gesture.current, row = rowRef.current;
+    if (!g || !row) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.axis && Math.max(Math.abs(dx), Math.abs(dy)) > 8) g.axis = Math.abs(dx) > Math.abs(dy) * 1.25 ? 'x' : 'y';
+    if (g.axis !== 'x') { if (g.axis === 'y') gesture.current = null; return; }
+    if (dx < 0) return;
+    try { row.setPointerCapture(e.pointerId); } catch {}
+    row.style.setProperty('--swipe-x', `${Math.min(dx, row.clientWidth * .55)}px`);
+    row.dataset.swiping = 'true';
+  };
+  const swipeUp = (e) => {
+    const g = gesture.current, row = rowRef.current; gesture.current = null;
+    if (!g || !row || g.axis !== 'x') return;
+    const dx = e.clientX - g.x, dt = Math.max(1, performance.now() - g.at);
+    const commit = dx >= row.clientWidth * .38 || (dx > 48 && dx / dt > .65);
+    row.dataset.swiping = 'false'; row.style.removeProperty('--swipe-x');
+    if (Math.abs(dx) > 20) { suppressClick.current = true; setTimeout(() => { suppressClick.current = false; }, 350); }
+    if (commit && dx > 0) { if (navigator.vibrate) navigator.vibrate(12); onSwipeAction?.(track); }
+  };
   const artistsOf = track.ArtistItems?.length ? track.ArtistItems : (track.Artists || []).map((n2) => ({ Name: n2 }));
 
-  const menuItems = useTrackMenu(track, { onAddToQueue, playlists, onNewPlaylist, onAddTo, onRemove, onLike, onExclude, onRadio, onOpenArtist, onOpenAlbum, jf, onDownload });
+  const menuItems = useTrackMenu(track, { onAddToQueue, onPlayNext, playlists, onNewPlaylist, onAddTo, onRemove, onLike, onExclude, onRadio, onOpenArtist, onOpenAlbum, jf, onDownload });
   const openMenuAt = (e) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX, y: e.clientY }); };
 
   return (
     <div
-      className={`trackrow ${active ? 'active' : ''} ${highlight ? 'hi' : ''} ${unavailable ? 'unavailable' : ''}`}
+      ref={rowRef}
+      className={`trackrow ${swipeAction ? 'swipeable' : ''} ${active ? 'active' : ''} ${highlight ? 'hi' : ''} ${unavailable ? 'unavailable' : ''}`}
+      onPointerDown={swipeDown} onPointerMove={swipeMove} onPointerUp={swipeUp} onPointerCancel={swipeUp}
       draggable={draggable}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
@@ -258,8 +286,9 @@ export default function TrackRow({
       // keep their own taps. Mouse stays double-click.
       // Touch: warm the stream while the finger is still down (HLS only, no-op elsewhere).
       onTouchStart={phone || touch ? () => jf?.prewarm?.(track.Id) : undefined}
-      onClick={phone || touch ? (e) => { if (e.target.closest?.('button, .rowlink, .trackrow-art, .lyric-snippet, .ctxmenu')) return; (active && onToggle ? onToggle : onRowOpen || onPlay)?.(); } : undefined}
+      onClick={phone || touch ? (e) => { if (suppressClick.current || e.target.closest?.('button, .rowlink, .trackrow-art, .lyric-snippet, .ctxmenu')) return; (active && onToggle ? onToggle : onRowOpen || onPlay)?.(); } : undefined}
     >
+      {swipeAction && <span className="swipe-reveal" aria-hidden="true"><b>＋</b><small>{t('Add to queue')}</small></span>}
       <button
         className="trackrow-n"
         onClick={active && onToggle ? onToggle : onPlay}
@@ -280,7 +309,9 @@ export default function TrackRow({
       )}
 
       <span className="trackrow-name">
-        <span>{track.Name}</span>
+        <span className="trackrow-titleline"><span className="trackrow-title">{track.Name}</span>{!active && queueCount > 0 && <span className="trackrow-queued" title={t('In queue')} aria-label={t('In queue')}>
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M1 2h14v1.5H1zm0 5.25h14v1.5H1zm0 5.25h9v1.5H1z"/><path d="M12 10v5l4-2.5z"/></svg>{queueCount > 1 ? <small>{queueCount}</small> : null}
+        </span>}</span>
         {/* On an artist's own page the artist line is redundant; Spotify's
             Popular rows show the title alone. */}
         {subtitle ? <small>{kept && <DownloadedMark />}{subtitle}</small> : !hideArtists && <small>

@@ -155,6 +155,28 @@ function mimeOf(track) {
 function ticksToSeconds(ticks) {
   return ticks ? ticks / 10_000_000 : 0;
 }
+const MAX_QUEUE_ENTRIES = 5000;
+function queueLimitToast() { window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: 'Queue limit reached (5,000 tracks)' } })); }
+
+// Queue identity belongs to an occurrence, not to the library track. This
+// keeps duplicate tracks addressable and lets edits survive a stale view.
+function queueEntry(track, origin = track?._origin || null) {
+  return { ...track, _entryId: track?._entryId || (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`), _origin: origin };
+}
+function queueEntries(tracks) { return (tracks || []).map((track) => queueEntry(track)); }
+function newQueueEntries(tracks, origin) {
+  return (tracks || []).map((track) => queueEntry({ ...track, _entryId: undefined, _queued: true }, origin));
+}
+function originalInsert(original, currentId, entries, origin) {
+  const next = [...(original || [])];
+  if (origin === 'add_to_queue') { next.push(...entries); return next; }
+  const currentAt = currentId ? next.findIndex((entry) => entry._entryId === currentId) : -1;
+  let at = currentAt >= 0 ? currentAt + 1 : next.length;
+  if (origin === 'play_next') while (at < next.length && next[at]?._origin === 'play_next') at += 1;
+  else while (at < next.length && next[at]?._queued) at += 1;
+  next.splice(at, 0, ...entries);
+  return next;
+}
 
 // What another client needs to render and re-materialise a queue entry.
 // Whole Jellyfin items are several KB each; a 2000-track playlist would be
@@ -167,6 +189,8 @@ function slimTrack(t) {
     AlbumArtists: (t.AlbumArtists || []).map((a) => ({ Id: a.Id, Name: a.Name })),
     UserData: { IsFavorite: Boolean(t.UserData?.IsFavorite) },
     _queued: Boolean(t._queued),
+    _entryId: t._entryId || null,
+    _origin: t._origin || null,
     _gain: t._gain || null,
   };
 }
@@ -235,7 +259,10 @@ function emptyEl(el) {
 
 export function usePlayer(jf) {
   const [device, setDeviceState] = useState(LOCAL_DEVICE);
-  const [queue, setQueue] = useState([]);
+  const [queue, setQueueRaw] = useState([]);
+  const setQueue = useCallback((value) => {
+    setQueueRaw((old) => queueEntries(typeof value === 'function' ? value(old) : value));
+  }, []);
   const [index, setIndex] = useState(-1);
   const [playing, setPlaying] = useState(false);
   const playingRef = useRef(false);
@@ -603,9 +630,10 @@ export function usePlayer(jf) {
       i = 0;
     }
     placeholderRef.current = false;
-    setQueue(q); queueRef.current = q;
+    const identified = queueEntries(q);
+    setQueue(identified); queueRef.current = identified;
     setIndex(i); indexRef.current = i;
-    originalQueueRef.current = q;
+    originalQueueRef.current = identified;
     // What it was playing from comes along (the report carries it), so a
     // resumed song still counts for the album or playlist it was picked from.
     const sctx = typeof np.ctx === 'string' && np.ctx ? np.ctx : null;
@@ -914,30 +942,93 @@ export function usePlayer(jf) {
   // the tracks become the queue, shown paused.
   const addToQueue = useCallback((tracks) => {
     if (!tracks?.length) return;
+    const q = queueRef.current;
+    if (q.length + tracks.length > MAX_QUEUE_ENTRIES) { queueLimitToast(); return []; }
     const act = activePlayerRef.current;
     if (act && relayRef.current) {
-      relayRef.current.command(act, { action: 'enqueue', trackIds: tracks.map((t) => t.Id) });
-      return;
+      const entries = queueEntries(tracks);
+      relayRef.current.command(act, { action: 'enqueue', trackIds: entries.map((t) => t.Id), entryIds: entries.map((t) => t._entryId) });
+      return entries.map((entry) => entry._entryId);
     }
-    const q = queueRef.current;
     if (!q.length) {
+      tracks = newQueueEntries(tracks, 'add_to_queue');
       setQueue(tracks); queueRef.current = tracks;
       setIndex(0); indexRef.current = 0;
       originalQueueRef.current = tracks;
       setDuration(ticksToSeconds(tracks[0]?.RunTimeTicks));
       anchorAt(0, false); setPlaying(false);
-      return;
+      return tracks.map((entry) => entry._entryId);
     }
-    // Spotify puts "Add to queue" tracks right after what is playing (behind
-    // anything already queued that way), ahead of the rest of the context.
-    const i = indexRef.current;
-    let at = i + 1;
-    while (at < q.length && q[at]?._queued) at += 1;
-    const flagged = tracks.map((t) => ({ ...t, _queued: true }));
+    const flagged = newQueueEntries(tracks, 'add_to_queue');
+    const next = [...q, ...flagged];
+    setQueue(next); queueRef.current = next;
+    originalQueueRef.current = originalInsert(originalQueueRef.current, q[indexRef.current]?._entryId, flagged, 'add_to_queue');
+    return flagged.map((entry) => entry._entryId);
+  }, [anchorAt]);
+
+  // Explicit “Play next” entries stack in selection order ahead of ordinary
+  // queued items and shuffled context.
+  const playNext = useCallback((tracks) => {
+    if (!tracks?.length) return;
+    const q = queueRef.current;
+    if (q.length + tracks.length > MAX_QUEUE_ENTRIES) { queueLimitToast(); return []; }
+    const act = activePlayerRef.current;
+    if (act && relayRef.current) {
+      const entries = queueEntries(tracks);
+      relayRef.current.command(act, { action: 'playNext', trackIds: entries.map((t) => t.Id), entryIds: entries.map((t) => t._entryId) });
+      return entries.map((entry) => entry._entryId);
+    }
+    if (!q.length) return addToQueue(tracks);
+    let at = Math.max(0, indexRef.current + 1);
+    while (at < q.length && q[at]?._origin === 'play_next') at += 1;
+    const flagged = newQueueEntries(tracks, 'play_next');
     const next = [...q.slice(0, at), ...flagged, ...q.slice(at)];
     setQueue(next); queueRef.current = next;
-    originalQueueRef.current = [...originalQueueRef.current, ...flagged];
-  }, [anchorAt]);
+    originalQueueRef.current = originalInsert(originalQueueRef.current, q[indexRef.current]?._entryId, flagged, 'play_next');
+    return flagged.map((entry) => entry._entryId);
+  }, [addToQueue]);
+  const playNextRef = useRef(playNext);
+  const moveToNextRef = useRef(() => {});
+  const moveEntryToRef = useRef(() => {});
+  const playEntryRef = useRef(() => {});
+  const removeEntryRef = useRef(() => {});
+  const removeQueueEntriesRef = useRef(() => {}), restoreQueueEntryRef = useRef(() => {});
+  useEffect(() => { playNextRef.current = playNext; }, [playNext]);
+  const moveToNext = useCallback((entryId) => {
+    const act = activePlayerRef.current;
+    if (act && relayRef.current) { relayRef.current.command(act, { action: 'moveToNext', entryId }); return; }
+    const q = [...queueRef.current], current = indexRef.current;
+    const from = q.findIndex((entry) => entry._entryId === entryId);
+    if (from <= current || from < 0 || from === current + 1) return;
+    const [entry] = q.splice(from, 1);
+    entry._queued = true; entry._origin = 'play_next';
+    let at = Math.max(0, current + 1);
+    while (at < q.length && q[at]?._origin === 'play_next') at += 1;
+    q.splice(at, 0, entry);
+    setQueue(q); queueRef.current = q;
+    originalQueueRef.current = originalInsert(originalQueueRef.current.filter((item) => item._entryId !== entryId), queueRef.current[current]?._entryId, [entry], 'play_next');
+    return from;
+  }, []);
+  const moveEntryTo = useCallback((entryId, to, origin = null) => {
+    const act = activePlayerRef.current;
+    if (act && relayRef.current) { relayRef.current.command(act, { action: 'moveEntry', entryId, index: to, origin }); return; }
+    const q = [...queueRef.current], current = indexRef.current, from = q.findIndex((entry) => entry._entryId === entryId);
+    if (from <= current || from < 0 || to <= current) return;
+    const [entry] = q.splice(from, 1); entry._origin = origin; entry._queued = Boolean(origin);
+    q.splice(Math.max(current + 1, Math.min(to, q.length)), 0, entry);
+    setQueue(q); queueRef.current = q;
+    originalQueueRef.current = originalQueueRef.current.filter((item) => item._entryId !== entryId);
+    originalQueueRef.current.splice(Math.max(0, Math.min(to, originalQueueRef.current.length)), 0, entry);
+  }, []);
+  useEffect(() => { moveToNextRef.current = moveToNext; }, [moveToNext]);
+  useEffect(() => { moveEntryToRef.current = moveEntryTo; }, [moveEntryTo]);
+  const playEntry = useCallback((entryId) => {
+    const act = activePlayerRef.current;
+    if (act && relayRef.current) { relayRef.current.command(act, { action: 'playEntry', entryId }); return; }
+    const at = queueRef.current.findIndex((entry) => entry._entryId === entryId);
+    if (at >= 0) return skipToRef.current(at);
+  }, []);
+  useEffect(() => { playEntryRef.current = playEntry; }, [playEntry]);
   const addToQueueRef = useRef(addToQueue);
   useEffect(() => { addToQueueRef.current = addToQueue; }, [addToQueue]);
 
@@ -945,13 +1036,59 @@ export function usePlayer(jf) {
   // mirroring, since the queue lives there.
   const removeFromQueue = useCallback((pos) => {
     const act = activePlayerRef.current;
-    if (act && relayRef.current) { relayRef.current.command(act, { action: 'queueRemove', index: pos }); return; }
+    const entryId = queueRef.current[pos]?._entryId;
+    if (act && relayRef.current) { relayRef.current.command(act, { action: 'removeEntry', entryId }); return; }
     const q = queueRef.current;
-    if (pos < 0 || pos >= q.length || pos === indexRef.current) return;
-    const next = q.filter((_, k) => k !== pos);
+    if (pos < 0 || pos >= q.length) return;
+    const current = indexRef.current;
+    let next = q.filter((_, k) => k !== pos);
+    // History stays visible while there is an upcoming track. If the current
+    // item was last, clear the whole queue instead of turning history into a
+    // phantom upcoming queue after playback stops.
+    if (pos === current && !next[pos]) next = [];
+    originalQueueRef.current = originalQueueRef.current.filter((entry) => entry._entryId !== q[pos]?._entryId);
     setQueue(next); queueRef.current = next;
-    if (pos < indexRef.current) { const ni = indexRef.current - 1; setIndex(ni); indexRef.current = ni; }
+    if (!next.length) { setIndex(-1); indexRef.current = -1; void stopOn(deviceRef.current).catch(() => {}); setPlaying(false); anchorAt(0, false); }
+    else if (pos < current) { const ni = current - 1; setIndex(ni); indexRef.current = ni; }
+    else if (pos === current) {
+      const ni = Math.min(pos, next.length - 1); setIndex(ni); indexRef.current = ni;
+      if (next[pos]) void skipToRef.current(pos);
+      else { void stopOn(deviceRef.current).catch(() => {}); setPlaying(false); anchorAt(0, false); }
+    }
+  }, [anchorAt, stopOn]);
+  const removeEntry = useCallback((entryId) => {
+    const act = activePlayerRef.current;
+    if (act && relayRef.current) { relayRef.current.command(act, { action: 'removeEntry', entryId }); return; }
+    const at = queueRef.current.findIndex((entry) => entry._entryId === entryId);
+    if (at >= 0) removeFromQueue(at);
+  }, [removeFromQueue]);
+  useEffect(() => { removeEntryRef.current = removeEntry; }, [removeEntry]);
+  const removeQueueEntries = useCallback((entryIds) => {
+    const ids = [...new Set((entryIds || []).filter(Boolean))]; if (!ids.length) return;
+    const act = activePlayerRef.current;
+    if (act && relayRef.current) { relayRef.current.command(act, { action: 'removeEntries', entryIds: ids }); return; }
+    const removed = new Set(ids), old = queueRef.current, currentId = old[indexRef.current]?._entryId;
+    let next = old.filter((entry) => !removed.has(entry._entryId));
+    if (next.length === old.length) return;
+    if (currentId && removed.has(currentId) && !next[indexRef.current]) next = [];
+    originalQueueRef.current = originalQueueRef.current.filter((entry) => !removed.has(entry._entryId));
+    const nextIndex = currentId && !removed.has(currentId) ? next.findIndex((entry) => entry._entryId === currentId) : Math.min(indexRef.current, next.length - 1);
+    setQueue(next); queueRef.current = next; setIndex(nextIndex); indexRef.current = nextIndex;
+    if (nextIndex < 0) { setPlaying(false); anchorAt(0, false); void stopOn(deviceRef.current).catch(() => {}); }
+    else if (currentId && removed.has(currentId)) void skipToRef.current(nextIndex);
+  }, [anchorAt, stopOn]);
+  const restoreQueueEntry = useCallback((entry, pos) => {
+    if (!entry?._entryId || queueRef.current.some((row) => row._entryId === entry._entryId)) return;
+    const act = activePlayerRef.current;
+    if (act && relayRef.current) { relayRef.current.command(act, { action: 'restoreEntry', entry: slimTrack(entry), index: pos }); return; }
+    const q = [...queueRef.current], at = Math.max(0, Math.min(Number(pos) || 0, q.length));
+    q.splice(at, 0, queueEntry(entry)); setQueue(q); queueRef.current = q;
+    const original = [...originalQueueRef.current];
+    original.splice(Math.max(0, Math.min(Number(pos) || 0, original.length)), 0, queueEntry(entry));
+    originalQueueRef.current = original;
+    if (at <= indexRef.current) { setIndex(indexRef.current + 1); indexRef.current += 1; }
   }, []);
+  useEffect(() => { removeQueueEntriesRef.current = removeQueueEntries; restoreQueueEntryRef.current = restoreQueueEntry; }, [removeQueueEntries, restoreQueueEntry]);
   const moveInQueue = useCallback((from, to) => {
     const act = activePlayerRef.current;
     if (act && relayRef.current) { relayRef.current.command(act, { action: 'queueMove', from, to }); return; }
@@ -960,6 +1097,9 @@ export function usePlayer(jf) {
     if (from === to || from <= cur || to <= cur || from >= q.length || to >= q.length) return; // only the upcoming part moves
     const [it] = q.splice(from, 1); q.splice(to, 0, it);
     setQueue(q); queueRef.current = q;
+    const original = originalQueueRef.current.filter((entry) => entry._entryId !== it._entryId);
+    original.splice(Math.max(0, Math.min(to, original.length)), 0, it);
+    originalQueueRef.current = original;
   }, []);
   // The playlist being played was reordered (its page, 11-13): the songs after
   // the one playing follow the new order at once. Songs added with "Add to
@@ -1009,7 +1149,13 @@ export function usePlayer(jf) {
       }
       setIndex(nextIndex);
       indexRef.current = nextIndex;
-      const track = q[nextIndex];
+      const selected = q[nextIndex];
+      const track = selected?._origin ? { ...selected, _origin: null, _queued: false } : selected;
+      if (track !== selected) {
+        const next = [...q]; next[nextIndex] = track;
+        setQueue(next); queueRef.current = next;
+        originalQueueRef.current = originalQueueRef.current.map((entry) => entry._entryId === track._entryId ? track : entry);
+      }
       setDuration(ticksToSeconds(track?.RunTimeTicks));
       anchorAt(0, true);
       setPlaying(true); // from the tap (see playQueue)
@@ -1368,13 +1514,16 @@ export function usePlayer(jf) {
     if (mode !== 'off') {
       if (shuffleRef.current === 'off') originalQueueRef.current = q; // remember the real order
       if (cur && q.length > 1) {
-        const order = [cur, ...shuffled(q.filter((t) => t.Id !== cur.Id))];
+        const next = q.slice(indexRef.current + 1);
+        const forced = next.filter((t) => t._origin === 'play_next');
+        const rest = next.filter((t) => t._origin !== 'play_next');
+        const order = [cur, ...forced, ...shuffled(rest), ...q.slice(0, indexRef.current)];
         setQueue(order); queueRef.current = order;
         setIndex(0); indexRef.current = 0;
       }
     } else {
       const orig = originalQueueRef.current.length ? originalQueueRef.current : q;
-      const pos = cur ? Math.max(0, orig.findIndex((t) => t.Id === cur.Id)) : indexRef.current;
+      const pos = cur ? Math.max(0, orig.findIndex((t) => t._entryId === cur._entryId)) : indexRef.current;
       setQueue(orig); queueRef.current = orig;
       setIndex(pos); indexRef.current = pos;
     }
@@ -2719,7 +2868,20 @@ export function usePlayer(jf) {
         const tracks = await fetchByIds(jf, cmd.trackIds, 'ArtistItems,AlbumArtists,UserData');
         if (tracks.length) addToQueueRef.current(tracks);
       })().catch(() => {});
-    } else if (cmd.action === 'queueRemove') { removeFromQueueRef.current(cmd.index | 0); }
+    } else if (cmd.action === 'playNext' && jf && Array.isArray(cmd.trackIds) && cmd.trackIds.length) {
+      (async () => {
+        const tracks = await fetchByIds(jf, cmd.trackIds, 'ArtistItems,AlbumArtists,UserData');
+        if (tracks.length) playNextRef.current(tracks);
+      })().catch(() => {});
+    } else if (cmd.action === 'moveToNext' && typeof cmd.entryId === 'string') { moveToNextRef.current(cmd.entryId); }
+    else if (cmd.action === 'moveEntry' && typeof cmd.entryId === 'string') { moveEntryToRef.current(cmd.entryId, cmd.index, cmd.origin); }
+    else if (cmd.action === 'playEntry' && typeof cmd.entryId === 'string') { playEntryRef.current(cmd.entryId); }
+    else if (cmd.action === 'removeEntry' && typeof cmd.entryId === 'string') { removeEntryRef.current(cmd.entryId); }
+    else if (cmd.action === 'removeEntries' && Array.isArray(cmd.entryIds)) { removeQueueEntriesRef.current(cmd.entryIds); }
+    else if (cmd.action === 'restoreEntry' && cmd.entry?.Id) {
+      (async () => { const [full] = await fetchByIds(jf, [cmd.entry.Id], 'ArtistItems,AlbumArtists,UserData'); if (full) restoreQueueEntryRef.current({ ...full, _entryId: cmd.entry._entryId, _origin: cmd.entry._origin, _queued: cmd.entry._queued }, cmd.index); })().catch(() => {});
+    }
+    else if (cmd.action === 'queueRemove') { removeFromQueueRef.current(cmd.index | 0); }
     else if (cmd.action === 'queueMove') { moveInQueueRef.current(cmd.from | 0, cmd.to | 0); }
     else if (cmd.action === 'queueClear') { clearQueuedRef.current(); }
     else if (cmd.action === 'skipTo') { skipToRef.current(cmd.index | 0); }
@@ -2808,6 +2970,7 @@ export function usePlayer(jf) {
   function nowPlayingReport() {
     return current ? {
       itemId: current.Id,
+      entryId: current._entryId || null,
       title: current.Name,
       artist: current.Artists?.join(', ') || current.AlbumArtist || '',
       album: current.Album || null,
@@ -3148,7 +3311,7 @@ export function usePlayer(jf) {
 
   return useMemo(
     () => ({
-      device, setDevice, adoptActive, nowPlaying, nowPlayingId, external, patchQueue, syncLiked, contextId, addToQueue, removeFromQueue, moveInQueue, followContextOrder, clearQueued, webAudio,
+      device, setDevice, adoptActive, nowPlaying, nowPlayingId, external, patchQueue, syncLiked, contextId, addToQueue, playNext, moveToNext, moveEntryTo, playEntry, removeEntry, removeQueueEntries, restoreQueueEntry, removeFromQueue, moveInQueue, followContextOrder, clearQueued, webAudio,
       relayDevices, lanDevices, registerDevices, attachRelay, applyRoster, executeCommand, roster, relay: relayInstance,
       // The local element's own clock (the visualizer's timing report).
       debugElement: () => (activeEl ? localBaseRef.current + activeEl.currentTime : null),
@@ -3162,7 +3325,7 @@ export function usePlayer(jf) {
       rehome,
     }),
     // eslint-disable-next-line
-    [device, setDevice, adoptActive, nowPlaying, nowPlayingId, external, patchQueue, syncLiked, contextId, addToQueue, removeFromQueue, moveInQueue, followContextOrder, clearQueued, webAudio,
+     [device, setDevice, adoptActive, nowPlaying, nowPlayingId, external, patchQueue, syncLiked, contextId, addToQueue, playNext, moveToNext, moveEntryTo, playEntry, removeEntry, removeQueueEntries, restoreQueueEntry, removeFromQueue, moveInQueue, followContextOrder, clearQueued, webAudio,
      relayDevices, lanDevices, registerDevices, attachRelay, applyRoster, executeCommand, roster, relayInstance, shownQueue, shownIndex, current, applyRemoteQueue, applySession, relayTarget,
      shownPlaying, shownPosition, shownDuration, shownVolume, error, shownRepeat, shownShuffle,
      cycleRepeat, cycleShuffle, setShuffleRouted, playQueue, toggle, next,

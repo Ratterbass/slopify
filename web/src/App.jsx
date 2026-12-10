@@ -694,11 +694,14 @@ export default function App() {
   useEffect(() => { if (jf && me && !booting) resumeLyricJobs(jf); }, [jf, me, booting]);
   // One timer: an older toast's timeout must not cut a newer one short.
   const toastTimer = useRef(null);
-  const notify = (msg, ms = 2200) => { setToast(msg); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), ms); };
+  const notify = (msg, ms = 2200) => {
+    const value = typeof msg === 'object' && msg ? msg : { text: String(msg) };
+    setToast(value); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), value.ms || ms);
+  };
   // Components without a notify prop (a track row's Share, a lyrics sync
   // finishing) toast through here: a string, or { text, ms }.
   useEffect(() => {
-    const on = (e) => { const d = e.detail; if (!d) return; if (typeof d === 'string') notify(d); else notify(String(d.text), d.ms); };
+    const on = (e) => { const d = e.detail; if (!d) return; notify(d); };
     window.addEventListener('slopify:toast', on);
     return () => window.removeEventListener('slopify:toast', on);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1815,7 +1818,7 @@ pos=${Math.round(player.position)} playing=${player.playing} vol=${player.volume
         </div>
       )}
       <LyricSyncStatus />
-      {toast && <div className={`toast ${syncing.length ? 'lifted' : ''}`}>{toast}</div>}
+      {toast && <div className={`toast ${syncing.length ? 'lifted' : ''}`} role="status" aria-live="polite">{toast.text || ''}{toast.action?.onClick && <button className="toast-action" onClick={() => { toast.action.onClick(); setToast(null); }}>{toast.action.label || t('Undo')}</button>}</div>}
       {generating && (
         <GeneratePlaylist jf={jf} onClose={() => setGenerating(false)} regenerate={generating === true ? null : generating}
           onDone={async (r, { hidden, error } = {}) => {
