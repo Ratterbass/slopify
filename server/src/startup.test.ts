@@ -14,7 +14,9 @@ describe('first start on someone else\'s machine', () => {
     expect(defaultServerName('nas.lan', false)).toBe('Slopify on nas');
   });
 
-  it('speakers fetch from PUBLIC_URL, else the LAN address, never a container-only address', () => {
+  it('speakers use SPEAKER_URL, legacy HTTP PUBLIC_URL, or the LAN address, never HTTPS or a container-only address', () => {
+    expect(speakerUrl({ publicUrl: 'https://music.example.com', speakerUrl: 'http://192.168.1.4:8080', port: 8080, bridged: true })).toBe('http://192.168.1.4:8080');
+    expect(speakerUrl({ publicUrl: 'https://music.example.com', port: 8080, bridged: false, lan: '192.168.1.20' })).toBe('http://192.168.1.20:8080');
     expect(speakerUrl({ publicUrl: 'http://x:1', port: 8080, bridged: true })).toBe('http://x:1');
     expect(speakerUrl({ publicUrl: '', port: 8080, bridged: false, lan: '192.168.1.20' })).toBe('http://192.168.1.20:8080');
     expect(speakerUrl({ publicUrl: '', port: 8080, bridged: true, lan: '172.18.0.2' })).toBe('');
@@ -53,6 +55,6 @@ describe('first start on someone else\'s machine', () => {
     expect(a.out.join('\n')).toMatch(/host networking/);
     const b = logger();
     expect(checkSurroundings({ musicDir: music, saveToLibrary: false, speakers: true, mdns: true, publicUrl: '', port: 8080, bridged: false, lan: '192.168.1.5' }, b.log).speakerUrl).toBe('http://192.168.1.5:8080');
-    expect(b.out).toEqual(['info Speakers will fetch audio from http://192.168.1.5:8080 (set PUBLIC_URL if that address is wrong).']);
+    expect(b.out).toEqual(['info Speakers will fetch audio from http://192.168.1.5:8080 (set SPEAKER_URL if that address is wrong).']);
   });
 });

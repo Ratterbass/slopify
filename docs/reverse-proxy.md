@@ -17,9 +17,11 @@ What the proxy has to do:
   address. With two proxies in a row (say Cloudflare, then nginx) set
   `TRUST_PROXY=2`.
 
-Keep speakers on the LAN address: `PUBLIC_URL` is what Chromecast and BluOS
-speakers fetch audio from, and it should stay the server's LAN address even
-when you use a public hostname in the apps.
+Keep `PUBLIC_URL` pointed at the public HTTPS origin for SSO and share links.
+Speakers fetch audio directly from `SPEAKER_URL`, which should be a LAN
+address reachable from the speaker. DLNA/LinkPlay renderers such as WiiM need
+plain HTTP, for example `http://192.168.1.10:8080`; Slopify detects this
+address automatically with host networking.
 
 ## Public shares
 

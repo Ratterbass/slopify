@@ -126,12 +126,12 @@ export async function buildServer(opts: BuildOptions = {}) {
   registerAdmin(app, db, musicDir, cacheDir, { heads, pauseMs: config.scanPauseMs, saveToLibrary: config.saveToLibrary });
   app.decorate('ingest', registerIngest(app, db, { ...config.ingest, musicDir, cacheDir, headSeconds: config.headSeconds, headsEnabled: config.headsEnabled }));
   registerServerInfo(app, db, { name: config.serverName || defaultServerName(), version: VERSION, source: config.sourceUrl });
-  registerAddresses(app, db, { lanUrl: () => config.publicUrl });
+  registerAddresses(app, db, { lanUrl: () => config.speakerUrl });
   // The web build this server hands out (its entry script, assets/index-<hash>.js), told to every
   // app as it connects: a page running an older one reloads onto it once nobody is using it.
   let webBuild = '';
   try { webBuild = /assets\/index-[\w-]+\.js/.exec(fs.readFileSync(path.join(repoRoot, 'web', 'dist', 'index.html'), 'utf8'))?.[0] || ''; } catch { /* no web build (tests, API only) */ }
-  registerSession(app, db, { speakers: opts.speakers ?? (process.env.NODE_ENV === 'test' ? false : config.speakers), publicUrl: config.publicUrl, bluosGroups: config.bluosGroups, webBuild });
+  registerSession(app, db, { speakers: opts.speakers ?? (process.env.NODE_ENV === 'test' ? false : config.speakers), speakerUrl: config.speakerUrl, bluosGroups: config.bluosGroups, webBuild });
   registerScrobbling(app, db);
   const lidarr = lidarrClient({ ...config.lidarr, log: (m) => app.log.info(m) });
   registerDiscover(app, db, { lidarr, log: (m) => app.log.info(m) });

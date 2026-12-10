@@ -30,10 +30,11 @@ Addresses (`PUBLIC_URL`, `LIDARR_URL`, `SLSKD_URL`, `SOULARR_URL`, `BRAIN_URL`):
 | `INGEST_SETTLE_MIN` | `10` | A file must be this old before it moves |
 | `INGEST_DELETE` | `0` | Delete emptied incoming folders |
 | `INGEST_DELETE_SETTLE_MIN` | `60` | Folder quiet this long before deletion |
-| `PUBLIC_URL` | this machine's LAN address | Address speakers fetch audio from, e.g. `http://<server's LAN address>:8080`. Worked out on its own with host networking (the log says which); set it if that guess is wrong |
+| `PUBLIC_URL` | (unset) | Public origin for generated share links and OIDC callbacks, e.g. `https://music.example.com`. OIDC requires this to be the public HTTPS origin |
+| `SPEAKER_URL` | detected LAN address | Base URL speakers fetch audio from, e.g. `http://<server's LAN address>:8080`. Auto-detected with host networking; set it if the guess is wrong. Use a LAN-reachable HTTP URL for DLNA/LinkPlay renderers such as WiiM |
 | `ADMIN_USER` / `ADMIN_PASS` | `admin` / **required on first start** | First account; set a unique password before first start (or use `ADMIN_PASS_FILE`). Existing databases are unaffected. The old `admin` default is refused outside tests. |
 | `ADMIN_PASS_FILE` and other secret `*_FILE` settings | (unset) | Read the secret from a Docker-mounted file. Supported for `ADMIN_PASS`, `OIDC_CLIENT_SECRET`, `SLSKD_API_KEY`, `SPOTIFY_CLIENT_SECRET`, `LIDARR_API_KEY`, `BRAIN_KEY`, and `THEAUDIODB_KEY`; a configured file takes precedence over its environment variable. |
-| `OIDC_ENABLED` | `0` | Enable one OpenID Connect provider using Authorization Code + PKCE. Requires `PUBLIC_URL`, an issuer, and a client ID. |
+| `OIDC_ENABLED` | `0` | Enable one OpenID Connect provider using Authorization Code + PKCE. Requires public HTTPS `PUBLIC_URL`, an issuer, and a client ID. |
 | `OIDC_ISSUER_URL` | (unset) | Provider issuer URL; discovery uses its `/.well-known/openid-configuration`. Must use HTTPS, except explicit localhost development. Private self-hosted IdP addresses are allowed when explicitly configured. |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | (unset) | OIDC client credentials. An empty secret selects a public client; no client secret is sent by native apps. `OIDC_CLIENT_SECRET_FILE` is supported. |
 | `OIDC_AUTHORIZATION_ENDPOINT` / `OIDC_TOKEN_ENDPOINT` / `OIDC_JWKS_URI` | (discovery) | Set all three to override discovery. Optional `OIDC_USERINFO_ENDPOINT` and `OIDC_END_SESSION_ENDPOINT` are manual metadata overrides. |

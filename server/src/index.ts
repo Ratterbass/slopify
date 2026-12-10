@@ -9,10 +9,10 @@ try { checkStateDirs(stateDirs(config.dataDir, config.cacheDir)); } catch (e: an
 const notes: ['info' | 'warn', string][] = [];
 const found = checkSurroundings({
   musicDir: config.musicDir, saveToLibrary: config.saveToLibrary, speakers: config.speakers,
-  mdns: config.mdns, publicUrl: config.publicUrl, port: config.port,
+  mdns: config.mdns, publicUrl: config.publicUrl, speakerUrl: config.speakerUrl, port: config.port,
 }, { info: (m) => notes.push(['info', m]), warn: (m) => notes.push(['warn', m]) });
 config.saveToLibrary = found.saveToLibrary;
-config.publicUrl = found.speakerUrl;
+config.speakerUrl = found.speakerUrl;
 
 const app = await buildServer();
 for (const [level, m] of notes) app.log[level](m);

@@ -19,4 +19,5 @@ services:
       # PUID: "1000"               # the user it runs as; /data is set up for it
       # PGID: "1000"
       # SAVE_TO_LIBRARY: "1"       # write found lyrics/artwork next to your files
-      # PUBLIC_URL: http://192.168.1.10:8080  # if the speakers' address in the log is wrong
+      # PUBLIC_URL: https://music.example.com  # public origin for SSO and share links
+      # SPEAKER_URL: http://192.168.1.10:8080  # LAN URL if speaker auto-detection is wrong

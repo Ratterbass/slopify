@@ -23,7 +23,7 @@ function speaker(calls: string[], status: () => Promise<any> = async () => ({ pl
 }
 function player(calls: string[] = [], status?: () => Promise<any>) {
   const dev = { id: 'cast:x', kind: 'cast', name: 'TV', model: 'Cast', host: '192.168.1.50', port: 8009 };
-  const p = new ServerPlayer('u', { db: noopDb, discovery: { get: (id: string) => (id === dev.id ? dev : null) } as any, publicUrl: 'http://x', token: () => 't', report: () => {}, reportQueue: () => {}, claim: () => {}, log: () => {} }) as any;
+  const p = new ServerPlayer('u', { db: noopDb, discovery: { get: (id: string) => (id === dev.id ? dev : null) } as any, speakerUrl: 'http://x', token: () => 't', report: () => {}, reportQueue: () => {}, claim: () => {}, log: () => {} }) as any;
   p.rowsFor = (ids: string[]) => ids.map(row);
   p.device = dev; p.transport = speaker(calls, status);
   return p;
@@ -94,7 +94,7 @@ describe('shuffle and queue edits', () => {
 describe('two accounts and one speaker', () => {
   const bluos = (id: string) => ({ id: `bluos:${id}`, kind: 'bluos', name: id, model: 'BluOS', host: id, port: 11000 });
   const grouped = (uid: string, leader: any) => {
-    const p = new ServerPlayer(uid, { db: noopDb, discovery: { get: () => null } as any, publicUrl: 'http://x', token: () => 't', report: () => {}, reportQueue: () => {}, claim: () => {}, log: () => {} }) as any;
+    const p = new ServerPlayer(uid, { db: noopDb, discovery: { get: () => null } as any, speakerUrl: 'http://x', token: () => 't', report: () => {}, reportQueue: () => {}, claim: () => {}, log: () => {} }) as any;
     p.device = leader; p.transport = { ...speaker([]), removeSlave: async () => {} };
     p.queue = [row('a')]; p.index = 0;
     return p;

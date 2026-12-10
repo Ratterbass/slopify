@@ -72,6 +72,10 @@ export const config = {
   trustProxy: ((v: string): boolean | number => v === 'true' ? true : v === 'false' ? false : Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : 1)(env('TRUST_PROXY', '1')),
   corsOrigins: env('CORS_ORIGINS', '').split(',').map((x) => x.trim()).filter(Boolean),
   publicUrl: serviceUrl(env('PUBLIC_URL', '')),
+  // LAN-reachable address used in URLs fetched directly by speakers. Keep it
+  // separate from PUBLIC_URL: OIDC and public share links commonly need HTTPS,
+  // while many DLNA/LinkPlay renderers only support plain HTTP.
+  speakerUrl: serviceUrl(env('SPEAKER_URL', '')),
   // Public share links are always bounded in lifetime. Prefix stays separate
   // from /api so a reverse proxy can apply dedicated caching and limits.
   shares: {
