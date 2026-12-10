@@ -10,6 +10,7 @@ Status: code review and regression tests completed 2026-12-10. This is not a pen
 
 - **First-run default credential — fixed.** New production databases now refuse the `ADMIN_PASS=admin` default and require an explicit password or `ADMIN_PASS_FILE`. Existing databases are unaffected. (`server/src/auth.ts`)
 - **Bearer token lifetime — partially fixed.** Human web, desktop, and phone sessions expire after 30 days idle or 90 days absolute. Service, household, and speaker tokens remain non-expiring for compatibility; query tokens for media remain supported and can appear in browser or proxy logs. Migrate these to short-lived media grants in a follow-up. (`server/src/auth.ts`)
+- **Browser bearer storage — open.** The web app stores its opaque bearer token in `localStorage`; a successful XSS could exfiltrate it. The lifetime cap limits exposure but does not prevent token theft. A migration to an HttpOnly session cookie needs a compatible CSRF design across web routes and should be prioritized with the strict-CSP work. (`web/src/api/slopify.js`, `server/src/app.ts`)
 - **Reflected CORS origins — fixed.** CORS is same-origin by default; `CORS_ORIGINS` is an exact allowlist and credentialed CORS is disabled. (`server/src/app.ts`)
 - **Invite codes in plaintext — fixed for new invites.** New codes are stored as SHA-256 hashes, single-use and seven-day. Existing plaintext invites retain compatibility until consumed or expired. (`server/src/auth.ts`)
 - **Secret-file support — mostly fixed.** `*_FILE` support is available for admin, OIDC, Lidarr, slskd, Spotify, brain and TheAudioDB secrets. Review future integrations to use the helper. No secret values are returned by the public auth configuration endpoint. (`server/src/config.ts`)
@@ -39,6 +40,7 @@ Status: code review and regression tests completed 2026-12-10. This is not a pen
 
 - Password login, registration, password change/reset, first-admin creation, invite redemption, role changes, session/device listing and revocation.
 - Browser and native login implementations, token storage, API route guard/public routes, and public share route boundary.
+- The browser uses JavaScript bearer auth in local storage; iOS uses Keychain and Android uses Keystore-backed encryption.
 - CORS, security headers, `PUBLIC_URL`, proxy trust, environment secrets, audit logging, CI and dependency metadata.
 - OIDC config/discovery, callback binding, signature and claim checks, linking, one-time tickets and pairing.
 

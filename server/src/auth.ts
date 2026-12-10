@@ -130,8 +130,8 @@ export function registerAuth(app: FastifyInstance, db: DB) {
     if (!row.must_change_pw && !(body.data.current && (await argon2.verify(row.pass_hash, body.data.current)))) return reply.code(401).send({ error: 'current password is wrong' });
     db.prepare('UPDATE users SET pass_hash = ?, must_change_pw = 0, local_password = 1 WHERE id = ?').run(await hashPassword(body.data.password), req.user!.id);
     auditEvent(db, req, 'auth.password.changed', req.user!.id, req.user!.name, req.user!.id, {});
-    // Other sessions of this account are logged out; this one stays. The
-    // speakers' own token stays too: it opens nothing but streams.
+    // Other sessions of this account (including speaker tokens) are logged out;
+    // only this password-change session stays active.
     const gone = (db.prepare('SELECT token FROM tokens WHERE user_id = ? AND token != ?').all(req.user!.id, req.tokenId) as any[]).map((r) => r.token as string);
     db.prepare('DELETE FROM tokens WHERE user_id = ? AND token != ?').run(req.user!.id, req.tokenId);
     revoke(gone);
