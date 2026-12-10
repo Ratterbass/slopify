@@ -287,7 +287,7 @@ export default function TrackRow({
       // no hover or double-click. Buttons, links, the art and lyric snippets
       // keep their own taps. Mouse stays double-click.
       // Touch: warm the stream while the finger is still down (HLS only, no-op elsewhere).
-      onTouchStart={phone || touch ? () => jf?.prewarm?.(track.Id) : undefined}
+      onTouchStart={phone || touch ? () => jf?.prewarm?.(track.Id, { track }) : undefined}
       onClick={phone || touch ? (e) => { if (suppressClick.current || e.target.closest?.('button, .rowlink, .trackrow-art, .lyric-snippet, .ctxmenu')) return; (active && onToggle ? onToggle : onRowOpen || onPlay)?.(); } : undefined}
     >
       {swipeAction && <span className="swipe-reveal" aria-hidden="true"><b>＋</b><small>{t('Add to queue')}</small></span>}

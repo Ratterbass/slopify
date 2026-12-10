@@ -336,7 +336,7 @@ export default function App() {
   };
   // Account settings: theme + playback quality. Loaded from Jellyfin, applied
   // to the CSS variables, kept in sync across clients over the relay.
-  const [prefs, setPrefs] = useState({ theme: DEFAULT_THEME, quality: 'original' });
+  const [prefs, setPrefs] = useState({ theme: DEFAULT_THEME, quality: 'original', downloadQuality: 'original' });
   // The language follows the account. The device it was picked on reloads
   // into it (updatePrefs); one that hears of it over the session takes it
   // for its next launch and reloads only when that interrupts nobody
@@ -354,6 +354,7 @@ export default function App() {
   // Quality plus the account's other playback settings, onto the client the player streams through.
   const applyPlayback = (p) => {
     jf.quality = deviceQuality(p);
+    jf.downloadQuality = p.downloadQuality || 'original';
     jf.losslessHls = isMobileRef.current;
     jf.preserveLossy = p.preserveLossy !== false;
     jf.normalize = p.normalize !== false;

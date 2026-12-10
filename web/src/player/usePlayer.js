@@ -27,7 +27,8 @@ function bufferedAhead(el) {
 }
 // Buffered through to the end of the song (a known, non-zero length).
 const bufferedToEnd = (el) => !!el && Number.isFinite(el.duration) && el.duration > 0 && el.duration - el.currentTime - bufferedAhead(el) < 0.5;
-import { localUrl, ensureLocal, keepLocal } from '../offline/local.js';
+import { localUrl, ensureLocal, ensureRecentLocal, releaseRecentLocal, keepLocal } from '../offline/local.js';
+import { keepRecentStream } from '../offline/store.js';
 import { isKept, useDownloadActive } from '../api/offline.js';
 import { isOffline } from '../offline/net.js';
 
@@ -371,10 +372,17 @@ export function usePlayer(jf) {
   const jfNowRef = useRef(jf); jfNowRef.current = jf;
   const rebuffersRef = useRef({ id: null, n: 0, stepped: false });
   const seekNowRef = useRef(null);
-  const trackCache = useMemo(() => (jf ? createTrackCache((id) => jf.wholeUrl(id, bakeNormRef.current(id)), {
-    onReady: (id, url) => {
+  const trackCache = useMemo(() => (jf ? createTrackCache((id) => {
+    const track = queueRef.current.find((t) => t.Id === id) || null;
+    return jf.wholeUrl(id, bakeNormRef.current(id), track);
+  }, {
+    onReady: (id, url, blob) => {
+      const track = queueRef.current.find((t) => t.Id === id) || null;
+      const variant = jf.wholeCacheVariant(bakeNormRef.current(id), track);
+      keepRecentStream(id, variant, blob);
       const spare = spareRef.current;
-      if (spare && spare.dataset.track === id && spare.paused && !document.hidden && spare.src !== url) {
+      if (spare && spare.dataset.track === id && spare.paused && !document.hidden && spare.src !== url
+        && !jf.playsOriginal?.(queueRef.current.find((track) => track.Id === id))) {
         spare.muted = false; spare.src = url;
         try { spare.load(); } catch { /* not unlocked yet */ }
       }
@@ -382,7 +390,7 @@ export function usePlayer(jf) {
   }) : null), [jf]);
   useEffect(() => () => trackCache?.clear(), [trackCache]);
   // A downloaded song plays from the device (offline/local.js), in any mode.
-  const wholeFor = (id, track = null) => localUrl(id) || (jf?.hasWhole?.(track) ? trackCache?.get(id) || null : null);
+  const wholeFor = (id, track = queueRef.current.find((t) => t.Id === id)) => localUrl(id) || (jf?.hasWhole?.(track) ? trackCache?.get(id) || null : null);
   // The same, for effects that outlive a render (the element listeners are
   // set up once per element, often before sign-in, when jf was still null).
   const wholeForRef = useRef(wholeFor); wholeForRef.current = wholeFor;
@@ -709,7 +717,10 @@ export function usePlayer(jf) {
         endFadeRef.current();
         // Downloaded: from the device (a few ms from the cache), whatever the
         // quality setting says, and seekable like any file.
-        const local = isKept(track.Id) ? await ensureLocal(track.Id) : null;
+        const downloaded = isKept(track.Id) ? await ensureLocal(track.Id) : null;
+        const recentVariant = jf.wholeCacheVariant(bakeNorm(track), track);
+        const recent = downloaded ? null : await ensureRecentLocal(track.Id, recentVariant);
+        const local = downloaded || recent;
         const transcoded = !local && jf.transcoded?.(track);
         const spare = spareRef.current;
         // Only while the page is visible: with the screen locked iOS may hold
@@ -720,7 +731,8 @@ export function usePlayer(jf) {
         // element that just ended takes the next src, which iOS always allows.
         const visible = typeof document === 'undefined' || !document.hidden;
         if (!visible) { bridgeKeepAlive(true, 'song change'); bridgeSinceRef.current = Date.now(); }
-        if (visible && !transcoded && seekSeconds === 0 && spare && spare.dataset.track === track.Id && spare.src && !spare.error) {
+        if (visible && !transcoded && seekSeconds === 0 && spare && spare.dataset.track === track.Id && spare.src && !spare.error
+          && (!jf.playsOriginal?.(track) || spare.src === jf.playbackUrl(track.Id, { track }))) {
           // The spare already holds this track: swap. The old element is
           // emptied first, so nothing (iOS resuming its "now playing" element
           // included) can ever start it again next to the spare.
@@ -768,6 +780,8 @@ export function usePlayer(jf) {
         // A transcode starts at the wanted moment on the server; the element's
         // clock then runs from 0 and localBaseRef holds the offset.
         localBaseRef.current = transcoded ? Math.max(0, seekSeconds) : 0;
+        const previousTrack = el.dataset.track;
+        if (previousTrack && previousTrack !== track.Id) releaseRecentLocal(previousTrack);
         el.dataset.track = track.Id;
         el.muted = false;
         el.src = local || (!transcoded && wholeFor(track.Id, track)) || jf.playbackUrl(track.Id, { startAt: transcoded ? seekSeconds : 0, norm: bakeNorm(track), track });
@@ -2302,7 +2316,7 @@ export function usePlayer(jf) {
     keepLocal([cur.Id, nextItem?.Id, ...ahead].filter((id) => id && isKept(id)));
     if (jf.hasWhole?.(cur)) {
       const ms = (t) => (t?.RunTimeTicks ? t.RunTimeTicks / 10000 : 0);
-      trackCache?.keep([!isKept(cur.Id) && { id: cur.Id, durationMs: ms(cur) }, nextItem && !isKept(nextItem.Id) && { id: nextItem.Id, durationMs: ms(nextItem) }], { hold: true });
+      trackCache?.keep([!isKept(cur.Id) && jf.hasWhole(cur) && { id: cur.Id, durationMs: ms(cur) }, nextItem && !isKept(nextItem.Id) && jf.hasWhole(nextItem) && { id: nextItem.Id, durationMs: ms(nextItem) }], { hold: true });
     }
     if (!ahead.length || isOffline()) return;
     // The next songs' fetches wait until this one has buffer in hand: on a
@@ -2368,7 +2382,7 @@ export function usePlayer(jf) {
   // on 4G (10-30). Paused, the download keeps its bytes and goes on with a
   // Range request once the buffer is back.
   useEffect(() => {
-    if (device.kind !== 'local' || !playing || !jf || !current || !jf.hasWhole?.(current) || !trackCache) return undefined;
+    if (device.kind !== 'local' || !playing || !jf || !current || (!jf.hasWhole?.(current) && !jf.hasWhole?.(queue[index + 1])) || !trackCache) return undefined;
     const t0 = Date.now();
     let t; let open = false;
     const tick = () => {
@@ -2425,9 +2439,11 @@ export function usePlayer(jf) {
   // a window that was hidden): called in the last seconds of a song.
   const ensureSpare = (next) => {
     const spare = spareRef.current;
-    if (!spare || spare.dataset.track === next.Id || fadeRef.current?.el === spare) return;
+    if (!spare || fadeRef.current?.el === spare) return;
+    const url = wholeFor(next.Id, next) || jf.playbackUrl(next.Id, { track: next });
+    if (spare.dataset.track === next.Id && (!jf.playsOriginal?.(next) || spare.src === url)) return;
     spare.dataset.track = next.Id;
-      spare.muted = false; spare.src = wholeFor(next.Id, next) || jf.playbackUrl(next.Id, { track: next });
+    spare.muted = false; spare.src = url;
     try { spare.load(); } catch { /* not unlocked yet */ }
     mediaLog(`spare: ${next.Id.slice(0, 6)} loaded for the transition`);
   };

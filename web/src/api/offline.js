@@ -44,13 +44,13 @@ export const subscribeOffline = (f) => { subs.add(f); return () => subs.delete(f
 /** Is this song downloaded? */
 export function useDownloaded(id) { return useSyncExternalStore(subscribeOffline, () => (id ? kept.has(id) : false), () => false); }
 
-// About what a song takes: AAC 320 (the 'whole' file) is 40 kB a second;
-// an original FLAC averages about 3x that (much more for hi-res).
-export const estimateBytes = (tracks, lossless = false) => tracks.reduce((n, t) => n + ((t.RunTimeTicks || 0) / 1e7) * (lossless ? 120000 : 40000), 0);
-// What Safari can play from the original file; anything else is saved as AAC.
-const PLAYS_ORIGINAL = /flac|layer 3|mp3|aac|alac|pcm|wav|aiff/i;
-/** Downloads follow the streaming quality: Lossless keeps the original files. */
-export const savesLossless = (jf) => jf?.quality === 'original';
+// About what a song takes: AAC 320 is 40 kB a second; lossless averages
+// about 3x that (much more for hi-res).
+export const estimateBytes = (tracks, original = false) => tracks.reduce((n, t) => n + ((t.RunTimeTicks || 0) / 1e7) * (original ? 120000 : 40000), 0);
+const downloadQuality = (jf) => ['original', 'high', 'normal', 'low'].includes(jf?.downloadQuality)
+  ? jf.downloadQuality : 'original';
+/** Original files need no server-side conversion or loudness processing. */
+export const savesLossless = (jf) => downloadQuality(jf) === 'original';
 
 const songUrl = (jf, id, q, norm = null) => (q === 'original' ? jf.downloadUrl(id, 'original') : jf._url(`/api/stream/${id}/whole/${q}`, norm ? { norm } : {}));
 // Covers are kept small (320 px): enough for rows, the lock screen and the
@@ -64,9 +64,10 @@ const coverUrl = (jf, albumId) => jf._url(`/api/image/${albumId}`, { size: '320'
  * (album gain for an album, track gain otherwise).
  */
 export async function saveOffline(jf, item, kind, tracks) {
-  const norm = jf.normalize === false ? null : kind === 'album' ? 'album' : 'track';
+  const quality = downloadQuality(jf);
+  const norm = quality === 'original' || jf.normalize === false ? null : kind === 'album' ? 'album' : 'track';
   const lossless = savesLossless(jf);
-  const profile = jf._profile();
+  const profile = ({ high: 'aac-320', normal: 'aac-160', low: 'aac-96' })[quality] || 'aac-320';
   const seen = new Set();
   const list = tracks.filter((t) => t?.Id && !seen.has(t.Id) && seen.add(t.Id)).map((t) => ({
     id: t.Id,
@@ -75,7 +76,7 @@ export async function saveOffline(jf, item, kind, tracks) {
     album: t.Album || '',
     albumId: t.AlbumId || null,
     durationMs: Math.round((t.RunTimeTicks || 0) / 1e4),
-    ...(lossless && PLAYS_ORIGINAL.test(t.Container || '')
+    ...(lossless
       ? { q: 'original', url: songUrl(jf, t.Id, 'original') }
       : { q: profile, norm, url: songUrl(jf, t.Id, profile, norm) }),
     coverUrl: t.AlbumId ? coverUrl(jf, t.AlbumId) : null,

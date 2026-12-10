@@ -33,7 +33,7 @@ export function createTrackCache(urlFor, { onReady } = {}) {
     download(id, ctrl.signal).then((blob) => {
       if (loading.get(id)?.abort !== abort) return; // released meanwhile
       loading.delete(id);
-      if (blob && wanted.has(id)) { const url = URL.createObjectURL(blob); ready.set(id, url); onReady?.(id, url); }
+      if (blob && wanted.has(id)) { const url = URL.createObjectURL(blob); ready.set(id, url); onReady?.(id, url, blob); }
       else { if (wanted.has(id)) failed.add(id); order = order.filter((x) => x !== id); } // gone or hopeless: do not retry
       pump();
     });
@@ -45,7 +45,7 @@ export function createTrackCache(urlFor, { onReady } = {}) {
   };
 
   async function download(id, signal) {
-    const parts = []; let got = 0; let total = null; let tries = 0;
+    const parts = []; let got = 0; let total = null; let tries = 0; let contentType = 'application/octet-stream';
     while (!signal.aborted) {
       if (paused) { await new Promise((r) => wakers.push(r)); if (signal.aborted) break; }
       const ctrl = new AbortController();
@@ -57,6 +57,7 @@ export function createTrackCache(urlFor, { onReady } = {}) {
         const res = await fetch(urlFor(id), { signal: ctrl.signal, headers: got ? { Range: `bytes=${got}-` } : {} });
         if (res.status === 404) return null;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        contentType = res.headers.get('Content-Type') || contentType;
         if (got && res.status !== 206) { parts.length = 0; got = 0; } // server ignored the range: start over
         if (total == null) {
           const cr = /\/(\d+)$/.exec(res.headers.get('Content-Range') || '');
@@ -69,7 +70,7 @@ export function createTrackCache(urlFor, { onReady } = {}) {
           if (done) break;
           parts.push(value); got += value.length; tries = 0;
         }
-        if (total == null || got >= total) return new Blob(parts, { type: 'audio/mp4' });
+        if (total == null || got >= total) return new Blob(parts, { type: contentType });
       } catch (e) {
         if (signal.aborted) return null;
         if (paused) continue; // stopped on purpose: not a failure, carry on from `got` later
