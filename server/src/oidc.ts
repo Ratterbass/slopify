@@ -18,6 +18,20 @@ const groups = (claims: Record<string, unknown>, key: string): string[] => Array
 export type OidcHealth = { ready: boolean; checkedAt: number | null; error?: string };
 
 export async function registerOidc(app: FastifyInstance, db: DB) {
+  if (config.oidc.enabled) {
+    if (!config.publicUrl) throw new Error('OIDC_ENABLED=1 requires PUBLIC_URL with the public HTTPS origin');
+    if (!config.oidc.issuer) throw new Error('OIDC_ENABLED=1 requires OIDC_ISSUER_URL');
+    if (!config.oidc.clientId) throw new Error('OIDC_ENABLED=1 requires OIDC_CLIENT_ID');
+    if (!config.oidc.scopes.includes('openid')) throw new Error('OIDC_SCOPES must include openid');
+    let publicHost: URL, issuerHost: URL;
+    try { publicHost = new URL(config.publicUrl); issuerHost = new URL(config.oidc.issuer); }
+    catch { throw new Error('PUBLIC_URL and OIDC_ISSUER_URL must be valid absolute URLs'); }
+    const local = (u: URL) => ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    if (publicHost.protocol !== 'https:' && !(config.oidc.allowHttp && publicHost.protocol === 'http:' && local(publicHost))) throw new Error('OIDC PUBLIC_URL must use HTTPS (HTTP is allowed for localhost development only)');
+    if (issuerHost.protocol !== 'https:' && !(config.oidc.allowHttp && issuerHost.protocol === 'http:' && local(issuerHost))) throw new Error('OIDC_ISSUER_URL must use HTTPS (HTTP is allowed for localhost development only)');
+    const manual = [config.oidc.authorizationEndpoint, config.oidc.tokenEndpoint, config.oidc.jwksUri].filter(Boolean).length;
+    if (manual !== 0 && manual !== 3) throw new Error('Manual OIDC configuration requires OIDC_AUTHORIZATION_ENDPOINT, OIDC_TOKEN_ENDPOINT and OIDC_JWKS_URI together');
+  }
   let clientConfig: oidc.Configuration | null = null;
   let loadedAt = 0;
   const health: OidcHealth = { ready: false, checkedAt: null };

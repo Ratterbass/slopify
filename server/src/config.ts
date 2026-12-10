@@ -4,6 +4,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 const env = (k: string, d: string) => process.env[k] ?? d;
+if (process.env.PASSWORD_LOGIN_ENABLED !== undefined && !['0', '1'].includes(process.env.PASSWORD_LOGIN_ENABLED)) throw new Error('PASSWORD_LOGIN_ENABLED must be 0 or 1');
+if (process.env.OIDC_ENABLED !== undefined && !['0', '1'].includes(process.env.OIDC_ENABLED)) throw new Error('OIDC_ENABLED must be 0 or 1');
 const secret = (k: string, d = '') => {
   const file = process.env[`${k}_FILE`];
   if (file) {
