@@ -30,6 +30,11 @@ returns the canonical public URL in `url` (`/share/<token>` by default). Existin
 share list, edit, revoke, delete, public player, and download endpoints are
 unchanged.
 
+The public share metadata response also includes `libraryUrl`, a Slopify app
+link that opens the shared track, album, or playlist for users signed into that
+server. Playlist deep links use `/?playlist=<id>` and resolve the user's saved
+playlist before opening it.
+
 ## Older native links
 
 Previous iOS and Android clients generated `/?track=<id>`, `/?album=<id>`, or

@@ -848,19 +848,20 @@ export default function App() {
     } catch { setDetail((d) => (d && d.item?.Id === albumId ? { ...d, loading: false, loadFailed: !kept } : d)); }
   };
 
-  // A shared link (/?album=…, /?artist=…, /?track=…) opens once signed in;
+  // A shared link (/?album=…, /?artist=…, /?track=…, /?playlist=…) opens once signed in;
   // a song opens its album with the song's row lit. The parameter is then
   // dropped from the address so a reload does not open it again.
   useEffect(() => {
     if (booting || !jf || !me) return;
     const q = new URLSearchParams(window.location.search);
-    const album = q.get('album'), artist = q.get('artist'), track = q.get('track');
-    if (!album && !artist && !track) return;
-    ['album', 'artist', 'track'].forEach((k) => q.delete(k));
+    const album = q.get('album'), artist = q.get('artist'), track = q.get('track'), playlist = q.get('playlist');
+    if (!album && !artist && !track && !playlist) return;
+    ['album', 'artist', 'track', 'playlist'].forEach((k) => q.delete(k));
     const rest = q.toString();
     try { window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? `?${rest}` : '')); } catch { /* sandboxed */ }
     if (album) openAlbumById(album);
     else if (artist) openArtistById(artist);
+    else if (playlist) jf.playlists().then(({ items }) => openPlaylist(items.find((p) => p.Id === playlist) || { Id: playlist, Name: t('Shared playlist'), Type: 'Playlist' })).catch(() => openPlaylist({ Id: playlist, Name: t('Shared playlist'), Type: 'Playlist' }));
     else {
       jf.itemById(track).then(async (t) => {
         if (!t?.AlbumId) return;
