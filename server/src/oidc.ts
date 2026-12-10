@@ -122,6 +122,7 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
     return { url: url.href };
   }
   app.get('/auth/oidc/start', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
     try { const r = await start(req, reply, 'login'); return reply.redirect(r.url); }
     catch { app.log.warn('OIDC login could not start'); return reply.code(503).type('text/plain').send('Single sign-on is temporarily unavailable.'); }
   });
@@ -135,13 +136,19 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
   });
 
   app.get('/auth/oidc/callback', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const q = req.query as any;
     const state = typeof q.state === 'string' ? q.state : '';
     const tx = db.prepare('SELECT * FROM oidc_transactions WHERE state = ?').get(state) as any;
     db.prepare('DELETE FROM oidc_transactions WHERE state = ?').run(state);
     const cookie = String(req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith(`${browserCookieName}=`))?.slice(browserCookieName.length + 1) || '';
     reply.header('Set-Cookie', `${browserCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${redirectUri.startsWith('https:') ? '; Secure' : ''}`);
-    if (!tx || Date.now() - tx.created_at > TX_TTL || !cookie || hash(cookie) !== tx.browser_hash || q.error) return reply.redirect('/login?error=sso');
+    const reason = !tx ? 'transaction_missing' : Date.now() - tx.created_at > TX_TTL ? 'transaction_expired' : !cookie ? 'browser_cookie_missing' : hash(cookie) !== tx.browser_hash ? 'browser_cookie_mismatch' : q.error ? 'provider_denied' : null;
+    if (reason) {
+      app.log.warn({ reason }, 'OIDC callback rejected before token validation');
+      auditEvent(db, req, 'auth.oidc.failure', null, null, null, { reason });
+      return reply.redirect('/login?error=sso');
+    }
     try {
       const c = await getClient();
       const callback = new URL(`${redirectUri}?${new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)]))}`);

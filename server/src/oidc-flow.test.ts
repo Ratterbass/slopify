@@ -107,6 +107,8 @@ describe('OIDC authorization code flow', () => {
     const state = new URL(start.headers.location!).searchParams.get('state')!;
     const callback = await app.inject({ url: `/auth/oidc/callback?state=${encodeURIComponent(state)}&code=mock-code`, headers: { cookie: 'slopify_oidc=wrong' } });
     expect(callback.headers.location).toBe('/login?error=sso');
+    const failure = (app as any).db.prepare("SELECT details FROM audit_events WHERE event='auth.oidc.failure' ORDER BY at DESC LIMIT 1").get();
+    expect(JSON.parse(failure.details).reason).toBe('browser_cookie_mismatch');
   });
 
   it('rejects nonce mismatch and a bad signature without provisioning a user', async () => {
