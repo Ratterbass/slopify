@@ -7,6 +7,16 @@ import type { DB } from './db.js';
 
 export type ShareType = 'track' | 'album' | 'playlist';
 export type ShareOptions = { description?: string | null; expiresAt: number; allowDownload?: boolean; allowOriginal?: boolean; password?: string | null; maxPlays?: number | null };
+export type ShareDefaults = { expiryDays: number; allowDownload: boolean; allowOriginal: boolean; showSharedBy: boolean; maxPlays: number | null };
+export const BUILTIN_SHARE_DEFAULTS: ShareDefaults = { expiryDays: 7, allowDownload: false, allowOriginal: false, showSharedBy: true, maxPlays: null };
+export function resolveShareDefaults(user: unknown, instance: Partial<ShareDefaults> = {}, maxDays = config.shares.maxLifetimeDays): ShareDefaults {
+  const u = user && typeof user === 'object' ? user as Partial<ShareDefaults> : {};
+  const picked = { ...BUILTIN_SHARE_DEFAULTS, ...instance, ...u };
+  const expiryDays = Math.max(1, Math.min(maxDays, Math.trunc(Number(picked.expiryDays) || 7)));
+  const maxPlays = picked.maxPlays == null || (picked.maxPlays as any) === '' ? null : Number(picked.maxPlays);
+  if (maxPlays !== null && (!Number.isSafeInteger(maxPlays) || maxPlays < 1)) throw new Error('maxPlays must be a positive integer');
+  return { expiryDays, allowDownload: !!picked.allowDownload, allowOriginal: !!picked.allowOriginal, showSharedBy: picked.showSharedBy !== false, maxPlays };
+}
 export type ShareRow = { id: string; owner_user_id: string; token: string; resource_type: ShareType; resource_id: string; description: string | null; expires_at: number; allow_download: number; allow_original: number; password_hash: string | null; max_plays: number | null; play_count: number; view_count: number; last_accessed_at: number | null; created_at: number; updated_at: number; revoked_at: number | null };
 export class ShareUnavailable extends Error {}
 function validateOptions(options: Partial<ShareOptions>) {

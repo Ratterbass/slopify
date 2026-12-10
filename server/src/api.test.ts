@@ -187,6 +187,27 @@ describe('streaming', () => {
 });
 
 describe('public shares', () => {
+  it('applies saved user share defaults only where the client omitted options', async () => {
+    const prefs = (await get('/api/prefs')).json();
+    const album = (await get('/api/albums?limit=1')).json().items[0];
+    const trackId = (await get(`/api/albums/${album.id}`)).json().tracks[0].id;
+    const settings = { expiryDays: 12, allowDownload: true, allowOriginal: true, showSharedBy: false, maxPlays: 4 };
+    expect((await send('PATCH', '/api/prefs', { shareDefaults: settings })).statusCode).toBe(200);
+    const made = await send('POST', '/api/shares', { resourceType: 'track', resourceId: trackId });
+    expect(made.statusCode).toBe(200);
+    expect(made.json().allowDownload).toBe(true);
+    expect(made.json().allowOriginal).toBe(true);
+    expect(made.json().maxPlays).toBe(4);
+    expect(made.json().expiresAt).toBeGreaterThan(Date.now() + 11 * 86400000);
+    const explicit = await send('POST', '/api/shares', { resourceType: 'track', resourceId: trackId, expiresAt: Date.now() + 86400000, allowDownload: false, allowOriginal: false, maxPlays: null });
+    expect(explicit.json().allowDownload).toBe(false);
+    expect(explicit.json().allowOriginal).toBe(false);
+    expect(explicit.json().maxPlays).toBeNull();
+    const listed = (await get('/api/shares')).json().items.find((x: any) => x.id === explicit.json().id);
+    expect(listed.itemTitle).toBeTruthy();
+    expect(listed.itemTitle).not.toBe(trackId);
+    await send('PATCH', '/api/prefs', { shareDefaults: prefs.shareDefaults || { expiryDays: 7, allowDownload: false, allowOriginal: false, showSharedBy: true, maxPlays: null } });
+  });
   it('creates expiring scoped shares, tracks one play start, and hides unrelated tracks', async () => {
     const album = (await get('/api/albums?limit=100')).json().items[0];
     const ids = (await get(`/api/albums/${album.id}`)).json().tracks.map((t: any) => t.id);

@@ -13,6 +13,7 @@ import { playlistCover } from './mosaic.js';
 import { playSrc, recentSrcs } from './playsrc.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveShareDefaults } from './shareService.js';
 
 export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, cacheDir: string = dataDir) {
   const auth = { preHandler: (app as any).requireUser };
@@ -303,6 +304,18 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
     if (typeof req.body !== 'object' || !req.body) return reply.code(400).send({ error: 'object required' });
     const cur = JSON.parse((db.prepare('SELECT json FROM prefs WHERE user_id = ?').get(uid(req)) as any)?.json ?? '{}');
     const next = { ...cur, ...(req.body as object) };
+    if (Object.hasOwn(req.body as object, 'shareDefaults')) {
+      try {
+        const d = (req.body as any).shareDefaults;
+        if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('shareDefaults must be an object');
+        const expiryDays = Number(d.expiryDays);
+        if (!Number.isInteger(expiryDays) || expiryDays < 1 || expiryDays > 3650) throw new Error('expiryDays must be between 1 and 3650');
+        const maxPlays = d.maxPlays == null || d.maxPlays === '' ? null : Number(d.maxPlays);
+        if (maxPlays !== null && (!Number.isSafeInteger(maxPlays) || maxPlays < 1 || maxPlays > 1000000)) throw new Error('maxPlays must be a positive integer');
+        for (const key of ['allowDownload', 'allowOriginal', 'showSharedBy']) if (typeof d[key] !== 'boolean') throw new Error(`${key} must be a boolean`);
+        next.shareDefaults = resolveShareDefaults({ ...d, maxPlays });
+      } catch (e: any) { return reply.code(400).send({ error: e.message }); }
+    }
     if (Object.hasOwn(next, 'shuffleAllSize')) (next as any).shuffleAllSize = shuffleSize((next as any).shuffleAllSize);
     const json = JSON.stringify(next);
     if (json.length > 64 * 1024) return reply.code(400).send({ error: 'prefs too large' });

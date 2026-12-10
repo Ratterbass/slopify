@@ -11,7 +11,7 @@ import type { DB } from './db.js';
 import { platformLinks } from './sharePlatforms.js';
 
 export { createShare, deleteShare, listShares, resolveShareItems, ShareUnavailable, startSharePlay, updateShare, validateShare, verifySharePassword } from './shareService.js';
-import { createShare, deleteShare, listShares, resolveShareItems, ShareUnavailable, startSharePlay, updateShare, validateShare, verifySharePassword, type ShareRow } from './shareService.js';
+import { createShare, deleteShare, listShares, resolveShareItems, resolveShareDefaults, ShareUnavailable, startSharePlay, updateShare, validateShare, verifySharePassword, type ShareRow } from './shareService.js';
 
 const clean = (x: unknown) => String(x ?? '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').replace(/\s+/g,' ').trim().slice(0,120) || 'audio';
 const crcTable = (() => { const a = new Uint32Array(256); for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;a[n]=c>>>0;}return a;})();
@@ -48,19 +48,38 @@ export function registerShares(app: FastifyInstance, db: DB, musicDir: string) {
   });
   const user = { preHandler: (app as any).requireUser };
   const out = (r: ShareRow) => ({ id:r.id, token:r.token, resourceType:r.resource_type, resourceId:r.resource_id, description:r.description, createdAt:r.created_at, expiresAt:r.expires_at, allowDownload:!!r.allow_download, allowOriginal:!!r.allow_original, hasPassword:!!r.password_hash, maxPlays:r.max_plays, playCount:r.play_count, viewCount:r.view_count, lastAccessedAt:r.last_accessed_at, revokedAt:r.revoked_at, url:`${config.publicUrl}${prefix}/${r.token}` });
+  const withItems = (rows: any[]) => {
+    const groups: Record<string, Set<string>> = { track: new Set(), album: new Set(), playlist: new Set() };
+    for (const r of rows) groups[r.resource_type]?.add(r.resource_id);
+    const result = new Map<string, any>();
+    for (const type of ['track', 'album', 'playlist']) {
+      const ids = [...groups[type]]; if (!ids.length) continue;
+      const marks = ids.map(() => '?').join(',');
+      const sql = type === 'track'
+        ? `SELECT t.id,t.title,t.artist,t.album,t.album_id,a.cover_hash FROM tracks t LEFT JOIN albums a ON a.id=t.album_id WHERE t.id IN (${marks})`
+        : type === 'album'
+          ? `SELECT a.id,a.name title,a.artist,(SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) track_count,a.cover_hash FROM albums a WHERE a.id IN (${marks})`
+          : `SELECT p.id,p.name title,(SELECT COUNT(*) FROM playlist_tracks x WHERE x.playlist_id=p.id) track_count,p.cover_hash FROM playlists p WHERE p.id IN (${marks})`;
+      for (const item of db.prepare(sql).all(...ids) as any[]) result.set(`${type}:${item.id}`, item);
+    }
+    return rows.map((r) => {
+      const item = result.get(`${r.resource_type}:${r.resource_id}`);
+      return { ...out(r), itemTitle: item?.title || 'Item no longer available', itemSubtitle: item ? r.resource_type === 'track' ? item.artist : r.resource_type === 'album' ? `${item.artist}, ${item.track_count} tracks` : `${item.track_count} tracks` : '', itemArtwork: item?.cover_hash ? `/api/image/${encodeURIComponent(r.resource_type === 'track' ? item.album_id : item.id)}?size=96` : null, itemAvailable: !!item };
+    });
+  };
   const byId = db.prepare('SELECT * FROM shares WHERE id=?');
   app.post('/api/shares', user, async (req:any, reply) => {
-    try { const b=req.body||{}, share=await createShare(db,req.user.id,b.resourceType,b.resourceId,{description:b.description,expiresAt:Number(b.expiresAt),allowDownload:b.allowDownload,allowOriginal:b.allowOriginal,password:b.password,maxPlays:b.maxPlays});
+    try { const b=req.body||{}; const saved=JSON.parse((db.prepare('SELECT json FROM prefs WHERE user_id=?').get(req.user.id) as any)?.json||'{}'); const defaults=resolveShareDefaults(saved.shareDefaults); const share=await createShare(db,req.user.id,b.resourceType,b.resourceId,{description:b.description,expiresAt:b.expiresAt === undefined ? Date.now()+defaults.expiryDays*86400000 : Number(b.expiresAt),allowDownload:b.allowDownload === undefined ? defaults.allowDownload : b.allowDownload,allowOriginal:b.allowOriginal === undefined ? defaults.allowOriginal : b.allowOriginal,password:b.password,maxPlays:b.maxPlays === undefined ? defaults.maxPlays : b.maxPlays});
       try { (app as any).warmShareTracks?.(resolveShareItems(db,share).map((t:any)=>t.id),config.shares.streamBitrate); }
       catch(e:any) { app.log.warn(`share transcode warmup could not be queued: ${e.message}`); }
       return out(share);
     }
     catch(e:any) { return reply.code(400).send({error:e.message}); }
   });
-  app.get('/api/shares', user, async (req:any) => ({items:listShares(db,req.user.id).map(out)}));
+  app.get('/api/shares', user, async (req:any) => ({items:withItems(listShares(db,req.user.id))}));
   app.patch('/api/shares/:id', user, async (req:any, reply) => { try { const r=await updateShare(db,String(req.params.id),req.user.id,req.user.role==='admin',req.body||{}); return out(r); } catch { return reply.code(404).send({error:'not found'}); } });
   app.delete('/api/shares/:id', user, async (req:any, reply) => deleteShare(db,String(req.params.id),req.user.id,req.user.role==='admin') ? {ok:true} : reply.code(404).send({error:'not found'}));
-  app.get('/api/admin/shares', {preHandler:(app as any).requireAdmin}, async (req:any) => ({items:listShares(db,'',true,req.query||{}).map((x:any)=>({...out(x),owner:x.owner_name}))}));
+  app.get('/api/admin/shares', {preHandler:(app as any).requireAdmin}, async (req:any) => ({items:withItems(listShares(db,'',true,req.query||{})).map((x:any)=>({...x,owner:x.owner_name}))}));
   app.delete('/api/admin/shares/:id',{preHandler:(app as any).requireAdmin},async(req:any,reply)=>deleteShare(db,String(req.params.id),'',true)?{ok:true}:reply.code(404).send({error:'not found'}));
 
   const pwMiss = new Map<string, number[]>(), streams = new Map<string,number>(), downloadIps = new Map<string,number>();let downloadCount=0;
