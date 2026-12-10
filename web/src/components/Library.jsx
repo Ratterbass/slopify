@@ -717,7 +717,7 @@ export default function Library({
     onLike, playlists, onAddTo, onNewPlaylist,
     onOpenArtist: onOpenArtistById, onOpenAlbum: onOpenAlbumById,
     onAddToQueue: (track) => { const ids = player.addToQueue([track]); queueToast(t('Added to queue: {title}', { title: track.Name }), ids, player); },
-    onPlayNext: (track) => { const ids = player.playNext([track]); queueToast(t('Playing next: {title}', { title: track.Name }), ids, player); },
+    onPlayNext: (track) => { const ids = player.playNext([track]); queueToast(t('Playing next: {title}').replace('{title}', track.Name), ids, player); },
     swipeAction: 'add', onSwipeAction: (track) => { const ids = player.addToQueue([track]); queueToast(t('Added to queue: {title}', { title: track.Name }), ids, player); },
     queueCount: player.nowPlayingId === tracks[i].Id ? 0 : (queueCounts.get(tracks[i].Id) || 0),
     onRadio: (t) => onOpenRadio?.(t),
@@ -1451,7 +1451,7 @@ export default function Library({
             })() : null;
             const heroItems = [
               { label: t('Add to queue'), icon: MI.queue, offline: true, onClick: () => { const ids = player.addToQueue(tracks); queueToast(t('{n} tracks added to queue', { n: tracks.length }), ids, player); } },
-              { label: t('Play next'), icon: MI.queue, offline: true, onClick: () => { const ids = player.playNext(tracks); queueToast(t('Playing next: {title}', { title: item.Name }), ids, player); } },
+              { label: t('Play next'), icon: MI.queue, offline: true, onClick: () => { const ids = player.playNext(tracks); queueToast(t('Playing next: {title}').replace('{title}', item.Name), ids, player); } },
               isArtist ? { label: isFollowed ? t('Unfollow') : t('Follow'), icon: MI.follow, onClick: () => toggleFollow(item) } : null,
               // A Daily Mix's radio is its artist's; a radio page refreshes instead; Top Songs has none.
               !isLiked && !item._mix ? { label: t('Go to radio'), icon: MI.radio, onClick: () => onOpenRadio?.(item) } : null,

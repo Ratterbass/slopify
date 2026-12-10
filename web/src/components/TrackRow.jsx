@@ -309,9 +309,7 @@ export default function TrackRow({
       )}
 
       <span className="trackrow-name">
-        <span className="trackrow-titleline"><span className="trackrow-title">{track.Name}</span>{!active && queueCount > 0 && <span className="trackrow-queued" title={t('In queue')} aria-label={t('In queue')}>
-          <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M1 2h14v1.5H1zm0 5.25h14v1.5H1zm0 5.25h9v1.5H1z"/><path d="M12 10v5l4-2.5z"/></svg>{queueCount > 1 ? <small>{queueCount}</small> : null}
-        </span>}</span>
+        <span className="trackrow-titleline"><span className="trackrow-title">{track.Name}</span>{!active && queueCount > 0 && <span className="trackrow-queued" title={t('In queue')} aria-label={t('In queue')}>{t('In queue')}</span>}</span>
         {/* On an artist's own page the artist line is redundant; Spotify's
             Popular rows show the title alone. */}
         {subtitle ? <small>{kept && <DownloadedMark />}{subtitle}</small> : !hideArtists && <small>

@@ -242,7 +242,7 @@ function Queue({ player, jf, onOpenArtist, onOpenAlbum, onLike, onAddTo, playlis
     );
   }
   const items = (tr, pos) => [
-    { key: 'play-next', label: t('Play next'), onClick: () => { if (pos === index + 1) return; player.moveToNext(tr._entryId); window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Playing next: {title}', { title: tr.Name }), action: { label: t('Undo'), onClick: () => player.moveEntryTo(tr._entryId, pos, tr._origin) }, ms: 5000 } })); } },
+    { key: 'play-next', label: t('Play next'), onClick: () => { if (pos === index + 1) return; player.moveToNext(tr._entryId); window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Playing next: {title}').replace('{title}', tr.Name), action: { label: t('Undo'), onClick: () => player.moveEntryTo(tr._entryId, pos, tr._origin) }, ms: 5000 } })); } },
     { key: 'play-now', label: t('Play now'), onClick: () => player.playEntry(tr._entryId) },
     { key: 'add-queue', label: t('Add to queue'), onClick: () => { const ids = player.addToQueue([tr]); window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Added to queue: {title}', { title: tr.Name }), action: { label: t('Undo'), onClick: () => player.removeQueueEntries(ids) }, ms: 5000 } })); } },
     { key: 'remove', label: t('Remove from queue'), onClick: () => removeWithUndo(tr, pos) },
@@ -253,7 +253,7 @@ function Queue({ player, jf, onOpenArtist, onOpenAlbum, onLike, onAddTo, playlis
     tr.AlbumId ? { label: t('Go to album'), onClick: () => onOpenAlbum?.(tr.AlbumId) } : null,
   ];
   const row = (track, pos, key) => (
-    <QueueRow key={key} track={track} jf={jf} onPlay={() => player.playEntry(track._entryId)} onSwipeAction={(action, item) => { if (action === 'remove') removeWithUndo(item, pos); else if (pos !== index + 1) { player.moveToNext(item._entryId); window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Playing next: {title}', { title: item.Name }), action: { label: t('Undo'), onClick: () => player.moveEntryTo(item._entryId, pos, item._origin) }, ms: 5000 } })); } }} onOpenArtist={onOpenArtist} onOpenAlbum={onOpenAlbum}
+    <QueueRow key={key} track={track} jf={jf} onPlay={() => player.playEntry(track._entryId)} onSwipeAction={(action, item) => { if (action === 'remove') removeWithUndo(item, pos); else if (pos !== index + 1) { player.moveToNext(item._entryId); window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Playing next: {title}').replace('{title}', item.Name), action: { label: t('Undo'), onClick: () => player.moveEntryTo(item._entryId, pos, item._origin) }, ms: 5000 } })); } }} onOpenArtist={onOpenArtist} onOpenAlbum={onOpenAlbum}
       menuItems={items(t, pos)} draggable={!phone} pos={pos} onHandleDown={phone ? handleDown(pos) : undefined} phone={phone} lift={liftFor(pos)}
       onDragStart={() => setDrag(pos)} onDragOver={(e) => { e.preventDefault(); setOver(pos); }}
       onDrop={(e) => { e.preventDefault(); if (drag != null && drag !== pos) player.moveInQueue(drag, pos); setDrag(null); setOver(null); }}

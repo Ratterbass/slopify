@@ -207,7 +207,7 @@ export default function Player({ player, jf, devices, onOpenAlbum, onOpenArtist,
   } }));
   const nowMenuItems = useTrackMenu(menuTrack, {
     onAddToQueue: (track) => queueToast(t('Added to queue: {title}', { title: track.Name }), player.addToQueue([track])),
-    onPlayNext: (track) => queueToast(t('Playing next: {title}', { title: track.Name }), player.playNext([track])),
+    onPlayNext: (track) => queueToast(t('Playing next: {title}').replace('{title}', track.Name), player.playNext([track])),
     playlists, onNewPlaylist, onAddTo, onLike, onExclude, onDownload, jf,
     onRadio: onOpenRadio, onOpenArtist, onOpenAlbum,
   });

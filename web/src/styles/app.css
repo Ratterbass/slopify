@@ -660,8 +660,7 @@ input[type="range"]:disabled { opacity: .4; }
 .player-right .player-share:disabled { opacity: .4; cursor: not-allowed; }
 .trackrow-name .trackrow-titleline { display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; }
 .trackrow-name .trackrow-title { display: block; min-width: 0; flex: 1 1 auto; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.trackrow-name .trackrow-queued { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; color: var(--fg-dim); font-size: 10px; padding: 0; overflow: visible; }
-.trackrow-name .trackrow-queued small { font-size: 10px; font-weight: 700; }
+.trackrow-name .trackrow-queued { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; margin-left: auto; color: var(--fg-dim); font-size: 10px; line-height: 1; padding: 4px 7px; border: 1px solid rgba(var(--fg-rgb),0.18); border-radius: 999px; overflow: visible; }
 .trackrow.swipeable { position: relative; overflow: hidden; touch-action: pan-y; }
 .trackrow.swipeable > :not(.swipe-reveal) { transform: translateX(var(--swipe-x, 0px)); transition: transform 180ms cubic-bezier(.2,.8,.2,1); }
 .trackrow.swipeable[data-swiping="true"] > :not(.swipe-reveal) { transition: none; }
