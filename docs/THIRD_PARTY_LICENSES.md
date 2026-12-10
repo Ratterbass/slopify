@@ -7,21 +7,18 @@ is AGPL-3.0-or-later; see [NOTICE](NOTICE) for components shipped outside npm
 
 | License | Packages |
 | --- | --- |
-| MIT | 125 |
-| BSD-3-Clause | 16 |
-| ISC | 9 |
+| MIT | 146 |
+| ISC | 16 |
+| BSD-3-Clause | 15 |
 | BlueOak-1.0.0 | 5 |
 | Apache-2.0 | 4 |
-| Apache-2.0 AND LGPL-3.0-or-later AND MIT | 1 |
 | AGPL-3.0-or-later | 1 |
 | (MIT OR WTFPL) | 1 |
 | (BSD-2-Clause OR MIT OR Apache-2.0) | 1 |
-| 0BSD | 1 |
 
 | Package | Version | License | Source |
 | --- | --- | --- | --- |
 | @borewit/text-codec | 0.2.2 | MIT | https://github.com/Borewit/text-codec |
-| @emnapi/runtime | 1.11.3 | MIT | https://github.com/toyobayashi/emnapi |
 | @fastify/accept-negotiator | 2.1.0 | MIT | https://github.com/fastify/accept-negotiator |
 | @fastify/ajv-compiler | 4.0.6 | MIT | https://github.com/fastify/ajv-compiler |
 | @fastify/cors | 10.1.0 | MIT | https://github.com/fastify/fastify-cors |
@@ -34,7 +31,6 @@ is AGPL-3.0-or-later; see [NOTICE](NOTICE) for components shipped outside npm
 | @fastify/static | 10.1.8 | MIT | https://github.com/fastify/fastify-static |
 | @fastify/websocket | 11.3.0 | MIT | https://github.com/fastify/fastify-websocket |
 | @img/colour | 1.1.0 | MIT | https://github.com/lovell/colour |
-| @img/sharp-wasm32 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later AND MIT | https://github.com/lovell/sharp |
 | @lukeed/ms | 2.0.2 | MIT | lukeed/ms |
 | @phc/format | 1.0.0 | MIT | github:simonepri/phc-format |
 | @pinojs/redact | 0.4.0 | MIT | https://github.com/pinojs/redact |
@@ -44,17 +40,17 @@ is AGPL-3.0-or-later; see [NOTICE](NOTICE) for components shipped outside npm
 | @protobufjs/eventemitter | 1.1.1 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js |
 | @protobufjs/fetch | 1.1.1 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js |
 | @protobufjs/float | 1.0.2 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js |
-| @protobufjs/inquire | 1.1.2 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js |
 | @protobufjs/path | 1.1.2 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js |
 | @protobufjs/pool | 1.1.0 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js |
 | @protobufjs/utf8 | 1.1.2 | BSD-3-Clause | https://github.com/protobufjs/protobuf.js |
 | @tokenizer/inflate | 0.4.1 | MIT | https://github.com/Borewit/tokenizer-inflate |
 | @tokenizer/token | 0.3.0 | MIT | https://github.com/Borewit/tokenizer-token |
-| @types/long | 4.0.2 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @types/node | 22.20.3 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | abstract-logging | 2.0.1 | MIT | https://github.com/jsumners/abstract-logging |
 | ajv | 8.20.0 | MIT | ajv-validator/ajv |
 | ajv-formats | 3.0.1 | MIT | https://github.com/ajv-validator/ajv-formats |
+| ansi-regex | 5.0.1 | MIT | chalk/ansi-regex |
+| ansi-styles | 4.3.0 | MIT | chalk/ansi-styles |
 | argon2 | 0.41.1 | MIT | https://github.com/ranisalt/node-argon2 |
 | atomic-sleep | 1.0.0 | MIT | https://github.com/davidmarkclements/atomic-sleep |
 | audiomotion-analyzer | 4.5.4 | AGPL-3.0-or-later | https://github.com/hvianna/audioMotion-analyzer |
@@ -67,18 +63,24 @@ is AGPL-3.0-or-later; see [NOTICE](NOTICE) for components shipped outside npm
 | bonjour-service | 1.4.4 | MIT | https://github.com/onlxltd/bonjour-service |
 | brace-expansion | 5.0.12 | MIT | https://github.com/juliangruber/brace-expansion |
 | buffer | 5.7.1 | MIT | git://github.com/feross/buffer |
+| camelcase | 5.3.1 | MIT | sindresorhus/camelcase |
 | castv2 | 0.1.10 | MIT | git://github.com/thibauts/node-castv2 |
 | castv2-client | 1.2.0 | MIT | git://github.com/thibauts/node-castv2-client |
 | chownr | 1.1.4 | ISC | git://github.com/isaacs/chownr |
+| cliui | 6.0.0 | ISC | http://github.com/yargs/cliui |
+| color-convert | 2.0.1 | MIT | Qix-/color-convert |
+| color-name | 1.1.4 | MIT | git@github.com:colorjs/color-name |
 | content-disposition | 3.0.0 | MIT | jshttp/content-disposition |
 | content-type | 2.1.0 | MIT | jshttp/content-type |
 | cookie | 1.1.1 | MIT | jshttp/cookie |
 | debug | 4.4.3 | MIT | git://github.com/debug-js/debug |
 | debug | 2.6.9 | MIT | git://github.com/visionmedia/debug |
+| decamelize | 1.2.0 | MIT | sindresorhus/decamelize |
 | decompress-response | 6.0.0 | MIT | sindresorhus/decompress-response |
 | deep-extend | 0.6.0 | MIT | git://github.com/unclechu/node-deep-extend |
 | depd | 2.0.0 | MIT | dougwilson/nodejs-depd |
 | detect-libc | 2.1.2 | Apache-2.0 | git://github.com/lovell/detect-libc |
+| dijkstrajs | 1.0.3 | MIT | git://github.com/tcort/dijkstrajs |
 | duplexify | 4.1.3 | MIT | git://github.com/mafintosh/duplexify |
 | end-of-stream | 1.4.5 | MIT | git://github.com/mafintosh/end-of-stream |
 | escape-html | 1.0.3 | MIT | component/escape-html |
@@ -87,9 +89,9 @@ is AGPL-3.0-or-later; see [NOTICE](NOTICE) for components shipped outside npm
 | fast-deep-equal | 3.1.3 | MIT | https://github.com/epoberezkin/fast-deep-equal |
 | fast-json-stringify | 7.0.1 | MIT | https://github.com/fastify/fast-json-stringify |
 | fast-querystring | 1.1.2 | MIT | https://github.com/anonrig/fast-querystring |
-| fast-uri | 3.1.8 | BSD-3-Clause | https://github.com/fastify/fast-uri |
-| fast-uri | 4.1.5 | BSD-3-Clause | https://github.com/fastify/fast-uri |
-| fastify | 5.12.5 | MIT | https://github.com/fastify/fastify |
+| fast-uri | 3.1.9 | BSD-3-Clause | https://github.com/fastify/fast-uri |
+| fast-uri | 4.2.4 | BSD-3-Clause | https://github.com/fastify/fast-uri |
+| fastify | 5.12.8 | MIT | https://github.com/fastify/fastify |
 | fastify-plugin | 5.1.0 | MIT | https://github.com/fastify/fastify-plugin |
 | fastify-plugin | 6.0.1 | MIT | https://github.com/fastify/fastify-plugin |
 | fastify-plugin | 6.0.0 | MIT | https://github.com/fastify/fastify-plugin |
@@ -97,19 +99,23 @@ is AGPL-3.0-or-later; see [NOTICE](NOTICE) for components shipped outside npm
 | fflate | 0.8.3 | MIT | https://github.com/101arrowz/fflate |
 | file-type | 21.3.4 | MIT | sindresorhus/file-type |
 | file-uri-to-path | 1.0.0 | MIT | git://github.com/TooTallNate/file-uri-to-path |
-| find-my-way | 9.9.0 | MIT | https://github.com/delvedor/find-my-way |
+| find-my-way | 9.10.2 | MIT | https://github.com/delvedor/find-my-way |
+| find-up | 4.1.0 | MIT | sindresorhus/find-up |
 | fs-constants | 1.0.0 | MIT | https://github.com/mafintosh/fs-constants |
+| get-caller-file | 2.0.5 | ISC | https://github.com/stefanpenner/get-caller-file |
 | github-from-package | 0.0.0 | MIT | git://github.com/substack/github-from-package |
-| glob | 13.0.6 | BlueOak-1.0.0 | git@github.com:isaacs/node-glob |
+| glob | 13.0.7 | BlueOak-1.0.0 | git@github.com:isaacs/node-glob |
 | http-errors | 2.0.1 | MIT | jshttp/http-errors |
 | ieee754 | 1.2.1 | BSD-3-Clause | git://github.com/feross/ieee754 |
 | inherits | 2.0.4 | ISC | git://github.com/isaacs/inherits |
 | ini | 1.3.8 | ISC | git://github.com/isaacs/ini |
 | ipaddr.js | 2.5.0 | MIT | https://github.com/whitequark/ipaddr.js |
+| jose | 6.3.1 | MIT | panva/jose |
 | js-tokens | 4.0.0 | MIT | lydell/js-tokens |
 | json-schema-traverse | 1.0.0 | MIT | https://github.com/epoberezkin/json-schema-traverse |
 | light-my-request | 6.6.0 | BSD-3-Clause | https://github.com/fastify/light-my-request |
-| long | 4.0.0 | Apache-2.0 | https://github.com/dcodeIO/long.js |
+| locate-path | 5.0.0 | MIT | sindresorhus/locate-path |
+| long | 5.3.2 | Apache-2.0 | https://github.com/dcodeIO/long.js |
 | loose-envify | 1.4.0 | MIT | git://github.com/zertosh/loose-envify |
 | lru-cache | 11.5.3 | BlueOak-1.0.0 | ssh://git@github.com/isaacs/node-lru-cache |
 | media-typer | 2.0.0 | MIT | jshttp/media-typer |
@@ -127,19 +133,27 @@ is AGPL-3.0-or-later; see [NOTICE](NOTICE) for components shipped outside npm
 | node-abi | 3.96.0 | MIT | https://github.com/electron/node-abi |
 | node-addon-api | 8.9.2 | MIT | git://github.com/nodejs/node-addon-api |
 | node-gyp-build | 4.8.4 | MIT | https://github.com/prebuild/node-gyp-build |
+| oauth4webapi | 3.8.9 | MIT | panva/oauth4webapi |
 | obliterator | 2.0.5 | MIT | https://github.com/yomguithereal/obliterator |
 | on-exit-leak-free | 2.1.2 | MIT | https://github.com/mcollina/on-exit-or-gc |
 | once | 1.4.0 | ISC | git://github.com/isaacs/once |
+| openid-client | 6.9.1 | MIT | panva/openid-client |
 | opentype.js | 1.3.5 | MIT | git://github.com/opentypejs/opentype.js |
+| p-limit | 2.3.0 | MIT | sindresorhus/p-limit |
+| p-locate | 4.1.0 | MIT | sindresorhus/p-locate |
+| p-try | 2.2.0 | MIT | sindresorhus/p-try |
+| path-exists | 4.0.0 | MIT | sindresorhus/path-exists |
 | path-scurry | 2.0.2 | BlueOak-1.0.0 | https://github.com/isaacs/path-scurry |
 | pino | 10.3.1 | MIT | https://github.com/pinojs/pino |
 | pino-abstract-transport | 3.0.0 | MIT | https://github.com/pinojs/pino-abstract-transport |
 | pino-std-serializers | 7.1.0 | MIT | ssh://git@github.com/pinojs/pino-std-serializers |
+| pngjs | 5.0.0 | MIT | git://github.com/lukeapage/pngjs |
 | prebuild-install | 7.1.3 | MIT | https://github.com/prebuild/prebuild-install |
 | process-warning | 4.0.1 | MIT | https://github.com/fastify/process-warning |
 | process-warning | 5.1.0 | MIT | https://github.com/fastify/process-warning |
-| protobufjs | 6.11.6 | BSD-3-Clause | protobufjs/protobuf.js |
+| protobufjs | 7.6.6 | BSD-3-Clause | protobufjs/protobuf.js |
 | pump | 3.0.4 | MIT | git://github.com/mafintosh/pump |
+| qrcode | 1.5.4 | MIT | git://github.com/soldair/node-qrcode |
 | quick-format-unescaped | 4.0.4 | MIT | https://github.com/davidmarkclements/quick-format |
 | rc | 1.2.8 | (BSD-2-Clause OR MIT OR Apache-2.0) | https://github.com/dominictarr/rc |
 | react | 18.3.1 | MIT | https://github.com/facebook/react |
@@ -147,16 +161,19 @@ is AGPL-3.0-or-later; see [NOTICE](NOTICE) for components shipped outside npm
 | readable-stream | 3.6.2 | MIT | git://github.com/nodejs/readable-stream |
 | real-require | 0.2.0 | MIT | https://github.com/pinojs/real-require |
 | real-require | 1.0.0 | MIT | https://github.com/pinojs/real-require |
+| require-directory | 2.1.1 | MIT | git://github.com/troygoode/node-require-directory |
 | require-from-string | 2.0.2 | MIT | floatdrop/require-from-string |
-| ret | 0.5.0 | MIT | git://github.com/fent/ret.js |
+| require-main-filename | 2.0.0 | ISC | ssh://git@github.com/yargs/require-main-filename |
+| ret | 0.5.1 | MIT | git://github.com/fent/ret.js |
 | reusify | 1.1.0 | MIT | https://github.com/mcollina/reusify |
 | rfdc | 1.4.1 | MIT | https://github.com/davidmarkclements/rfdc |
 | safe-buffer | 5.2.1 | MIT | git://github.com/feross/safe-buffer |
-| safe-regex2 | 5.1.1 | MIT | git://github.com/fastify/safe-regex2 |
+| safe-regex2 | 5.1.2 | MIT | https://github.com/fastify/safe-regex2 |
 | safe-stable-stringify | 2.5.0 | MIT | https://github.com/BridgeAR/safe-stable-stringify |
 | scheduler | 0.23.2 | MIT | https://github.com/facebook/react |
 | secure-json-parse | 4.1.0 | BSD-3-Clause | https://github.com/fastify/secure-json-parse |
 | semver | 7.8.5 | ISC | https://github.com/npm/node-semver |
+| set-blocking | 2.0.0 | ISC | https://github.com/yargs/set-blocking |
 | set-cookie-parser | 2.7.2 | MIT | nfriedly/set-cookie-parser |
 | setprototypeof | 1.2.0 | ISC | https://github.com/wesleytodd/setprototypeof |
 | sharp | 0.35.5 | Apache-2.0 | https://github.com/lovell/sharp |
@@ -167,6 +184,8 @@ is AGPL-3.0-or-later; see [NOTICE](NOTICE) for components shipped outside npm
 | statuses | 2.0.2 | MIT | jshttp/statuses |
 | stream-shift | 1.0.3 | MIT | https://github.com/mafintosh/stream-shift |
 | string_decoder | 1.3.0 | MIT | git://github.com/nodejs/string_decoder |
+| string-width | 4.2.3 | MIT | sindresorhus/string-width |
+| strip-ansi | 6.0.1 | MIT | chalk/strip-ansi |
 | strip-json-comments | 2.0.1 | MIT | sindresorhus/strip-json-comments |
 | strtok3 | 10.3.5 | MIT | https://github.com/Borewit/strtok3 |
 | tar-fs | 2.1.5 | MIT | https://github.com/mafintosh/tar-fs |
@@ -175,12 +194,16 @@ is AGPL-3.0-or-later; see [NOTICE](NOTICE) for components shipped outside npm
 | toad-cache | 3.7.4 | MIT | https://github.com/kibertoad/toad-cache |
 | toidentifier | 1.0.1 | MIT | component/toidentifier |
 | token-types | 6.1.2 | MIT | https://github.com/Borewit/token-types |
-| tslib | 2.8.1 | 0BSD | https://github.com/Microsoft/tslib |
 | tunnel-agent | 0.6.0 | Apache-2.0 | https://github.com/mikeal/tunnel-agent |
 | uint8array-extras | 1.6.0 | MIT | sindresorhus/uint8array-extras |
 | undici-types | 6.21.0 | MIT | https://github.com/nodejs/undici |
 | util-deprecate | 1.0.2 | MIT | git://github.com/TooTallNate/util-deprecate |
+| which-module | 2.0.1 | ISC | https://github.com/nexdrew/which-module |
 | win-guid | 0.2.1 | MIT | https://github.com/Borewit/win-guid |
+| wrap-ansi | 6.2.0 | MIT | chalk/wrap-ansi |
 | wrappy | 1.0.2 | ISC | https://github.com/npm/wrappy |
-| ws | 8.21.3 | MIT | https://github.com/websockets/ws |
-| zod | 3.25.76 | MIT | https://github.com/colinhacks/zod |
+| ws | 8.23.2 | MIT | https://github.com/websockets/ws |
+| y18n | 4.0.3 | ISC | git@github.com:yargs/y18n |
+| yargs | 15.4.1 | MIT | https://github.com/yargs/yargs |
+| yargs-parser | 18.1.3 | ISC | https://github.com/yargs/yargs-parser |
+| zod | 4.6.7 | MIT | https://github.com/colinhacks/zod |

@@ -31,9 +31,26 @@ Addresses (`PUBLIC_URL`, `LIDARR_URL`, `SLSKD_URL`, `SOULARR_URL`, `BRAIN_URL`):
 | `INGEST_DELETE` | `0` | Delete emptied incoming folders |
 | `INGEST_DELETE_SETTLE_MIN` | `60` | Folder quiet this long before deletion |
 | `PUBLIC_URL` | this machine's LAN address | Address speakers fetch audio from, e.g. `http://<server's LAN address>:8080`. Worked out on its own with host networking (the log says which); set it if that guess is wrong |
-| `ADMIN_USER` / `ADMIN_PASS` | `admin` / `admin` | First account; password change forced on first login |
+| `ADMIN_USER` / `ADMIN_PASS` | `admin` / **required on first start** | First account; set a unique password before first start (or use `ADMIN_PASS_FILE`). Existing databases are unaffected. The old `admin` default is refused outside tests. |
+| `ADMIN_PASS_FILE` and other secret `*_FILE` settings | (unset) | Read the secret from a Docker-mounted file. Supported for `ADMIN_PASS`, `OIDC_CLIENT_SECRET`, `SLSKD_API_KEY`, `SPOTIFY_CLIENT_SECRET`, `LIDARR_API_KEY`, `BRAIN_KEY`, and `THEAUDIODB_KEY`; a configured file takes precedence over its environment variable. |
+| `OIDC_ENABLED` | `0` | Enable one OpenID Connect provider using Authorization Code + PKCE. Requires `PUBLIC_URL`, an issuer, and a client ID. |
+| `OIDC_ISSUER_URL` | (unset) | Provider issuer URL; discovery uses its `/.well-known/openid-configuration`. Must use HTTPS, except explicit localhost development. Private self-hosted IdP addresses are allowed when explicitly configured. |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | (unset) | OIDC client credentials. An empty secret selects a public client; no client secret is sent by native apps. `OIDC_CLIENT_SECRET_FILE` is supported. |
+| `OIDC_AUTHORIZATION_ENDPOINT` / `OIDC_TOKEN_ENDPOINT` / `OIDC_JWKS_URI` | (discovery) | Set all three to override discovery. Optional `OIDC_USERINFO_ENDPOINT` and `OIDC_END_SESSION_ENDPOINT` are manual metadata overrides. |
+| `OIDC_SCOPES` | `openid profile email groups` | Requested scopes. The provider must include `openid`; group data is read from the ID token. |
+| `OIDC_PROVIDER_NAME` / `OIDC_BUTTON_ICON` | `SSO` / (none) | Login button label and optional built-in icon name (`key`, `shield`, `lock`). |
+| `OIDC_USERNAME_CLAIM` / `OIDC_EMAIL_CLAIM` / `OIDC_GROUPS_CLAIM` | `preferred_username` / `email` / `groups` | ID-token claim names used for provisioning and group checks. |
+| `OIDC_ADMIN_GROUP` / `OIDC_ALLOWED_GROUP` | (unset) | Members of the admin group are promoted and demoted on each login (last-admin demotion is refused); allowed-group restricts login. |
+| `OIDC_AUTO_CREATE_USERS` | `0` | Create an account on first SSO login. When off, an administrator must link accounts first. Invite redemption during SSO is not implemented. |
+| `OIDC_ALLOW_EMAIL_LINKING` | `0` | Match an existing profile email only when the IdP asserts `email_verified=true`. **This can transfer an existing account to an IdP identity if the email claim is compromised or misconfigured; prefer explicit linking.** |
+| `OIDC_REQUIRE_EMAIL_VERIFIED` | `1` | Require an email and verified email claim in the signed ID token. |
+| `OIDC_ALLOW_INSECURE_HTTP` | `0` | Permit HTTP to localhost for local development. Does not allow HTTP to LAN/private IdP hosts. |
+| `PASSWORD_LOGIN_ENABLED` | (database setting) | Optional `1`/`0` override; takes precedence over the admin UI. Setting `0` requires healthy OIDC and a linked admin at startup. |
+| `PASSWORD_LOGIN_FORCE_ENABLE` | `0` | Break-glass recovery override: force password login on and log a prominent warning. Requires server configuration access. |
 | `LOG_LEVEL` | `info` | Fastify log level |
 | `TRUST_PROXY` | `1` | How many proxy hops to trust for the client IP (`true`/`false`/hop count). Keep `1` behind a single nginx; rate limits key on the resulting IP. |
+| `CORS_ORIGINS` | (unset) | Comma-separated exact browser origins allowed by CORS. Empty means same-origin only; credentials are not enabled. |
+| Human token lifetime | 30 days idle / 90 days absolute | Web, desktop, and phone sessions expire automatically. Service, household, and speaker tokens are outside this human-session policy. |
 | `SHARE_PATH_PREFIX` | `/share` | Prefix for public share pages and their scoped metadata/media routes. |
 | `SHARE_MAX_LIFETIME_DAYS` | `365` | Maximum lifetime accepted for a share; every share has an expiry. |
 | `SHARE_STREAM_BITRATE` | `320` | Public AAC bitrate in kbps for lossless sources; rounded to 96, 160 or 320 and served from the existing transcode cache. A new share queues the cache warmup in the background. Known lossy sources always pass through byte-for-byte, regardless of this setting. |

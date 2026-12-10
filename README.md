@@ -48,13 +48,16 @@ services:
     environment:
       PORT: "8080"
       TZ: Europe/London
+      ADMIN_PASS: "${SLOPIFY_ADMIN_PASSWORD}"
 ```
 
 ```
 docker compose up -d
 ```
 
-Open `http://<server>:8080`, log in with `admin` / `admin`, set a password.
+Open `http://<server>:8080`, log in as `admin` with the password you set in
+`ADMIN_PASS`. New installs refuse the old `admin` default. For SSO and security
+settings, see [OIDC and device pairing](docs/sso.md) and the [security audit](docs/security/audit.md).
 The library scans by itself. Add people in Settings › Accounts or send them
 an invite link.
 
@@ -115,6 +118,8 @@ talks to and how to turn each one off.
 ## Docs
 
 [Configuration](docs/configuration.md) ·
+[OIDC and device pairing](docs/sso.md) ·
+[Security audit](docs/security/audit.md) ·
 [Reverse proxy](docs/reverse-proxy.md) ·
 [Backups and upgrades](docs/backup-and-upgrade.md) ·
 [Downloads](docs/downloads.md) ·
