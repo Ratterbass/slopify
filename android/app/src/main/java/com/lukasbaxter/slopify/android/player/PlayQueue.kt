@@ -79,10 +79,7 @@ data class PlayQueue(
         picked = null
     }
 
-    /**
-     * web `addToQueue`: after the current song and anything already queued that way, ahead of
-     * the rest of the context. An empty queue just becomes the tracks. True when it was empty.
-     */
+    /** web `addToQueue`: append after all current queue entries. True when it was empty. */
     fun add(list: List<Track>): Boolean {
         if (list.isEmpty()) return false
         if (entries.isEmpty()) {
@@ -90,10 +87,8 @@ data class PlayQueue(
             original = entries; index = 0
             return true
         }
-        var at = index + 1
-        while (at < entries.size && entries[at].queued) at++
         val flagged = list.map { QueueEntry(it, queued = true) }
-        entries = entries.take(at) + flagged + entries.drop(at)
+        entries = entries + flagged
         original = original + flagged
         return false
     }
@@ -107,6 +102,19 @@ data class PlayQueue(
         entries = entries.take(at) + flagged + entries.drop(at)
         original = original + flagged
         return false
+    }
+
+    /** Move an existing upcoming row behind any entries already marked queued next. */
+    fun moveToNext(from: Int): Boolean {
+        if (from <= index || from >= entries.size || from == index + 1) return false
+        val rows = entries.toMutableList()
+        val entry = rows.removeAt(from).copy(queued = true)
+        var at = (index + 1).coerceAtMost(rows.size)
+        while (at < rows.size && rows[at].queued) at++
+        rows.add(at, entry)
+        entries = rows
+        if (shuffle == ShuffleMode.Off) original = rows
+        return true
     }
 
     /** web `removeFromQueue`: never the current one. */

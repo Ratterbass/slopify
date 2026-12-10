@@ -108,6 +108,7 @@ interface Player {
 
     fun removeFromQueue(index: Int)
     fun moveInQueue(from: Int, to: Int)
+    fun moveToNext(index: Int)
     /** Drops every "Add to queue" row after the current song. */
     fun clearQueued()
 

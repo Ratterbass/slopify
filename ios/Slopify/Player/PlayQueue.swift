@@ -68,8 +68,7 @@ struct PlayQueue: Codable, Equatable, Sendable {
         picked = nil
     }
 
-    /// web `addToQueue`: after the current song and anything already queued that way,
-    /// ahead of the rest of the context. An empty queue just becomes the tracks.
+    /// web `addToQueue`: append after all current queue entries. An empty queue just becomes the tracks.
     /// Returns true when the queue was empty (caller shows it paused).
     @discardableResult
     mutating func add(_ list: [Track]) -> Bool {
@@ -79,10 +78,8 @@ struct PlayQueue: Codable, Equatable, Sendable {
             original = entries; index = 0
             return true
         }
-        var at = index + 1
-        while at < entries.count, entries[at].queued { at += 1 }
         let flagged = list.map { QueueEntry(track: $0, queued: true) }
-        entries.insert(contentsOf: flagged, at: at)
+        entries += flagged
         original += flagged
         return false
     }
@@ -94,9 +91,24 @@ struct PlayQueue: Codable, Equatable, Sendable {
         guard !list.isEmpty else { return false }
         if entries.isEmpty { return add(list) }
         let flagged = list.map { QueueEntry(track: $0, queued: true) }
-        entries.insert(contentsOf: flagged, at: min(index + 1, entries.count))
+        var at = min(index + 1, entries.count)
+        while at < entries.count, entries[at].queued { at += 1 }
+        entries.insert(contentsOf: flagged, at: at)
         original += flagged
         return false
+    }
+
+    /// Move an existing upcoming occurrence behind any entries already marked queued next.
+    @discardableResult
+    mutating func moveToNext(at from: Int) -> Bool {
+        guard from > index, from < entries.count, from != index + 1 else { return false }
+        var entry = entries.remove(at: from)
+        entry.queued = true
+        var at = min(index + 1, entries.count)
+        while at < entries.count, entries[at].queued { at += 1 }
+        entries.insert(entry, at: at)
+        if shuffle == .off { original = entries }
+        return true
     }
 
     /// web `removeFromQueue`: never the current one.

@@ -44,6 +44,7 @@ object TrackMenu {
 
     data class Actions(
         val addToQueue: (Track) -> Unit = {},
+        val playNext: (Track) -> Unit = {},
         val newPlaylist: (Track) -> Unit = {},
         val addTo: (Playlist, Track) -> Unit = { _, _ -> },
         /** "Remove from this playlist": only a user playlist's own page passes it. */
@@ -68,6 +69,7 @@ object TrackMenu {
 
         val items = mutableListOf(
             MenuItem(L("Add to queue"), Icon.Queue, offline = s.downloaded) { a.addToQueue(t) },
+            MenuItem(L("Play next"), Icon.Queue, offline = s.downloaded) { a.playNext(t) },
             MenuItem(L("Add to playlist"), Icon.Plus, sub = sub),
         )
         a.remove?.let { remove -> items += MenuItem(L("Remove from this playlist"), Icon.Trash) { remove(t) } }

@@ -78,6 +78,14 @@ class NoopPlayer : Player {
         it.copy(queue = it.queue.moved(), queuedFlags = it.queuedFlags.moved(), recFlags = it.recFlags.moved())
     }
 
+    override fun moveToNext(index: Int) = mutable.update {
+        if (index <= it.index || index !in it.queue.indices || index == it.index + 1) return@update it
+        val target = it.index + 1
+        fun <T> List<T>.move() = toMutableList().apply { add(target, removeAt(index)) }
+        val flags = it.queuedFlags.move().toMutableList().also { moved -> moved[target] = true }
+        it.copy(queue = it.queue.move(), queuedFlags = flags, recFlags = it.recFlags.move())
+    }
+
     override fun clearQueued() = mutable.update {
         val keep = it.queue.indices.filter { i -> i <= it.index || !it.queuedFlags.getOrElse(i) { false } }
         it.copy(queue = keep.map { i -> it.queue[i] }, queuedFlags = keep.map { i -> it.queuedFlags[i] }, recFlags = keep.map { i -> it.recFlags[i] })

@@ -28,6 +28,7 @@ enum TrackMenu {
 
     struct Actions {
         var addToQueue: (Track) -> Void = { _ in }
+        var playNext: (Track) -> Void = { _ in }
         var newPlaylist: (Track) -> Void = { _ in }
         var addTo: (Playlist, Track) -> Void = { _, _ in }
         /// "Remove from this playlist": only a user playlist's own page passes it.
@@ -54,6 +55,7 @@ enum TrackMenu {
 
         var items: [MenuItem] = [
             MenuItem(L("Add to queue"), icon: .queue, offline: s.downloaded) { a.addToQueue(t) },
+            MenuItem(L("Play next"), icon: .queue, offline: s.downloaded) { a.playNext(t) },
             MenuItem(L("Add to playlist"), icon: .plus, sub: sub),
         ]
         if let remove = a.remove {

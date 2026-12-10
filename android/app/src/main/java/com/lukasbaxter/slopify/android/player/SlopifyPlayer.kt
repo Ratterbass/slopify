@@ -352,6 +352,16 @@ class SlopifyPlayer(
         if (mutate { it.move(from, to) }) afterQueueEdit()
     }
 
+    override fun moveToNext(index: Int) {
+        mirrorTarget?.let { target ->
+            val current = mutable.value.index
+            if (index > current && index != current + 1) link?.send(Command.QueueMove(index, current + 1), target)
+            return
+        }
+        mutate { it.moveToNext(index) }
+        afterQueueEdit()
+    }
+
     override fun clearQueued() {
         mirrorTarget?.let { link?.send(Command.QueueClear, it); return }
         mutate { it.clearQueued() }

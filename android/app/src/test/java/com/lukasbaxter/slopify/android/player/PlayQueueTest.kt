@@ -30,13 +30,13 @@ class PlayQueueTest {
         assertEquals(listOf("a", "b", "c", "d", "e"), q.original.map { it.track.id })
     }
 
-    @Test fun addToQueueGoesAfterCurrentAndEarlierQueued() {
+    @Test fun addToQueueAppendsAfterAllExistingEntries() {
         val q = PlayQueue()
         q.start(playerTracks("a", "b", "c"), 0, null, rng)
         q.add(playerTracks("x"))
         q.add(playerTracks("y", "z"))
-        assertEquals(listOf("a", "x", "y", "z", "b", "c"), ids(q))
-        assertEquals(listOf(false, true, true, true, false, false), q.entries.map { it.queued })
+        assertEquals(listOf("a", "b", "c", "x", "y", "z"), ids(q))
+        assertEquals(listOf(false, false, false, true, true, true), q.entries.map { it.queued })
     }
 
     @Test fun addToEmptyQueueBecomesQueue() {
@@ -51,7 +51,7 @@ class PlayQueueTest {
         q.start(playerTracks("a", "b"), 0, null, rng)
         q.add(playerTracks("x"))
         q.insertNext(playerTracks("n"))
-        assertEquals(listOf("a", "n", "x", "b"), ids(q))
+        assertEquals(listOf("a", "n", "b", "x"), ids(q))
     }
 
     @Test fun removeNeverCurrentAndShiftsIndex() {

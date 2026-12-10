@@ -72,8 +72,8 @@ final class PlayerTests: XCTestCase {
         p.play(tracks("a", "b"))
         p.addToQueue(tracks("q1"))
         p.addToQueue(tracks("q2"))
-        XCTAssertEqual(p.queue.map(\.id), ["a", "q1", "q2", "b"])
-        XCTAssertEqual(p.queuedFlags, [false, true, true, false])
+        XCTAssertEqual(p.queue.map(\.id), ["a", "b", "q1", "q2"])
+        XCTAssertEqual(p.queuedFlags, [false, false, true, true])
         p.clearQueued()
         XCTAssertEqual(p.queue.map(\.id), ["a", "b"])
     }
