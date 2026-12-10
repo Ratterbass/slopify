@@ -291,6 +291,11 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
+    // OIDC depends on a one-time transaction and browser-bound cookie. Never
+    // let the offline app shell consume these navigations or serve a stale
+    // completion page after a deploy. The server still serves the SPA shell
+    // for /auth/oidc/complete and /login when those routes are valid.
+    if (/^\/(?:login|auth\/oidc\/(?:start|callback|complete))\/?$/.test(url.pathname)) return;
     // The server down (a 5xx from the proxy) counts as unreachable too.
     const app = async () => (await caches.match(INDEX, { cacheName: SHELL })) || Response.error();
     // The server down (a 5xx) or a captive portal's page in place of the
