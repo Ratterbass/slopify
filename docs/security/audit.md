@@ -2,6 +2,12 @@
 
 Status: code review and regression tests completed 2026-12-10. This is not a penetration test. The changes reduce several concrete risks, but the open items below remain release follow-ups.
 
+## Threat model summary
+
+Protect account credentials and bearer tokens, users' playlists and profile data, private library files, administrator controls, and the integrity of shared links. The main threats are remote unauthenticated callers, a malicious or compromised household user, a stolen device/token, hostile content or metadata, and a compromised/misconfigured identity provider. HTTPS at the reverse proxy protects traffic outside the trusted LAN; `TRUST_PROXY` and `PUBLIC_URL` define the server's deployment boundary. Public share tokens intentionally grant limited access to the selected shared resource until expiry or revocation. Slopify does not currently assume that a same-origin XSS attacker can be contained: browser tokens are readable by JavaScript, and strict nonce-based CSP remains open.
+
+This review did not include a live network penetration test, container runtime assessment, or third-party IdP exercise. The status list below records what is fixed, mitigated, or still open so those checks can be planned explicitly.
+
 ## Critical
 
 - **None confirmed** in the reviewed areas.
