@@ -40,7 +40,7 @@ function secs(ticks) {
   return ticks ? ticks / 10_000_000 : 0;
 }
 
-function QueueRow({ track, jf, active, onPlay, onOpenArtist, onOpenAlbum, menuItems, draggable, onDragStart, onDragOver, onDrop, onDragEnd, over, dragging, pos, onHandleDown, phone = false, lift = null }) {
+function QueueRow({ track, jf, active, onPlay, onSwipeAction, onOpenArtist, onOpenAlbum, menuItems, draggable, onDragStart, onDragOver, onDrop, onDragEnd, over, dragging, pos, onHandleDown, phone = false, lift = null }) {
   const [menu, setMenu] = useState(null);
   const art = jf.imageUrl(track.Id || track.AlbumId, { maxHeight: 80 });
   const artists = track.ArtistItems?.length ? track.ArtistItems : (track.Artists || []).map((n) => ({ Name: n }));
@@ -48,6 +48,10 @@ function QueueRow({ track, jf, active, onPlay, onOpenArtist, onOpenAlbum, menuIt
   // then synthesizes a mousedown that would count as an outside tap and close
   // it at once, so closes in the first half second are ignored.
   const openedAt = useRef(0);
+  const swipe = useRef(null), rowRef = useRef(null), blockClick = useRef(false);
+  const swipeStart = (e) => { if (!phone || e.pointerType !== 'touch' || e.clientX < 20 || e.target.closest?.('.qrow-handle,button,.ctxmenu')) return; swipe.current = { x: e.clientX, y: e.clientY, at: performance.now(), axis: null }; };
+  const swipeMove = (e) => { const s = swipe.current, row = rowRef.current; if (!s || !row) return; const dx = e.clientX - s.x, dy = e.clientY - s.y; if (!s.axis && Math.max(Math.abs(dx), Math.abs(dy)) > 8) s.axis = Math.abs(dx) > Math.abs(dy) * 1.25 ? 'x' : 'y'; if (s.axis !== 'x') { if (s.axis === 'y') swipe.current = null; return; } try { row.setPointerCapture(e.pointerId); } catch {} row.style.setProperty('--swipe-x', `${Math.max(-row.clientWidth * .55, Math.min(row.clientWidth * .55, dx))}px`); row.dataset.swipeAction = dx < 0 ? 'remove' : 'play-next'; row.dataset.swiping = 'true'; };
+  const swipeEnd = (e) => { const s = swipe.current, row = rowRef.current; swipe.current = null; if (!s || !row || s.axis !== 'x') return; const dx = e.clientX - s.x, dt = Math.max(1, performance.now() - s.at); const action = dx < 0 ? 'remove' : 'play_next'; const commit = Math.abs(dx) >= row.clientWidth * .38 || (Math.abs(dx) > 48 && Math.abs(dx) / dt > .65); row.dataset.swiping = 'false'; row.style.removeProperty('--swipe-x'); if (commit) { blockClick.current = true; setTimeout(() => { blockClick.current = false; }, 350); if (navigator.vibrate) navigator.vibrate(12); onSwipeAction?.(action, track); } };
   const closeMenu = () => { if (Date.now() - openedAt.current < 500) return; slideOut('.ctxmenu-fixed', () => setMenu(null)); };
   const openMenu = (at) => { openedAt.current = Date.now(); setMenu(at); };
   const header = { image: art, title: track.Name, sub: artists.map((a) => a.Name).join(', ') || track.AlbumArtist || '' };
@@ -55,6 +59,7 @@ function QueueRow({ track, jf, active, onPlay, onOpenArtist, onOpenAlbum, menuIt
   const liftStyle = lift ? (lift.dragging ? { transform: `translateY(${lift.dy}px)` } : lift.shift ? { transform: `translateY(${lift.shift}px)` } : undefined) : undefined;
   return (
     <div
+      ref={rowRef}
       className={`qrow ${active ? 'active' : ''} ${over && !phone ? 'dropbefore' : ''} ${dragging && !phone ? 'dragging' : ''} ${lift?.dragging ? 'lifted' : ''} ${lift && !lift.dragging ? 'shifting' : ''}`}
       data-pos={pos}
       style={liftStyle}
@@ -62,7 +67,20 @@ function QueueRow({ track, jf, active, onPlay, onOpenArtist, onOpenAlbum, menuIt
       onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd}
       onContextMenu={menuItems ? (e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); } : undefined}
       onDoubleClick={onPlay}
+      tabIndex={0}
+      role="group"
+      aria-label={track.Name}
+      onKeyDown={(e) => { if (e.key === 'Enter' && !e.target.closest?.('button,[role="button"]')) { e.preventDefault(); onPlay?.(); } }}
+      onClick={(e) => {
+        if (!phone || blockClick.current || e.target.closest?.('button,[role="button"],.ctxmenu')) return;
+        const now = performance.now(), previous = rowRef.current?._lastTapAt || 0;
+        rowRef.current._lastTapAt = now;
+        if (now - previous < 320) { rowRef.current._lastTapAt = 0; onPlay?.(); }
+      }}
+      onPointerDown={swipeStart} onPointerMove={swipeMove} onPointerUp={swipeEnd} onPointerCancel={swipeEnd}
+      onClickCapture={(e) => { if (blockClick.current) { e.preventDefault(); e.stopPropagation(); } }}
     >
+      {phone && <><span className="qrow-swipe-reveal qrow-swipe-remove" aria-hidden="true"><b>×</b><small>{t('Remove')}</small></span><span className="qrow-swipe-reveal qrow-swipe-next" aria-hidden="true"><b>▶</b><small>{t('Play next')}</small></span></>}
       <button className="qrow-art" onClick={onPlay} title={t('Play')}>
         {art ? <img src={art} alt="" loading="lazy" draggable={false} /> : <div className="ph" />}
         <span className="qrow-play"><PlayGlyph size={14} /></span>
@@ -155,16 +173,25 @@ function Queue({ player, jf, onOpenArtist, onOpenAlbum, onLike, onAddTo, playlis
   const current = index >= 0 ? queue[index] || null : null;
   const upcoming = index >= 0 ? queue.slice(index + 1) : queue;
   const base = index >= 0 ? index + 1 : 0;
-  // Spotify splits what you queued by hand from the rest of the context.
-  let split = 0;
-  while (split < upcoming.length && upcoming[split]?._queued) split += 1;
-  const queued = upcoming.slice(0, split), fromCtx = upcoming.slice(split);
+  // Keep the visual order identical to the playback order. Add-to-queue
+  // entries can be at the end, after context tracks, so render contiguous
+  // groups instead of assuming they form one prefix.
+  const segments = [];
+  upcoming.forEach((track, i) => {
+    const queued = Boolean(track?._queued), last = segments[segments.length - 1];
+    if (!last || last.queued !== queued) segments.push({ queued, items: [] });
+    segments[segments.length - 1].items.push({ track, pos: base + i });
+  });
   const from = usePlayingFrom(player, jf);
   const ctxName = contextId ? from.name : null;
   const [drag, setDrag] = useState(null); // absolute queue index being dragged
   const [over, setOver] = useState(null);
   const [dy, setDy] = useState(0); // phone: how far the lifted row has moved
   const phone = usePhone();
+  const removeWithUndo = (track, pos) => {
+    player.removeEntry(track._entryId);
+    window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Removed {title}', { title: track.Name }), action: { label: t('Undo'), onClick: () => player.restoreQueueEntry(track, pos) }, ms: 5000 } }));
+  };
   // Phone reorder: the handle captures the pointer; the lifted row follows the
   // finger, the rows it passes shift aside, release moves the track.
   const handleDown = (pos) => (e) => {
@@ -215,15 +242,18 @@ function Queue({ player, jf, onOpenArtist, onOpenAlbum, onLike, onAddTo, playlis
     );
   }
   const items = (tr, pos) => [
-    { key: 'remove', label: t('Remove from queue'), onClick: () => player.removeFromQueue(pos) },
+    { key: 'play-next', label: t('Play next'), onClick: () => { if (pos === index + 1) return; player.moveToNext(tr._entryId); window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Playing next: {title}', { title: tr.Name }), action: { label: t('Undo'), onClick: () => player.moveEntryTo(tr._entryId, pos, tr._origin) }, ms: 5000 } })); } },
+    { key: 'play-now', label: t('Play now'), onClick: () => player.playEntry(tr._entryId) },
+    { key: 'add-queue', label: t('Add to queue'), onClick: () => { const ids = player.addToQueue([tr]); window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Added to queue: {title}', { title: tr.Name }), action: { label: t('Undo'), onClick: () => player.removeQueueEntries(ids) }, ms: 5000 } })); } },
+    { key: 'remove', label: t('Remove from queue'), onClick: () => removeWithUndo(tr, pos) },
     { label: isLiked(tr.Id) ? t('Remove from Liked Songs') : t('Add to Liked Songs'), onClick: () => onLike?.(tr, !isLiked(tr.Id)) },
     playlists.length ? { label: t('Add to playlist'), sub: playlists.map((p) => ({ key: p.Id, label: p.Name, onClick: () => onAddTo?.(p, tr) })) } : null,
     { sep: true },
     tr.ArtistItems?.[0]?.Id ? { label: t('Go to artist'), onClick: () => onOpenArtist?.(tr.ArtistItems[0].Id) } : null,
     tr.AlbumId ? { label: t('Go to album'), onClick: () => onOpenAlbum?.(tr.AlbumId) } : null,
   ];
-  const row = (t, pos, key) => (
-    <QueueRow key={key} track={t} jf={jf} onPlay={() => player.skipTo(pos)} onOpenArtist={onOpenArtist} onOpenAlbum={onOpenAlbum}
+  const row = (track, pos, key) => (
+    <QueueRow key={key} track={track} jf={jf} onPlay={() => player.playEntry(track._entryId)} onSwipeAction={(action, item) => { if (action === 'remove') removeWithUndo(item, pos); else if (pos !== index + 1) { player.moveToNext(item._entryId); window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Playing next: {title}', { title: item.Name }), action: { label: t('Undo'), onClick: () => player.moveEntryTo(item._entryId, pos, item._origin) }, ms: 5000 } })); } }} onOpenArtist={onOpenArtist} onOpenAlbum={onOpenAlbum}
       menuItems={items(t, pos)} draggable={!phone} pos={pos} onHandleDown={phone ? handleDown(pos) : undefined} phone={phone} lift={liftFor(pos)}
       onDragStart={() => setDrag(pos)} onDragOver={(e) => { e.preventDefault(); setOver(pos); }}
       onDrop={(e) => { e.preventDefault(); if (drag != null && drag !== pos) player.moveInQueue(drag, pos); setDrag(null); setOver(null); }}
@@ -234,29 +264,22 @@ function Queue({ player, jf, onOpenArtist, onOpenAlbum, onLike, onAddTo, playlis
       {current && (
         <section>
           <div className="section-head" style={{ marginBottom: 8 }}><h2>{t('Now playing')}</h2></div>
-          <QueueRow track={current} jf={jf} active onPlay={() => player.skipTo(index)} onOpenArtist={onOpenArtist} onOpenAlbum={onOpenAlbum}
-            menuItems={items(current, index).filter((x) => x && x.key !== 'remove')} phone={phone} />
+          <QueueRow track={current} jf={jf} active onSwipeAction={(action, item) => { if (action === 'remove') removeWithUndo(item, index); }} onPlay={() => player.playEntry(current._entryId)} onOpenArtist={onOpenArtist} onOpenAlbum={onOpenAlbum}
+            menuItems={items(current, index).filter((x) => x && !['remove', 'play-next', 'play-now'].includes(x.key))} phone={phone} />
         </section>
       )}
-      {queued.length > 0 && (
-        <section>
+      {segments.map((segment, s) => (
+        <section key={`${segment.queued ? 'queue' : 'context'}-${s}`}>
           <div className="section-head" style={{ marginBottom: 8 }}>
-            <h2>{t('Next in queue')}</h2>
-            <button className="linkish" onClick={() => player.clearQueued()}>{t('Clear queue')}</button>
+            <h2>{segment.queued ? t('Next in queue') : (ctxName ? t('Next from: {name}', { name: ctxName }) : t('Next up'))}</h2>
+            {segment.queued
+              ? <button className="linkish" onClick={() => player.clearQueued()}>{t('Clear queue')}</button>
+              : !phone && <span className="qrow-sub">{segment.items.length}</span>}
           </div>
-          {queued.map((t, i) => row(t, base + i, `q-${t.Id}-${i}`))}
+          {segment.items.slice(0, 80).map(({ track, pos }) => row(track, pos, `q-${track._entryId || track.Id}-${pos}`))}
         </section>
-      )}
-      {fromCtx.length > 0 && (
-        <section>
-          <div className="section-head" style={{ marginBottom: 8 }}>
-            <h2>{ctxName ? t('Next from: {name}', { name: ctxName }) : t('Next up')}</h2>
-            {!phone && <span className="qrow-sub">{fromCtx.length}</span>}
-          </div>
-          {fromCtx.slice(0, 80).map((t, i) => row(t, base + split + i, `c-${t.Id}-${i}`))}
-        </section>
-      )}
-      {!queued.length && !fromCtx.length && <p className="qrow-sub" style={{ padding: '12px 0' }}>{t('End of the queue.')}</p>}
+      ))}
+      {!segments.length && <p className="qrow-sub" style={{ padding: '12px 0' }}>{t('End of the queue.')}</p>}
     </>
   );
 }

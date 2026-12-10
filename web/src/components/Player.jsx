@@ -200,8 +200,15 @@ export default function Player({ player, jf, devices, onOpenAlbum, onOpenArtist,
   // Right-click (two-finger click) on the cover or title: the song's menu, as on its row.
   const [nowMenu, setNowMenu] = useState(null);
   const menuTrack = player.current && player.current.Id === player.nowPlayingId ? player.current : null;
+  const queueToast = (text, ids) => window.dispatchEvent(new CustomEvent('slopify:toast', { detail: {
+    text,
+    action: ids?.length ? { label: t('Undo'), onClick: () => player.removeQueueEntries(ids) } : null,
+    ms: 5000,
+  } }));
   const nowMenuItems = useTrackMenu(menuTrack, {
-    onAddToQueue: (t) => player.addToQueue([t]), playlists, onNewPlaylist, onAddTo, onLike, onExclude, onDownload, jf,
+    onAddToQueue: (track) => queueToast(t('Added to queue: {title}', { title: track.Name }), player.addToQueue([track])),
+    onPlayNext: (track) => queueToast(t('Playing next: {title}', { title: track.Name }), player.playNext([track])),
+    playlists, onNewPlaylist, onAddTo, onLike, onExclude, onDownload, jf,
     onRadio: onOpenRadio, onOpenArtist, onOpenAlbum,
   });
   const elsewhere = elsewhereLabel(player);
@@ -418,6 +425,17 @@ export default function Player({ player, jf, devices, onOpenAlbum, onOpenArtist,
             title={t('Lyrics')}
           >
             <LyricsGlyph size={18} />
+          </button>
+          <button
+            className="icon-btn player-share"
+            aria-label={t('Share current track')}
+            title={nowPlaying?.itemId ? t('Share current track') : t('Nothing is playing')}
+            disabled={!nowPlaying?.itemId}
+            onClick={() => nowPlaying?.itemId && window.dispatchEvent(new CustomEvent('slopify:share-request', { detail: {
+              kind: 'track', id: nowPlaying.itemId, title: nowPlaying.title || current?.Name || '', by: nowPlaying.artist || current?.AlbumArtist || '',
+            } }))}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M11.5 10a2.5 2.5 0 0 0-2.27 1.45L6.2 9.91a2.5 2.5 0 0 0 0-3.82l3.03-1.54A2.5 2.5 0 1 0 8.5 3c0 .13.01.26.03.39L5.5 4.93a2.5 2.5 0 1 0 0 6.14l3.03 1.54A2.5 2.5 0 1 0 11.5 10z"/></svg>
           </button>
           <button
             className={`icon-btn ${panel === 'queue' ? 'on' : ''}`}
