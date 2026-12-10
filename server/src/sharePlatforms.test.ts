@@ -23,7 +23,7 @@ describe('shared platform links', () => {
     expect(calls).toHaveLength(1);
   });
   it('resolves an ISRC when a recording MBID is absent', async () => {
-    const stored:any={};const db={prepare(sql:string){return{get:()=>undefined,run:(k:string,j:string,e:number)=>{stored.json=j;stored.expires_at=e;}};}} as any;
+    const stored:any={};const db={prepare(){return{get:()=>undefined,run:(k:string,j:string,e:number)=>{stored.json=j;stored.expires_at=e;}};}} as any;
     config.shares.platformLinks=true; config.shares.musicBrainz=true;
     const calls:string[]=[];
     vi.stubGlobal('fetch',vi.fn(async (url:string) => {calls.push(url);return {ok:true,json:async()=>url.includes('/isrc/')?{recordings:[{id:'found-recording'}]}:{relations:[{url:{resource:'https://music.apple.com/album/abc'}}]}};}));
@@ -33,13 +33,13 @@ describe('shared platform links', () => {
     expect(result.track.apple.kind).toBe('exact');
   });
   it('caches a negative lookup and falls back when MusicBrainz is unavailable', async () => {
-    const stored:any={};const db={prepare(sql:string){return{get:()=>undefined,run:(_k:string,j:string,e:number)=>{stored.json=j;stored.expires_at=e;}};}} as any;
+    const stored:any={};const db={prepare(){return{get:()=>undefined,run:(_k:string,j:string,e:number)=>{stored.json=j;stored.expires_at=e;}};}} as any;
     config.shares.platformLinks=true; config.shares.musicBrainz=true;
     const request=vi.fn(async()=>({ok:false,status:503}));vi.stubGlobal('fetch',request);
     const t={id:'miss-1',mbid:'recording-missing',artist:'Artist',album_artist:'Artist',title:'Song',album:'Record'};
     const a=await platformLinks(db,t);expect(a.track.spotify.kind).toBe('search');expect(request).toHaveBeenCalledTimes(1);
     const cached={json:stored.json,expires_at:stored.expires_at};
-    const cachedDb={prepare(sql:string){return{get:()=>cached,run:vi.fn()};}} as any;
+    const cachedDb={prepare(){return{get:()=>cached,run:vi.fn()};}} as any;
     await platformLinks(cachedDb,t);expect(request).toHaveBeenCalledTimes(1);
   });
 });

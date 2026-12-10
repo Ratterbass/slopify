@@ -188,17 +188,21 @@ describe('streaming', () => {
 
 describe('public shares', () => {
   it('applies saved user share defaults only where the client omitted options', async () => {
-    const prefs = (await get('/api/prefs')).json();
+    const db = (app as any).db;
+    const adminId = (db.prepare("SELECT id FROM users WHERE name='admin'").get() as any).id;
+    const oldPrefs = db.prepare('SELECT json FROM prefs WHERE user_id=?').get(adminId) as any;
     const album = (await get('/api/albums?limit=1')).json().items[0];
     const trackId = (await get(`/api/albums/${album.id}`)).json().tracks[0].id;
     const settings = { expiryDays: 12, allowDownload: true, allowOriginal: true, showSharedBy: false, maxPlays: 4 };
     expect((await send('PATCH', '/api/prefs', { shareDefaults: settings })).statusCode).toBe(200);
+    expect((await send('PATCH', '/api/prefs', { shareDefaults: { ...settings, expiryDays: 0 } })).statusCode).toBe(400);
     const made = await send('POST', '/api/shares', { resourceType: 'track', resourceId: trackId });
     expect(made.statusCode).toBe(200);
     expect(made.json().allowDownload).toBe(true);
     expect(made.json().allowOriginal).toBe(true);
     expect(made.json().maxPlays).toBe(4);
     expect(made.json().expiresAt).toBeGreaterThan(Date.now() + 11 * 86400000);
+    expect((await app.inject({ method: 'GET', url: `/share/api/${made.json().token}` })).json().share.sharedBy).toBeNull();
     const explicit = await send('POST', '/api/shares', { resourceType: 'track', resourceId: trackId, expiresAt: Date.now() + 86400000, allowDownload: false, allowOriginal: false, maxPlays: null });
     expect(explicit.json().allowDownload).toBe(false);
     expect(explicit.json().allowOriginal).toBe(false);
@@ -206,7 +210,8 @@ describe('public shares', () => {
     const listed = (await get('/api/shares')).json().items.find((x: any) => x.id === explicit.json().id);
     expect(listed.itemTitle).toBeTruthy();
     expect(listed.itemTitle).not.toBe(trackId);
-    await send('PATCH', '/api/prefs', { shareDefaults: prefs.shareDefaults || { expiryDays: 7, allowDownload: false, allowOriginal: false, showSharedBy: true, maxPlays: null } });
+    if (oldPrefs) db.prepare('UPDATE prefs SET json=?,updated=? WHERE user_id=?').run(oldPrefs.json, Date.now(), adminId);
+    else db.prepare('DELETE FROM prefs WHERE user_id=?').run(adminId);
   });
   it('creates expiring scoped shares, tracks one play start, and hides unrelated tracks', async () => {
     const album = (await get('/api/albums?limit=100')).json().items[0];
@@ -218,6 +223,9 @@ describe('public shares', () => {
     const token = made.json().token;
     expect(token.length).toBeGreaterThanOrEqual(22);
     expect(made.json().allowDownload).toBe(false);
+    const oldNativeLink = await app.inject({ method: 'GET', url: `/?track=${encodeURIComponent(ids[0])}` });
+    expect(oldNativeLink.statusCode).toBe(200);
+    expect(oldNativeLink.headers['content-type']).toContain('text/html');
     const listing = await app.inject({ method: 'GET', url: `/share/api/${token}` });
     expect(listing.statusCode).toBe(200);
     expect(listing.json().items.map((t: any) => t.id)).toEqual([ids[0]]);
@@ -258,7 +266,7 @@ describe('public shares', () => {
     expect((await app.inject({method:'GET',url:'/api/admin/shares',headers})).statusCode).toBe(403);
     expect((await app.inject({method:'PATCH',url:`/api/shares/${made.json().id}`,headers,payload:{description:'stolen'}})).statusCode).toBe(404);
     expect((await app.inject({method:'DELETE',url:`/api/shares/${made.json().id}`,headers})).statusCode).toBe(404);
-    expect((await get('/api/admin/shares')).json().items.some((s:any)=>s.id===made.json().id)).toBe(true);
+    expect((await get('/api/admin/shares')).json().items.some((s:any)=>s.id===made.json().id && s.owner==='admin' && !!s.itemTitle)).toBe(true);
     expect((await app.inject({method:'GET',url:'/api/admin/shares'})).statusCode).toBe(401);
     db.prepare('DELETE FROM users WHERE id=?').run(uid);
     expect(db.prepare('SELECT 1 FROM shares WHERE owner_user_id=?').get(uid)).toBeUndefined();

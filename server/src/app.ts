@@ -106,7 +106,7 @@ export async function buildServer(opts: BuildOptions = {}) {
   registerAuth(app, db);
   registerDemo(app, db, { enabled: opts.demo ?? config.demo, template: config.adminUser });
   registerLibrary(app, db, cacheDir);
-  registerShares(app, db, musicDir);
+  registerShares(app, db);
   registerRadio(app, db);
   const songCache = new SongCache(db, cacheDir, config.songCacheGb * 1e9, (m) => app.log.warn(m));
   // A song the library lists on the NAS but the ingest has not copied yet is read from the SSD drop folder.

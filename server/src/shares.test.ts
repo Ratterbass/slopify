@@ -6,7 +6,8 @@ import { buildServer } from './app.js';
 
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'slopify-share-api-'));
 const music=path.join(data,'music');fs.mkdirSync(music,{recursive:true});
-let app:Awaited<ReturnType<typeof buildServer>>, adminToken='', track='a'.repeat(32), other='b'.repeat(32), album='c'.repeat(32);
+let app:Awaited<ReturnType<typeof buildServer>>, adminToken='';
+const track='a'.repeat(32), other='b'.repeat(32), album='c'.repeat(32);
 const admin=()=>({authorization:`Bearer ${adminToken}`});
 const db=()=> (app as any).db;
 
@@ -32,7 +33,7 @@ describe('public share API policy',()=>{
     expect(made.statusCode).toBe(200);const token=made.json().token;expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(warm).toHaveBeenCalledWith([track],expect.any(Number));warm.mockRestore();
     const list=await app.inject({url:`/share/api/${token}`});expect(list.statusCode).toBe(200);expect(list.json().items.map((x:any)=>x.id)).toEqual([track]);
-    const page=await app.inject({url:`/share/${token}`});expect(page.statusCode).toBe(200);expect(page.body).toContain('id="start">Play track');expect(page.body).toContain('audio preload="none" hidden');
+    const page=await app.inject({url:`/share/${token}`});expect(page.statusCode).toBe(200);expect(page.body).toContain('id="play" aria-label="Play"');expect(page.body).toContain('<audio preload="metadata"></audio>');
     expect((await app.inject({method:'POST',url:`/share/api/${token}/play/${other}`})).statusCode).toBe(404);
     expect((await app.inject({method:'GET',url:`/share/api/${token}/lyrics/${other}`})).statusCode).toBe(404);
   });
