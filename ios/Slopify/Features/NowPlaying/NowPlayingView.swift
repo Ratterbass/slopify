@@ -339,6 +339,15 @@ struct NowPlayingView: View {
             NowPlayingDeviceButton(casting: ps.casting, label: NowPlayingDevices.label(ps.active, in: ps.devices), showName: true) { showDevices = true }
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, -10)
+            Button {
+                guard let track = player.current else { return }
+                TrackMenuBuilder.share(.track, id: track.id, title: track.title, by: TrackMenu.shareBy(track), account: account)
+            } label: {
+                IconView(.share24, size: 24).foregroundStyle(theme.fg).frame(width: 44, height: 44)
+            }
+            .disabled(player.current == nil)
+            .opacity(player.current == nil ? 0.45 : 1)
+            .accessibilityLabel(L("Share current track"))
             Button { tab = .lyrics } label: {
                 IconView(.lyrics24, size: 24).foregroundStyle(tab == .lyrics ? theme.accentInk : theme.fg).frame(width: 44, height: 44)
             }

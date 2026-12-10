@@ -72,6 +72,7 @@ import com.lukasbaxter.slopify.android.design.L
 import com.lukasbaxter.slopify.android.design.color.ArtworkColor
 import com.lukasbaxter.slopify.android.design.components.Marquee
 import com.lukasbaxter.slopify.android.design.components.QualityBadge
+import com.lukasbaxter.slopify.android.design.components.TrackMenu
 import com.lukasbaxter.slopify.android.design.components.rememberTrackMenuBuilder
 import com.lukasbaxter.slopify.android.design.icons.Icon
 import com.lukasbaxter.slopify.android.design.icons.IconView
@@ -220,6 +221,7 @@ internal fun NowPlayingScreen() = DarkIsland {
                         openDevices = { showDevices = true },
                         openLyrics = { tab = NowPlayingTab.Lyrics },
                         like = { t -> builder.like(t) },
+                        share = { track?.let { builder.share(TrackMenu.ShareKind.Track, it.id, it.title, TrackMenu.shareBy(it)) } },
                     )
                 } else {
                     NowPlayingLyricsPane(track, ps, Modifier.weight(1f).fillMaxWidth())
@@ -382,6 +384,7 @@ private fun BottomBlock(
     openDevices: () -> Unit,
     openLyrics: () -> Unit,
     like: (Track) -> Unit,
+    share: () -> Unit,
 ) {
     val app = LocalAppModel.current
     Column(Modifier.fillMaxWidth().padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 16.dp)) {
@@ -391,7 +394,7 @@ private fun BottomBlock(
         Spacer(Modifier.height(8.dp))
         Controls(ps, app.player)
         Spacer(Modifier.height(24.dp))
-        PhoneRow(ps, openDevices, openLyrics)
+        PhoneRow(ps, openDevices, openLyrics, share)
     }
 }
 
@@ -518,7 +521,7 @@ private fun Controls(ps: NowPlayingSession, player: Player) {
 // Bottom row (.fs-phone-row)
 
 @Composable
-private fun PhoneRow(ps: NowPlayingSession, openDevices: () -> Unit, openLyrics: () -> Unit) {
+private fun PhoneRow(ps: NowPlayingSession, openDevices: () -> Unit, openLyrics: () -> Unit, share: () -> Unit) {
     val app = LocalAppModel.current
     val theme = LocalTheme.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -526,6 +529,7 @@ private fun PhoneRow(ps: NowPlayingSession, openDevices: () -> Unit, openLyrics:
             ps.casting, NowPlayingDevices.label(ps.active, ps.devices),
             Modifier.weight(1f).npOutset(start = 10.dp), showName = true, onClick = openDevices,
         )
+        NowPlayingTapTarget(L("Share current track"), onClick = share) { IconView(Icon.Share24, size = 24.dp, tint = theme.fg) }
         NowPlayingTapTarget(L("Lyrics"), onClick = openLyrics) { IconView(Icon.Lyrics24, size = 24.dp, tint = theme.fg) }
         NowPlayingTapTarget(L("Queue"), Modifier.npOutset(end = 10.dp), onClick = { app.nav.setQueueOpen(true) }) {
             IconView(Icon.Queue24, size = 24.dp, tint = theme.fg)

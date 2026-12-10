@@ -6,6 +6,21 @@ struct QueueEntry: Codable, Hashable, Sendable {
     var track: Track
     var queued = false
     var rec = false
+    var playNext = false
+
+    private enum CodingKeys: String, CodingKey { case track, queued, rec, playNext }
+
+    init(track: Track, queued: Bool = false, rec: Bool = false, playNext: Bool = false) {
+        self.track = track; self.queued = queued; self.rec = rec; self.playNext = playNext
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        track = try c.decode(Track.self, forKey: .track)
+        queued = try c.decodeIfPresent(Bool.self, forKey: .queued) ?? false
+        rec = try c.decodeIfPresent(Bool.self, forKey: .rec) ?? false
+        playNext = try c.decodeIfPresent(Bool.self, forKey: .playNext) ?? false
+    }
 }
 
 /// What happens when a song ends (`auto`) or next is pressed. Mirrors `advance` in
@@ -84,15 +99,14 @@ struct PlayQueue: Codable, Equatable, Sendable {
         return false
     }
 
-    /// "Play next": straight after the current song, ahead of other queued songs.
-    /// The web has no such action; marked queued like "Add to queue".
+    /// "Play next": stacks after earlier play-next entries, before ordinary queued entries.
     @discardableResult
     mutating func insertNext(_ list: [Track]) -> Bool {
         guard !list.isEmpty else { return false }
         if entries.isEmpty { return add(list) }
-        let flagged = list.map { QueueEntry(track: $0, queued: true) }
+        let flagged = list.map { QueueEntry(track: $0, queued: true, playNext: true) }
         var at = min(index + 1, entries.count)
-        while at < entries.count, entries[at].queued { at += 1 }
+        while at < entries.count, entries[at].playNext { at += 1 }
         entries.insert(contentsOf: flagged, at: at)
         original += flagged
         return false
@@ -104,8 +118,9 @@ struct PlayQueue: Codable, Equatable, Sendable {
         guard from > index, from < entries.count, from != index + 1 else { return false }
         var entry = entries.remove(at: from)
         entry.queued = true
+        entry.playNext = true
         var at = min(index + 1, entries.count)
-        while at < entries.count, entries[at].queued { at += 1 }
+        while at < entries.count, entries[at].playNext { at += 1 }
         entries.insert(entry, at: at)
         if shuffle == .off { original = entries }
         return true
