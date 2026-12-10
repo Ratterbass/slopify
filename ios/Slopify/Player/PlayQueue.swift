@@ -37,6 +37,7 @@ enum Advance: Equatable, Sendable {
     case autoplay(orRestart: Bool)
     /// Sleep timer "end of track": park paused at the start of `index`.
     case sleepStop(index: Int)
+    case stop
 }
 
 /// The local play queue: order, original (unshuffled) order, modes. Pure value type so the
@@ -229,6 +230,7 @@ struct PlayQueue: Codable, Equatable, Sendable {
         if repeatMode == .all { return .restart }
         if repeatMode == .one { return .replay }
         if let ctx = context, ctx.hasPrefix("artist:") { return .moreOfArtist(String(ctx.dropFirst(7))) }
+        if context == "library-shuffle" { return .stop }
         return .autoplay(orRestart: context != nil)
     }
 
@@ -254,6 +256,7 @@ struct PlayQueue: Codable, Equatable, Sendable {
 
     /// The early queue extension (web effect "queue's end, two songs early").
     func wantsEarlyExtension(remoteActive: Bool) -> Bool {
+        if context == "library-shuffle" { return false }
         guard !entries.isEmpty, entries.count - index <= 2, repeatMode == .off, !remoteActive else { return false }
         if let ctx = context, ctx.hasPrefix("artist:") { return false }
         return true

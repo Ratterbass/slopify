@@ -3,6 +3,7 @@ package com.lukasbaxter.slopify.android.app
 import androidx.compose.runtime.Composable
 import com.lukasbaxter.slopify.android.features.account.DownloadsView
 import com.lukasbaxter.slopify.android.features.account.HistoryView
+import com.lukasbaxter.slopify.android.features.account.OfflineMusicScreen
 import com.lukasbaxter.slopify.android.features.account.ProfileView
 import com.lukasbaxter.slopify.android.features.account.ScrobblingView
 import com.lukasbaxter.slopify.android.features.account.SettingsView
@@ -42,6 +43,7 @@ fun RouteDestination(route: Route) {
         Route.Profile -> ProfileView()
         Route.History -> HistoryView()
         Route.Downloads -> DownloadsView()
+        Route.Offline -> OfflineMusicScreen()
         Route.Settings -> SettingsView()
         Route.Scrobbling -> ScrobblingView()
     }

@@ -69,6 +69,7 @@ class SlopifyPlayer(
     override val progress: StateFlow<PlayerProgress> = progressFlow.asStateFlow()
 
     override var localFile: ((String) -> File?)? = null
+    override var localNormalizationBaked: ((String) -> Boolean)? = null
     override var likes: Likes? = null
     override var onOfflinePlay: ((String, Double) -> Unit)? = null
 
@@ -236,7 +237,7 @@ class SlopifyPlayer(
     /** Touch-down on a row (TrackRow.jsx `jf.prewarm`): HLS only, once a minute per song. */
     override fun prewarm(track: Track) {
         val backend = backend ?: return
-        if (mirrorTarget != null || localFile?.invoke(track.id) != null) return
+        if (mirrorTarget != null || localFile?.invoke(track.id) != null || StreamPolicy.playsOriginal(track, quality)) return
         val t = now()
         prewarmedAt[track.id]?.let { if (t - it < 60_000) return }
         prewarmedAt[track.id] = t
@@ -898,6 +899,7 @@ class SlopifyPlayer(
             }
             is Advance.MoreOfArtist -> moreOfArtist(a.artistId)
             is Advance.Autoplay -> autoplay(a.orRestart)
+            Advance.Stop -> skipLocal(model.entries.size, debounce = false)
             is Advance.SleepStop -> {
                 unloadEngine()
                 startGen++
@@ -997,18 +999,20 @@ class SlopifyPlayer(
 
     private val quality: String get() = StreamPolicy.quality(prefs(), isTablet)
 
-    private val profile: String
-        get() {
-            val p = StreamPolicy.profile(quality)
-            return linkWatch?.profile(p) ?: p
-        }
+    private val profile: String get() = StreamPolicy.profile(quality)
 
     internal fun audioItem(track: Track): AudioItem {
         val norm = StreamPolicy.normalize(prefs())
         val mode = StreamPolicy.normMode(track, model.context, norm)
         localFile?.invoke(track.id)?.let { file ->
-            val p = if (quality == "original") "alac" else "aac"
-            return AudioItem(track.id, file.toURI().toString(), StreamPolicy.clientGain(track, model.context, norm, p), track.duration)
+            val gain = if (localNormalizationBaked?.invoke(track.id) == true) 1f
+                else StreamPolicy.clientGain(track, model.context, norm, "alac")
+            return AudioItem(track.id, file.toURI().toString(), gain, track.duration)
+        }
+        if (StreamPolicy.playsOriginal(track, quality)) {
+            backend?.originalUrl(track.id)?.let { url ->
+                return AudioItem(track.id, url, StreamPolicy.clientGain(track, model.context, norm, "alac"), track.duration)
+            }
         }
         val p = profile
         val url = backend?.hlsUrl(track.id, p, mode) ?: ""
@@ -1064,10 +1068,12 @@ class SlopifyPlayer(
             delay(3000)
             if (model.current?.track?.id != id || !isPlaying) return@launch
             val ids = StreamPolicy.warmIds(model.entries, model.index, model.repeatMode == RepeatMode.All)
-            if (ids.isEmpty()) return@launch
+            val direct = model.entries.filter { StreamPolicy.playsOriginal(it.track, quality) }.map { it.track.id }.toSet()
+            val transcodes = ids.filterNot { it in direct }
+            if (transcodes.isEmpty()) return@launch
             val nextTrack = model.upcoming?.track ?: cur.track
             val norm = StreamPolicy.normMode(nextTrack, model.context, StreamPolicy.normalize(prefs()))
-            attempt { backend.warm(ids, profile, norm) }
+            attempt { backend.warm(transcodes, profile, norm) }
         }
     }
 
@@ -1430,7 +1436,7 @@ class SlopifyPlayer(
         /** What an item's URL says about the stream (a file, or the master's `max`). */
         fun delivered(item: AudioItem): DeliveredProfile? {
             if (item.url.isEmpty()) return null
-            if (item.url.startsWith("file:")) return DeliveredProfile.File
+            if (!item.url.substringBefore("?").endsWith(".m3u8")) return DeliveredProfile.File
             val max = Regex("[?&]max=([^&#]+)").find(item.url)?.groupValues?.get(1)
             return DeliveredProfile.Hls(max ?: "aac-320")
         }

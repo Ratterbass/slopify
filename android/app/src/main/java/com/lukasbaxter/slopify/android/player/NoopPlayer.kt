@@ -22,6 +22,7 @@ class NoopPlayer : Player {
     override val progress: StateFlow<PlayerProgress> = progressFlow.asStateFlow()
 
     override var localFile: ((String) -> File?)? = null
+    override var localNormalizationBaked: ((String) -> Boolean)? = null
     override var likes: Likes? = null
     override var onOfflinePlay: ((String, Double) -> Unit)? = null
 

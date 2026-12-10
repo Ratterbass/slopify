@@ -142,6 +142,7 @@ private fun AccountDrawerPanel(shown: Float, close: () -> Unit) {
                     }
                     DrawerRow(Icon.DrawerHistory, L("Listening history")) { nav.open(Route.History) }
                     DrawerRow(Icon.DrawerDownloads, L("Downloads")) { nav.open(Route.Downloads) }
+                    DrawerRow(Icon.Download, L("Offline music")) { nav.open(Route.Offline) }
                     DrawerRow(Icon.DrawerSettings, L("Settings")) { nav.open(Route.Settings) }
                     Spacer(Modifier.weight(1f))
                     DrawerRow(Icon.DrawerLogOut, L("Log out")) {

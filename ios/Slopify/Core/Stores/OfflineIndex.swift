@@ -187,19 +187,18 @@ enum OfflineRules {
         return c.range(of: "flac|layer 3|mp3|aac|alac|pcm|wav|aiff", options: .regularExpression) != nil
     }
 
-    /// web `saveOffline`: Lossless keeps the original file (no gain baked in); otherwise AAC at
-    /// the streaming profile with album gain for an album, track gain otherwise.
-    static func plan(_ t: Track, kind: OfflineKind, prefs: [String: JSONValue], tablet: Bool) -> (q: String, norm: String?) {
-        let quality = StreamPolicy.quality(prefs: prefs, tablet: tablet)
-        if quality == "original" && playsOriginal(t) { return ("original", nil) }
-        var profile = StreamPolicy.profile(forQuality: quality)
-        if profile == "alac" { profile = "aac-320" }   // no whole file for lossless (API.md §12.5)
+    /// Downloads use their own account preference, independent of streaming quality.
+    static func plan(_ t: Track, kind: OfflineKind, prefs: [String: JSONValue]) -> (q: String, norm: String?) {
+        let configuredQuality = prefs["downloadQuality"]?.string ?? "original"
+        let quality = ["original", "high", "normal", "low"].contains(configuredQuality) ? configuredQuality : "original"
+        if quality == "original" { return ("original", nil) }
+        let profile = StreamPolicy.profile(forQuality: quality)
         let norm = StreamPolicy.normalize(prefs: prefs) ? (kind == .album ? "album" : "track") : nil
         return (profile, norm)
     }
 
-    static func savesLossless(prefs: [String: JSONValue], tablet: Bool) -> Bool {
-        StreamPolicy.quality(prefs: prefs, tablet: tablet) == "original"
+    static func savesLossless(prefs: [String: JSONValue]) -> Bool {
+        !["high", "normal", "low"].contains(prefs["downloadQuality"]?.string ?? "original")
     }
 
     /// The finish toast (App.jsx:1336-1338).

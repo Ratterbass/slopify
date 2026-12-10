@@ -9,6 +9,7 @@ protocol PlayerBackend: AnyObject {
     func artist(_ id: String) async throws -> ArtistDetail
     func warm(ids: [String], profile: String, norm: String?) async throws
     func postPlay(trackId: String, at: Double?, client: String) async throws
+    func originalURL(trackId: String) -> URL?
     func hlsURL(trackId: String, max: String, norm: String?) -> URL
     func imageURL(id: String, size: Int, banner: Bool, bust: String?) -> URL
     /// Cover bytes for the lock screen.
@@ -18,7 +19,15 @@ protocol PlayerBackend: AnyObject {
     func prewarm(master: URL) async
 }
 
+extension PlayerBackend {
+    func originalURL(trackId: String) -> URL? { nil }
+}
+
 extension APIClient: PlayerBackend {
+    func originalURL(trackId: String) -> URL? {
+        url("api/stream/\(trackId)", ["token": token])
+    }
+
     func imageData(id: String, size: Int) async -> Data? {
         var req = URLRequest(url: imageURL(id: id, size: size))
         req.setValue("image/webp,image/jpeg", forHTTPHeaderField: "Accept")

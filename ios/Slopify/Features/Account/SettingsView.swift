@@ -25,6 +25,9 @@ struct SettingsView: View {
             AccountSettingsRow(title: L("Streaming quality elsewhere"), subtitle: L(AccountSettingsLogic.quality(.quality, prefs: prefs).label)) {
                 sheet = qualitySheet(.quality, prefs: prefs)
             }
+            AccountSettingsRow(title: L("Download quality"), subtitle: L(AccountSettingsLogic.quality(.downloadQuality, prefs: prefs).label)) {
+                sheet = qualitySheet(.downloadQuality, prefs: prefs)
+            }
             AccountSettingsRow(title: L("Normalize volume"),
                         subtitle: AccountSettingsLogic.normalizeOn(prefs) ? L("On: every song at the same loudness") : L("Off"),
                         chevron: false) {
@@ -85,12 +88,14 @@ struct SettingsView: View {
     private func qualitySheet(_ key: AccountSettingsLogic.QualityKey, prefs: [String: JSONValue]) -> AccountSettingsSheet {
         let cur = AccountSettingsLogic.quality(key, prefs: prefs)
         let phone = key == .phoneQuality
+        let download = key == .downloadQuality
         return AccountSettingsSheet(
             icon: .play,
-            title: phone ? L("Streaming quality on phones") : L("Streaming quality elsewhere"),
-            subtitle: phone ? L("Applies from the next track on every phone signed in as you.")
+            title: download ? L("Download quality") : phone ? L("Streaming quality on phones") : L("Streaming quality elsewhere"),
+            subtitle: download ? L("Used for offline downloads. Original file avoids server-side conversion.")
+                : phone ? L("Applies from the next track on every phone signed in as you.")
                 : L("Desktop and tablet. Applies from the next track. Speakers always get the original file."),
-            options: AccountSettingsLogic.qualities.map { q in
+            options: AccountSettingsLogic.qualityChoices(key).map { q in
                 AccountSettingsOption(label: L(q.label), mark: q.id == cur.id ? .check : .none) { save([key.rawValue: .string(q.id)]) }
             })
     }

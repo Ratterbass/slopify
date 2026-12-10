@@ -224,6 +224,19 @@ internal fun PlaylistScreen(id: String) {
         val items = mutableListOf(
             MenuItem(L("Add to queue"), Icon.Queue, offline = true) { app.player.addToQueue(list) },
             MenuItem(L("Play next"), Icon.Queue, offline = true) { app.player.playNext(list) },
+            MenuItem(if (app.offline.hasCollection(id)) L("Remove download") else L("Download for offline"), if (app.offline.hasCollection(id)) Icon.Trash else Icon.Download, offline = app.offline.hasCollection(id), disabled = app.connectivity.offline.value && !app.offline.hasCollection(id)) {
+                if (app.offline.hasCollection(id)) {
+                    app.offline.removeCollection(id)
+                    ToastCenter.shared.show(L("Download removed"))
+                } else app.scope.launch {
+                    try {
+                        app.offline.save(app.account.api, id, title, "playlist", list, app.account.prefs.value)
+                        ToastCenter.shared.show(L("Downloaded for offline"))
+                    } catch (e: Exception) {
+                        ToastCenter.shared.show(L("Download failed: {error}", "error" to (e.message ?: e.toString()).take(80)))
+                    }
+                }
+            },
             MenuItem(L("Go to radio"), Icon.Radio) { app.nav.open(Route.Radio(id, name)) },
         )
         if (list.isNotEmpty()) {
@@ -231,7 +244,6 @@ internal fun PlaylistScreen(id: String) {
             sub += store.state.value.playlists.filter { it.id != id }.map { other -> MenuItem(other.name) { ctx.scope.launch { store.add(list, other) } } }
             items += MenuItem(L("Add to playlist"), Icon.Plus, sub = sub)
         }
-        // "Download as zip" is out (DECISIONS 5). TODO(lead): offline store "Download" rows.
         items += MenuItem.separator
         // Generated playlists only (Library.jsx:1303): the Generate dialog on this one.
         LibraryMenus.regenerate(p ?: st.playlists.firstOrNull { it.id == id }, Icon.Sparkle) { app.generate.open(app.account.api, it) }?.let { items += it }

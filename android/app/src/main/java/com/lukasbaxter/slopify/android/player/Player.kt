@@ -75,6 +75,8 @@ interface Player {
 
     /** trackId -> downloaded file. Checked before streaming (the offline store sets it). */
     var localFile: ((trackId: String) -> File?)?
+    /** True when normalization was already baked into a downloaded AAC file. */
+    var localNormalizationBaked: ((trackId: String) -> Boolean)?
     /** Hearts for NowPlaying reports, queue items and the media session's like command. */
     var likes: Likes?
     /** A play the server could not be told about: queue it for POST /api/plays (`client: "offline"`). */

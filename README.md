@@ -157,6 +157,15 @@ cd ios && make test      # native iOS app (Xcode + xcodegen), see ios/README.md
 Tests never touch a real library or account: they run against the fixture
 folder and a data dir under /tmp.
 
+## Offline playback
+
+Offline downloads have an independent **Download quality** setting in account
+settings. It defaults to **Original file**, avoiding server-side conversion.
+Android and iOS apps can explicitly save tracks, albums, and playlists for
+offline playback. The PWA also keeps complete streamed tracks in a best-effort
+recent cache (up to 512 MiB); browser storage may be cleared by the OS, so use
+explicit downloads for music you need to keep. See [offline playback](docs/offline.md).
+
 ## License
 
 AGPL v3 ([LICENSE](LICENSE)). The Home Assistant integration in

@@ -56,6 +56,8 @@ object TrackMenu {
         val openAlbum: (String) -> Unit = {},
         val syncLyrics: (Track) -> Unit = {},
         val share: (Track) -> Unit = {},
+        val download: (Track) -> Unit = {},
+        val removeOffline: (Track) -> Unit = {},
     )
 
     fun header(t: Track): MenuHeader = MenuHeader(MenuHeader.Art.Cover(CoverSource.of(t)), t.title, artistLine(t))
@@ -70,6 +72,9 @@ object TrackMenu {
         val items = mutableListOf(
             MenuItem(L("Add to queue"), Icon.Queue, offline = s.downloaded) { a.addToQueue(t) },
             MenuItem(L("Play next"), Icon.Queue, offline = s.downloaded) { a.playNext(t) },
+            MenuItem(if (s.downloaded) L("Remove download") else L("Download for offline"), if (s.downloaded) Icon.Trash else Icon.Download, offline = s.downloaded, disabled = s.offline && !s.downloaded) {
+                if (s.downloaded) a.removeOffline(t) else a.download(t)
+            },
             MenuItem(L("Add to playlist"), Icon.Plus, sub = sub),
         )
         a.remove?.let { remove -> items += MenuItem(L("Remove from this playlist"), Icon.Trash) { remove(t) } }

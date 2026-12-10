@@ -159,6 +159,8 @@ suspend fun ApiClient.track(id: String): Track = get("api/tracks/$id")
 suspend fun ApiClient.tracks(ids: List<String>): List<Track> =
     ids.chunked(100).flatMap { get<Items<Track>>("api/tracks", mapOf("ids" to it.joinToString(","))).items }
 
+suspend fun ApiClient.libraryTracks(): List<Track> = get<Items<Track>>("api/library/tracks").items
+
 /** Genre names may hold "/" ("R&B/Soul"): one path segment, escaped. */
 suspend fun ApiClient.genre(name: String): GenreDetail = get("api/genres/${ApiClient.segment(name)}")
 

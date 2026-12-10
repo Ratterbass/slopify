@@ -205,7 +205,7 @@ class Media3AudioEngine(context: Context, private val scope: CoroutineScope) : A
 
     private fun mediaItem(item: AudioItem): MediaItem {
         val b = MediaItem.Builder().setMediaId(item.id).setUri(item.url)
-        if (item.url.startsWith("http")) b.setMimeType(MimeTypes.APPLICATION_M3U8)
+        if (item.url.substringBefore("?").endsWith(".m3u8")) b.setMimeType(MimeTypes.APPLICATION_M3U8)
         return b.build()
     }
 
