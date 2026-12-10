@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lukasbaxter.slopify.android.core.model.Track
 import com.lukasbaxter.slopify.android.design.L
 import com.lukasbaxter.slopify.android.design.LocalConnectivity
@@ -86,6 +87,8 @@ fun TrackRow(
 ) {
     val theme = LocalTheme.current
     val player = LocalPlayer.current
+    val playerState = player?.state?.collectAsStateWithLifecycle()?.value
+    val inQueue = !isCurrent && playerState?.queue?.any { it.id == track.id } == true
     val connectivity = LocalConnectivity.current
     SwipeToQueueBox(
         modifier.alpha(if (isUnavailable) 0.4f else 1f),
@@ -121,7 +124,14 @@ fun TrackRow(
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(track.title, style = TextStyles.rowTitle, color = if (isCurrent) theme.accentInk else theme.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(track.title, Modifier.weight(1f), style = TextStyles.rowTitle, color = if (isCurrent) theme.accentInk else theme.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (inQueue) {
+                        val label = L("In queue")
+                        Text(label, Modifier.background(theme.fg(0.08), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 4.dp)
+                            .semantics { contentDescription = label }, style = TextStyles.marginal, color = theme.fgSub, maxLines = 1)
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (isDownloaded) {
                         val label = L("Downloaded")

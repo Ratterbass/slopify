@@ -61,10 +61,22 @@ struct TrackRow: View {
                     .onTapGesture { (onArt ?? onTap)() }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(track.title)
-                    .textStyle(.rowTitle)
-                    .foregroundStyle(isCurrent ? theme.accentInk : theme.fg)
-                    .lineLimit(1)
+                HStack(spacing: 8) {
+                    Text(track.title)
+                        .textStyle(.rowTitle)
+                        .foregroundStyle(isCurrent ? theme.accentInk : theme.fg)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !isCurrent && player?.queue.contains(where: { $0.id == track.id }) == true {
+                        Text(L("In queue"))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(theme.fgSub)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(theme.fg(0.08), in: Capsule())
+                            .accessibilityLabel(L("In queue"))
+                    }
+                }
                 HStack(spacing: 5) {
                     if isDownloaded {
                         IconView(.downloadedMark, size: 12).foregroundStyle(theme.green)
