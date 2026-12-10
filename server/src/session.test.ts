@@ -35,6 +35,13 @@ describe('session reconciliation', () => {
     expect(applyEvent(s, { type: 'progress', ts: 1900, positionMs: 900 }, 'c1', 2100).changed).toBe(false);
     expect(s.positionMs).toBe(30000);
   });
+  it('uses the queue occurrence ID when two entries reference the same track', () => {
+    const s = emptySession();
+    applyEvent(s, { type: 'queue', ts: 1000, queue: ['a', 'a'], index: 0 }, 'c1', 1000);
+    s.queueItems = [{ Id: 'a', _entryId: 'occurrence-1' }, { Id: 'a', _entryId: 'occurrence-2' }] as any;
+    applyEvent(s, { type: 'progress', ts: 1500, trackId: 'a', entryId: 'occurrence-2', queueIndex: 1 }, 'c1', 1500);
+    expect(s.index).toBe(1);
+  });
   it('next/previous walk the queue; previous restarts after 3 s', () => {
     const s = emptySession();
     applyEvent(s, { type: 'queue', ts: 1, queue: ['a', 'b', 'c'], index: 1 }, 'c1', 1);
