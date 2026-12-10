@@ -190,7 +190,7 @@ function Queue({ player, jf, onOpenArtist, onOpenAlbum, onLike, onAddTo, playlis
   const phone = usePhone();
   const removeWithUndo = (track, pos) => {
     player.removeEntry(track._entryId);
-    window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Removed {title}', { title: track.Name }), action: { label: t('Undo'), onClick: () => player.restoreQueueEntry(track, pos) }, ms: 5000 } }));
+    window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Removed {title}').replace('{title}', trackTitle(track)), action: { label: t('Undo'), onClick: () => player.restoreQueueEntry(track, pos) }, ms: 5000 } }));
   };
   // Phone reorder: the handle captures the pointer; the lifted row follows the
   // finger, the rows it passes shift aside, release moves the track.
@@ -254,7 +254,7 @@ function Queue({ player, jf, onOpenArtist, onOpenAlbum, onLike, onAddTo, playlis
   ];
   const row = (track, pos, key) => (
     <QueueRow key={key} track={track} jf={jf} onPlay={() => player.playEntry(track._entryId)} onSwipeAction={(action, item) => { if (action === 'remove') removeWithUndo(item, pos); else if (pos !== index + 1) { player.moveToNext(item._entryId); window.dispatchEvent(new CustomEvent('slopify:toast', { detail: { text: t('Playing next: {title}').replace('{title}', trackTitle(item)), action: { label: t('Undo'), onClick: () => player.moveEntryTo(item._entryId, pos, item._origin) }, ms: 5000 } })); } }} onOpenArtist={onOpenArtist} onOpenAlbum={onOpenAlbum}
-      menuItems={items(t, pos)} draggable={!phone} pos={pos} onHandleDown={phone ? handleDown(pos) : undefined} phone={phone} lift={liftFor(pos)}
+      menuItems={items(track, pos)} draggable={!phone} pos={pos} onHandleDown={phone ? handleDown(pos) : undefined} phone={phone} lift={liftFor(pos)}
       onDragStart={() => setDrag(pos)} onDragOver={(e) => { e.preventDefault(); setOver(pos); }}
       onDrop={(e) => { e.preventDefault(); if (drag != null && drag !== pos) player.moveInQueue(drag, pos); setDrag(null); setOver(null); }}
       onDragEnd={() => { setDrag(null); setOver(null); }} over={over === pos && drag != null && drag !== pos} dragging={drag === pos} />
