@@ -26,6 +26,7 @@ sealed interface Advance {
     data class Autoplay(val orRestart: Boolean) : Advance
     /** Sleep timer "end of track": park paused at the start of `index`. */
     data class SleepStop(val index: Int) : Advance
+    data object Stop : Advance
 }
 
 /**
@@ -221,6 +222,7 @@ data class PlayQueue(
         if (repeatMode == RepeatMode.One) return Advance.Replay
         val ctx = context
         if (ctx != null && ctx.startsWith("artist:")) return Advance.MoreOfArtist(ctx.removePrefix("artist:"))
+        if (ctx == "library-shuffle") return Advance.Stop
         return Advance.Autoplay(orRestart = ctx != null)
     }
 
@@ -250,6 +252,7 @@ data class PlayQueue(
 
     /** The early queue extension (web effect "queue's end, two songs early"). */
     fun wantsEarlyExtension(remoteActive: Boolean): Boolean {
+        if (context == "library-shuffle") return false
         if (entries.isEmpty() || entries.size - index > 2 || repeatMode != RepeatMode.Off || remoteActive) return false
         return context?.startsWith("artist:") != true
     }

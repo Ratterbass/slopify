@@ -15,18 +15,23 @@ enum AccountSettingsLogic {
         Quality(id: "normal", label: "Normal (160 kbps)"),
         Quality(id: "low", label: "Low (96 kbps)"),
     ]
+    static let downloadQualities = [Quality(id: "original", label: "Original file")] + Array(qualities.dropFirst())
 
     /// prefs.js `CROSSFADES`.
+    static func qualityChoices(_ key: QualityKey) -> [Quality] {
+        key == .downloadQuality ? downloadQualities : qualities
+    }
+
     static let crossfades: [Int] = [0, 1, 2, 3, 5, 8, 12]
 
-    enum QualityKey: String { case phoneQuality, quality }
+    enum QualityKey: String { case phoneQuality, quality, downloadQuality }
 
     /// The selected quality for a key; unknown ids fall back like the web (`find(...) || QUALITIES[n]`).
     static func quality(_ key: QualityKey, prefs: [String: JSONValue]) -> Quality {
         let raw = prefs[key.rawValue]?.string ?? ""
         let def = key == .phoneQuality ? "high" : "original"
         let id = raw.isEmpty ? def : raw
-        return qualities.first { $0.id == id } ?? qualities.first { $0.id == def }!
+        return qualityChoices(key).first { $0.id == id } ?? qualityChoices(key).first { $0.id == def }!
     }
 
     /// `normalize !== false`.

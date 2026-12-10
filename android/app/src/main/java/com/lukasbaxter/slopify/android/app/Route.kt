@@ -41,6 +41,7 @@ sealed interface Route {
     @Serializable data object Profile : Route
     @Serializable data object History : Route
     @Serializable data object Downloads : Route
+    @Serializable data object Offline : Route
     @Serializable data object Settings : Route
     @Serializable data object Scrobbling : Route
 }

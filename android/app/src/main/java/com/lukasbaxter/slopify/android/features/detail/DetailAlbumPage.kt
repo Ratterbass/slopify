@@ -117,6 +117,9 @@ internal fun DetailAlbumPage(id: String, highlightTrack: String?) {
         val items = buildList {
             add(MenuItem(L("Add to queue"), Icon.Queue, offline = true) { app.player.addToQueue(tracks) })
             add(MenuItem(L("Play next"), Icon.Queue, offline = true) { app.player.playNext(tracks) })
+            add(MenuItem(if (app.offline.hasCollection(id)) L("Remove download") else L("Download for offline"), if (app.offline.hasCollection(id)) Icon.Trash else Icon.Download, offline = app.offline.hasCollection(id), disabled = offline && !app.offline.hasCollection(id)) {
+                if (app.offline.hasCollection(id)) actions.removeOfflineCollection(id) else actions.downloadCollection(id, a.name, "album", tracks)
+            })
             add(MenuItem(L("Go to radio"), Icon.Radio) { actions.radio(id, a.name) })
             if (tracks.isNotEmpty()) add(MenuItem(L("Add to playlist"), Icon.Plus, sub = actions.playlistSub(tracks, excluding = id)))
             if (leadId != null) add(MenuItem(L("Go to artist"), Icon.Artist, offline = true) { app.nav.push(Route.Artist(leadId)) })

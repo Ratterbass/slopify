@@ -81,6 +81,10 @@ internal fun AccountSettingsScreen() {
         AccountSettingsRow(L("Streaming quality elsewhere"), L(AccountSettingsLogic.quality(other, prefs).label)) {
             sheet = qualitySheet(other, prefs, ::save)
         }
+        val downloadQuality = AccountSettingsLogic.QualityKey.DownloadQuality
+        AccountSettingsRow(L("Download quality"), L(AccountSettingsLogic.quality(downloadQuality, prefs).label)) {
+            sheet = qualitySheet(downloadQuality, prefs, ::save)
+        }
         AccountSettingsRow(
             L("Normalize volume"),
             if (AccountSettingsLogic.normalizeOn(prefs)) L("On: every song at the same loudness") else L("Off"),
@@ -141,12 +145,14 @@ internal fun AccountSettingsScreen() {
 private fun qualitySheet(key: AccountSettingsLogic.QualityKey, prefs: Prefs, save: (Prefs) -> Unit): AccountSettingsSheet {
     val cur = AccountSettingsLogic.quality(key, prefs)
     val phone = key == AccountSettingsLogic.QualityKey.PhoneQuality
+    val download = key == AccountSettingsLogic.QualityKey.DownloadQuality
     return AccountSettingsSheet(
         Icon.Play,
-        if (phone) L("Streaming quality on phones") else L("Streaming quality elsewhere"),
-        if (phone) L("Applies from the next track on every phone signed in as you.")
+        if (download) L("Download quality") else if (phone) L("Streaming quality on phones") else L("Streaming quality elsewhere"),
+        if (download) L("Used for offline downloads. Original file avoids server-side conversion.")
+        else if (phone) L("Applies from the next track on every phone signed in as you.")
         else L("Desktop and tablet. Applies from the next track. Speakers always get the original file."),
-        AccountSettingsLogic.qualities.map { q ->
+        AccountSettingsLogic.qualityChoices(key).map { q ->
             AccountSettingsOption(L(q.label), if (q.id == cur.id) AccountSettingsOption.Mark.Check else AccountSettingsOption.Mark.None) {
                 save(mapOf(key.wire to JsonPrimitive(q.id)))
             }

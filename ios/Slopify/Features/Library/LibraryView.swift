@@ -16,6 +16,7 @@ struct LibraryView: View {
     @State private var store = LibraryStore.shared
     @State private var filter: LibraryFilter?
     @State private var searching = false
+    @State private var shufflingLibrary = false
     @State private var query = ""
     /// In memory only (UI.md 5.2.4): survives tab switches, not relaunches.
     @State private var grid = false
@@ -109,10 +110,31 @@ struct LibraryView: View {
         .accessibilityLabel(label)
     }
 
+    private func shuffleLibrary() {
+        guard !shufflingLibrary, !ctx.offline else { return }
+        shufflingLibrary = true
+        Task {
+            defer { shufflingLibrary = false }
+            do {
+                let tracks = try await account.api.libraryTracks()
+                guard let start = tracks.indices.randomElement() else {
+                    ToastCenter.shared.show(L("Your library has no songs"))
+                    return
+                }
+                player.play(tracks, startAt: start, context: "library-shuffle", shuffle: true)
+            } catch {
+                ToastCenter.shared.show(L("Could not shuffle your library"))
+            }
+        }
+    }
+
     // MARK: - Chips (5.2.3)
 
     private func chips(offline: Bool) -> some View {
         ChipRow {
+            Chip(shufflingLibrary ? L("Loading…") : L("Shuffle All"), small: true, action: shuffleLibrary)
+                .disabled(shufflingLibrary || offline)
+                .opacity(shufflingLibrary || offline ? 0.5 : 1)
             if filter != nil {
                 Button { filter = nil } label: {
                     Text(verbatim: "×").font(.system(size: 18)).foregroundStyle(theme.fg)

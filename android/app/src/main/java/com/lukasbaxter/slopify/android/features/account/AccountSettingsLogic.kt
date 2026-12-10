@@ -33,11 +33,12 @@ internal object AccountSettingsLogic {
         Quality("normal", "Normal (160 kbps)"),
         Quality("low", "Low (96 kbps)"),
     )
+    val downloadQualities = listOf(Quality("original", "Original file")) + qualities.drop(1)
 
     /** prefs.js `CROSSFADES`. */
     val crossfades = listOf(0, 1, 2, 3, 5, 8, 12)
 
-    enum class QualityKey(val wire: String) { PhoneQuality("phoneQuality"), Quality("quality") }
+    enum class QualityKey(val wire: String) { PhoneQuality("phoneQuality"), Quality("quality"), DownloadQuality("downloadQuality") }
 
     /** A JSON string value, else null. */
     fun string(e: JsonElement?): String? = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -45,12 +46,16 @@ internal object AccountSettingsLogic {
     /** A JSON boolean value (not a string), else null. */
     fun bool(e: JsonElement?): Boolean? = (e as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
 
+    fun qualityChoices(key: QualityKey): List<Quality> =
+        if (key == QualityKey.DownloadQuality) downloadQualities
+        else qualities
+
     /** The selected quality; unknown ids fall back like the web (`find(...) || QUALITIES[n]`). */
     fun quality(key: QualityKey, prefs: Prefs): Quality {
         val raw = string(prefs[key.wire]).orEmpty()
         val def = if (key == QualityKey.PhoneQuality) "high" else "original"
         val id = raw.ifEmpty { def }
-        return qualities.firstOrNull { it.id == id } ?: qualities.first { it.id == def }
+        return qualityChoices(key).firstOrNull { it.id == id } ?: qualityChoices(key).first { it.id == def }
     }
 
     /** `normalize !== false`. */

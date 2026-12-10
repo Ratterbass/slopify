@@ -66,7 +66,7 @@ final class Player {
     /// Touch-down on a row (TrackRow.jsx `jf.prewarm`): fetch the start of the song's stream so
     /// a tap that follows starts fast. HLS only, once a minute per song.
     func prewarm(_ track: Track) {
-        guard let backend, mirrorTarget == nil, localFile?(track.id) == nil else { return }
+        guard let backend, mirrorTarget == nil, localFile?(track.id) == nil, !StreamPolicy.playsOriginal(track, quality: quality) else { return }
         let t = now
         if let at = prewarmedAt[track.id], t - at < 60_000 { return }
         prewarmedAt[track.id] = t
@@ -81,6 +81,8 @@ final class Player {
     private(set) var progressTick = 0
     /// trackId -> downloaded file. Checked before streaming (offline task sets it).
     @ObservationIgnored var localFile: ((String) -> URL?)?
+    /// True when the offline copy has normalization baked into its audio.
+    @ObservationIgnored var localNormalizationBaked: ((String) -> Bool)?
     /// Hearts for NowPlaying reports, queue items and the lock screen's like command.
     @ObservationIgnored var likes: Likes?
     /// A play the server could not be told about (no network): queue it for POST /api/plays
@@ -826,6 +828,7 @@ final class Player {
             startLocal(0, at: 0, play: true)
         case .moreOfArtist(let id): moreOfArtist(id)
         case .autoplay(let orRestart): autoplay(orRestart: orRestart)
+        case .stop: skipLocal(model.entries.count, debounce: false)
         case .sleepStop(let n):
             engine?.unload(); loadedId = nil; set(\.deliveredProfile, nil)
             startGen += 1
@@ -924,13 +927,13 @@ final class Player {
     private var quality: String { StreamPolicy.quality(prefs: prefs(), tablet: isTablet) }
 
     private var profile: String {
-        let p = StreamPolicy.profile(forQuality: quality)
-        return linkWatch?.profile(p) ?? p
+        StreamPolicy.profile(forQuality: quality)
     }
 
     /// What an item's URL says about the stream (a file, or the master's `max`).
     static func delivered(_ item: AudioItem) -> Delivered? {
         if item.url.isFileURL { return item.url.path == "/dev/null" ? nil : .file }
+        if !item.url.path.hasSuffix(".m3u8") { return .file }
         let max = URLComponents(url: item.url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "max" }?.value
         return .hls(profile: max ?? "aac-320")
     }
@@ -939,9 +942,13 @@ final class Player {
         let norm = StreamPolicy.normalize(prefs: prefs())
         let mode = StreamPolicy.normMode(track: track, context: model.context, normalize: norm)
         if let file = localFile?(track.id) {
-            let p = quality == "original" ? "alac" : "aac"
             return AudioItem(id: track.id, url: file,
-                             gain: StreamPolicy.clientGain(track: track, context: model.context, normalize: norm, profile: p),
+                             gain: localNormalizationBaked?(track.id) == true ? 1 : StreamPolicy.clientGain(track: track, context: model.context, normalize: norm, profile: "alac"),
+                             duration: track.duration)
+        }
+        if StreamPolicy.playsOriginal(track, quality: quality), let url = backend?.originalURL(trackId: track.id) {
+            return AudioItem(id: track.id, url: url,
+                             gain: StreamPolicy.clientGain(track: track, context: model.context, normalize: norm, profile: "alac"),
                              duration: track.duration)
         }
         let p = profile
@@ -1001,10 +1008,12 @@ final class Player {
             try? await Task.sleep(for: .seconds(3))
             guard let self, !Task.isCancelled, self.model.current?.track.id == id, self.isPlaying else { return }
             let ids = StreamPolicy.warmIds(entries: self.model.entries, index: self.model.index, repeatAll: self.model.repeatMode == .all)
-            guard !ids.isEmpty else { return }
+            let direct = Set(self.model.entries.filter { StreamPolicy.playsOriginal($0.track, quality: self.quality) }.map(\.track.id))
+            let transcodes = ids.filter { !direct.contains($0) }
+            guard !transcodes.isEmpty else { return }
             let nextTrack = self.model.upcoming?.track ?? cur.track
             let norm = StreamPolicy.normMode(track: nextTrack, context: self.model.context, normalize: StreamPolicy.normalize(prefs: self.prefs()))
-            try? await backend.warm(ids: ids, profile: self.profile, norm: norm)
+            try? await backend.warm(ids: transcodes, profile: self.profile, norm: norm)
         }
     }
 

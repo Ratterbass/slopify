@@ -45,7 +45,6 @@ final class OfflineStore {
     }
     @ObservationIgnored private(set) var api: APIClient?
     @ObservationIgnored private var prefs: () -> [String: JSONValue] = { [:] }
-    @ObservationIgnored private var tablet = false
     @ObservationIgnored private(set) var scope: (server: String, user: String)?
 
     @ObservationIgnored private var jobs: [String] = []
@@ -66,8 +65,8 @@ final class OfflineStore {
     // MARK: Account
 
     /// Signed in: this account's library on this server. The same account again is a no-op.
-    func attach(api: APIClient, server: String, userId: String, prefs: @escaping () -> [String: JSONValue], tablet: Bool? = nil) {
-        self.api = api; self.prefs = prefs; self.tablet = tablet ?? (UIDevice.current.userInterfaceIdiom == .pad)
+    func attach(api: APIClient, server: String, userId: String, prefs: @escaping () -> [String: JSONValue]) {
+        self.api = api; self.prefs = prefs
         let key = (Self.safe(server), Self.safe(userId))
         if let s = scope, s.server == key.0, s.user == key.1 { return }
         stopJobs()
@@ -109,12 +108,18 @@ final class OfflineStore {
         return FileManager.default.fileExists(atPath: u.path) ? u : nil
     }
 
+    /// Whether this offline copy already has the selected normalization baked in.
+    func normalizationBaked(_ trackId: String) -> Bool {
+        guard let saved = index.tracks[trackId], saved.file != nil else { return false }
+        return saved.norm != nil
+    }
+
     func playable(_ tracks: [Track], at index: Int) -> (tracks: [Track], index: Int)? {
         OfflineRules.playable(tracks, at: index, offline: isOffline(), has: has)
     }
 
     func estimateBytes(_ tracks: [Track]) -> Double {
-        OfflineRules.estimateBytes(tracks, lossless: OfflineRules.savesLossless(prefs: prefs(), tablet: tablet))
+        OfflineRules.estimateBytes(tracks, lossless: OfflineRules.savesLossless(prefs: prefs()))
     }
 
     // MARK: Save / remove
@@ -143,7 +148,7 @@ final class OfflineStore {
         let p = prefs()
         var seen = Set<String>()
         let songs = tracks.filter { !$0.id.isEmpty && seen.insert($0.id).inserted }.map { t -> OfflineTrack in
-            let plan = OfflineRules.plan(t, kind: kind, prefs: p, tablet: tablet)
+            let plan = OfflineRules.plan(t, kind: kind, prefs: p)
             return OfflineTrack(track: t, q: plan.q, norm: plan.norm)
         }
         let col = OfflineCollection(id: id, name: name, kind: kind, trackIds: [], added: (Date().timeIntervalSince1970 * 1000).rounded())

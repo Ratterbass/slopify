@@ -21,6 +21,7 @@ import com.lukasbaxter.slopify.android.core.stores.GeneratePlaylistStore
 import com.lukasbaxter.slopify.android.core.stores.LibraryStore
 import com.lukasbaxter.slopify.android.core.stores.Likes
 import com.lukasbaxter.slopify.android.core.stores.LyricJobStore
+import com.lukasbaxter.slopify.android.core.stores.OfflineStore
 import com.lukasbaxter.slopify.android.design.Design
 import com.lukasbaxter.slopify.android.design.i18n.Localizer
 import com.lukasbaxter.slopify.android.design.overlay.ToastCenter
@@ -54,6 +55,7 @@ class AppModel(
     val player: Player = NoopPlayer(),
     /** Where the library's per-user local copy lives; null keeps nothing on disk. */
     cacheDir: File? = null,
+    offlineDir: File? = null,
 ) {
     val connectivity = Connectivity(scope)
     val account = Account(secureStore, connectivity, network, scope, deviceName)
@@ -68,6 +70,7 @@ class AppModel(
     val themeStore = ThemeStore(account, scope)
     /** Your Library's data (playlists, saved albums, followed artists, layout) for every screen. */
     val library = LibraryStore(scope, cacheDir)
+    val offline = OfflineStore(offlineDir ?: File(cacheDir ?: File("."), "offline"))
     /** The "Generated playlist (AI)" dialog and its server job (outlives the dialog: Hide). */
     val generate = GeneratePlaylistStore(scope)
 
@@ -98,6 +101,9 @@ class AppModel(
         scope.launch { generate.events.collect { generateDone(it) } }
         likes.attach(account.api)
         player.likes = likes
+        player.localFile = offline::file
+        player.localNormalizationBaked = offline::normalizationBaked
+        player.onOfflinePlay = offline::recordPlay
         player.attach(account, session)
         // Follows sign-in itself: resumes this account's unfinished jobs, forgets them on sign-out.
         lyricJobs.attach(account)
@@ -149,6 +155,8 @@ class AppModel(
             session.connect(base, token)
         }
         account.refreshAfterSignIn()
+        offline.attach(account.saved.value?.main, account.user.value?.id)
+        offline.flushPlays(account.api)
         // The user is known for sure once the session is refreshed.
         library.attach(account.api, account.user.value?.id)
         Localizer.shared.refreshServerDefault(account.api)
@@ -165,6 +173,7 @@ class AppModel(
         likes.reset()
         generate.reset()
         library.attach(account.api, null)
+        offline.attach(null, null)
         connectivity.reset()
     }
 
@@ -190,6 +199,7 @@ class AppModel(
                 form = if (app.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone",
                 player = com.lukasbaxter.slopify.android.player.AndroidPlayer.create(app, scope),
                 cacheDir = app.cacheDir,
+                offlineDir = File(app.filesDir, "offline"),
             )
         }
 

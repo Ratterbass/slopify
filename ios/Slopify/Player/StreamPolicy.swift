@@ -17,6 +17,13 @@ enum StreamPolicy {
         tablet ? (prefs["quality"]?.string ?? "original") : (prefs["phoneQuality"]?.string ?? "high")
     }
 
+    static func playsOriginal(_ track: Track, quality: String) -> Bool {
+        guard quality == "lossless-320", track.format?.lossless != true else { return false }
+        let codec = (track.format?.codec ?? track.codec ?? "").lowercased()
+        return ["mp3", "mpeg layer 3", "mpeg 1 layer 3", "mpeg 2 layer 3"].contains(codec)
+            || codec.hasPrefix("aac") || codec.hasPrefix("mp4/aac")
+    }
+
     static func normalize(prefs: [String: JSONValue]) -> Bool { prefs["normalize"]?.bool != false }
 
     /// web `normModeFor`: album gain when the queue was played from this track's album.

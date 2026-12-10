@@ -23,6 +23,13 @@ object StreamPolicy {
     fun quality(prefs: Prefs, tablet: Boolean): String =
         if (tablet) prefs["quality"].asString() ?: "original" else prefs["phoneQuality"].asString() ?: "high"
 
+    fun playsOriginal(track: Track, quality: String): Boolean {
+        if (quality != "lossless-320" || track.format?.lossless == true) return false
+        val codec = (track.format?.codec ?: track.codec.orEmpty()).lowercase()
+        return codec in setOf("mp3", "mpeg layer 3", "mpeg 1 layer 3", "mpeg 2 layer 3", "ogg vorbis", "opus")
+            || codec.startsWith("aac") || codec.startsWith("mp4/aac")
+    }
+
     fun normalize(prefs: Prefs): Boolean = prefs["normalize"].asBool() != false
 
     /** web `normModeFor`: album gain when the queue was played from this track's album. */

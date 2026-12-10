@@ -89,6 +89,10 @@ class TrackMenuBuilder(
         openAlbum = { id -> app.nav.open(Route.Album(id)) },
         syncLyrics = { t -> scope.launch { app.lyricJobs.sync(t, app.account.api) } },
         share = { t -> share(TrackMenu.ShareKind.Track, t.id, t.title, TrackMenu.shareBy(t)) },
+        download = { t -> app.scope.launch { runCatching { app.offline.save(app.account.api, t.id, t.title, "track", listOf(t), app.account.prefs.value) }
+            .onSuccess { ToastCenter.shared.show(L("Downloaded for offline")) }
+            .onFailure { ToastCenter.shared.show(L("Download failed: {error}", "error" to (it.message ?: "unknown error").take(80))) } } },
+        removeOffline = { t -> app.offline.removeTrack(t.id); ToastCenter.shared.show(L("Download removed")) },
     )
 
     /** "New playlist" (UI.md 5.4.7): prefilled with the seed's album, creates it with the seed. */

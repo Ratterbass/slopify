@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -70,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lukasbaxter.slopify.android.app.Route
 import com.lukasbaxter.slopify.android.app.Tab
 import com.lukasbaxter.slopify.android.core.api.album
+import com.lukasbaxter.slopify.android.core.api.libraryTracks
 import com.lukasbaxter.slopify.android.core.api.likes
 import com.lukasbaxter.slopify.android.core.api.mix
 import com.lukasbaxter.slopify.android.core.api.playlist
@@ -139,6 +141,7 @@ internal fun LibraryScreen() {
 
     var filter by remember { mutableStateOf<LibraryFilter?>(null) }
     var searching by remember { mutableStateOf(false) }
+    var shufflingLibrary by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var grid by remember { mutableStateOf(LibraryViewMemory.grid) }
     var openFolders by remember { mutableStateOf(LibraryOpenFolders.load(kv)) }
@@ -376,6 +379,28 @@ internal fun LibraryScreen() {
         }
         // Chips (5.2.3)
         ChipRow(Modifier.padding(vertical = 8.dp)) {
+            val shuffleUnavailable = shufflingLibrary || offline
+            Chip(
+                if (shufflingLibrary) L("Loading…") else L("Shuffle All"),
+                modifier = Modifier.alpha(if (shuffleUnavailable) 0.5f else 1f),
+                small = true,
+            ) {
+                if (!shufflingLibrary && !offline) {
+                    shufflingLibrary = true
+                    ctx.scope.launch {
+                        try {
+                            val tracks = attempt { app.account.api.libraryTracks() }
+                            when {
+                                tracks == null -> ToastCenter.shared.show(L("Could not shuffle your library"))
+                                tracks.isEmpty() -> ToastCenter.shared.show(L("Your library has no songs"))
+                                else -> ctx.player.play(tracks, tracks.indices.random(), "library-shuffle", shuffle = true)
+                            }
+                        } finally {
+                            shufflingLibrary = false
+                        }
+                    }
+                }
+            }
             if (filter != null) {
                 val clear = L("Clear filter")
                 Box(

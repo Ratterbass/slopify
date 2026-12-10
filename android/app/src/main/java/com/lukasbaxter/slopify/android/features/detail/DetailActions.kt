@@ -74,6 +74,23 @@ class DetailActions internal constructor(
 
     fun share(kind: TrackMenu.ShareKind, id: String, title: String, by: String?) = builder.share(kind, id, title, by)
 
+    fun downloadCollection(id: String, name: String, kind: String, tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        app.scope.launch {
+            try {
+                app.offline.save(app.account.api, id, name, kind, tracks, app.account.prefs.value)
+                ToastCenter.shared.show(L("Downloaded for offline"))
+            } catch (e: Exception) {
+                ToastCenter.shared.show(L("Download failed: {error}", "error" to DetailActions.message(e).take(80)))
+            }
+        }
+    }
+
+    fun removeOfflineCollection(id: String) {
+        app.offline.removeCollection(id)
+        ToastCenter.shared.show(L("Download removed"))
+    }
+
     /** Tell other devices the library changed (album save), as the web does over the session. */
     fun announceLibraryChange() {
         app.libraryChangedHere()

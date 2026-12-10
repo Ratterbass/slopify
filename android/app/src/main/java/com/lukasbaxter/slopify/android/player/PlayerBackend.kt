@@ -23,6 +23,7 @@ interface PlayerBackend {
     suspend fun artist(id: String): ArtistDetail
     suspend fun warm(ids: List<String>, profile: String, norm: String?)
     suspend fun postPlay(trackId: String, at: Double?, client: String, ctx: String?, picked: Boolean)
+    fun originalUrl(trackId: String): String? = null
     fun hlsUrl(trackId: String, max: String, norm: String?): String
     fun imageUrl(id: String, size: Int): String
     /**
@@ -40,6 +41,7 @@ class ApiPlayerBackend(private val api: ApiClient) : PlayerBackend {
     override suspend fun warm(ids: List<String>, profile: String, norm: String?) = api.warm(ids, profile, norm)
     override suspend fun postPlay(trackId: String, at: Double?, client: String, ctx: String?, picked: Boolean) =
         api.postPlay(trackId, at, client, ctx, picked)
+    override fun originalUrl(trackId: String) = api.url("api/stream/$trackId", mapOf("token" to token)).toString()
     override fun hlsUrl(trackId: String, max: String, norm: String?) = api.hlsUrl(trackId, max, norm).toString()
     override fun imageUrl(id: String, size: Int) = api.imageUrl(id, size).toString()
 

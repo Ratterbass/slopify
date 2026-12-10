@@ -91,6 +91,9 @@ extension APIClient {
         }
         return out
     }
+    func libraryTracks() async throws -> [Track] {
+        try await (get("api/library/tracks") as Items<Track>).items
+    }
     /// Genre names may hold "/" ("R&B/Soul"): one path segment, escaped (APIClient.segment).
     func genre(_ name: String) async throws -> GenreDetail { try await get("api/genres/\(Self.segment(name))") }
     func genreTracks(_ name: String) async throws -> [Track] { try await (get("api/genres/\(Self.segment(name))/tracks") as Items<Track>).items }
