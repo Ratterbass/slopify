@@ -46,6 +46,17 @@ describe('tokens that leave the server', () => {
     }
     expect(last).toBe(429);
   });
+  it('expires human sessions at the 30-day idle and 90-day absolute boundaries', async () => {
+    const db = (app as any).db;
+    const uid = db.prepare("SELECT id FROM users WHERE name='admin'").get().id;
+    const tok = newToken();
+    const now = Date.now();
+    db.prepare("INSERT INTO tokens (token,user_id,device,kind,created,last_seen) VALUES (?,?, 'old session', 'web', ?, ?)").run(tok, uid, now - 91 * 86400000, now);
+    expect((await app.inject({ url: '/api/auth/me', headers: { authorization: `Bearer ${tok}` } })).statusCode).toBe(401);
+    const idle = newToken();
+    db.prepare("INSERT INTO tokens (token,user_id,device,kind,created,last_seen) VALUES (?,?, 'idle session', 'phone', ?, ?)").run(idle, uid, now - 31 * 86400000, now - 31 * 86400000);
+    expect((await app.inject({ url: '/api/auth/me', headers: { authorization: `Bearer ${idle}` } })).statusCode).toBe(401);
+  });
 });
 
 describe('ids a client writes', () => {

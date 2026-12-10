@@ -8,11 +8,15 @@ import { z } from 'zod';
 import type { DB } from './db.js';
 import { token as newToken, userId } from './ids.js';
 import { config } from './config.js';
+import { passwordLoginEnabled } from './security-settings.js';
+import { auditEvent } from './audit.js';
 
 export type User = { id: string; name: string; role: 'admin' | 'user'; must_change_pw: number; tokenKind?: string };
 declare module 'fastify' { interface FastifyRequest { user?: User; tokenId?: string } }
 
 const INVITE_TTL = 7 * 86400000;
+const ARGON2_OPTIONS = { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 1 } as const;
+const hashPassword = (password: string) => argon2.hash(password, ARGON2_OPTIONS);
 
 // A temporary password an admin reads out or types into a message: three
 // groups of four from letters and digits nobody confuses (no 0/o, 1/l/i),
@@ -22,20 +26,28 @@ export const tempPassword = () => Array.from({ length: 3 }, () => Array.from({ l
 
 // Verified against when the username does not exist, so a login attempt costs
 // one argon2 either way and response time does not reveal which names exist.
-const DUMMY_HASH = argon2.hash('slopify-timing-dummy', { type: argon2.argon2id });
+const DUMMY_HASH = hashPassword('slopify-timing-dummy');
 
 export async function ensureAdmin(db: DB, name: string, pass: string) {
   const n = (db.prepare('SELECT COUNT(*) n FROM users').get() as any).n;
   if (n > 0) return;
-  const hash = await argon2.hash(pass, { type: argon2.argon2id });
+  if (process.env.NODE_ENV !== 'test' && (pass.length < 12 || ['admin', 'password', 'change-me', 'changeme', 'choose-a-long-unique-password', 'secret'].includes(pass.toLowerCase()))) {
+    throw new Error('Set a unique ADMIN_PASS of at least 12 characters (or ADMIN_PASS_FILE) before the first start; default and placeholder passwords are refused.');
+  }
+  const hash = await hashPassword(pass);
   const weak = pass === 'admin';
   db.prepare('INSERT INTO users (id, name, pass_hash, role, must_change_pw, created) VALUES (?, ?, ?, ?, ?, ?)').run(userId(), name, hash, 'admin', weak ? 1 : 0, Date.now());
 }
 
 export function userByToken(db: DB, tok: string): User | undefined {
-  const row = db.prepare('SELECT u.id, u.name, u.role, u.must_change_pw, t.kind AS tokenKind, t.last_seen AS seen FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ?').get(tok) as (User & { seen?: number }) | undefined;
+  const row = db.prepare('SELECT u.id, u.name, u.role, u.must_change_pw, t.kind AS tokenKind, t.created, t.last_seen AS seen FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ?').get(tok) as (User & { seen?: number; created?: number }) | undefined;
+  const now = Date.now();
+  if (row && ['web', 'desktop', 'phone'].includes(row.tokenKind || '') && row.created && (now - row.created > 90 * 86400000 || now - (row.seen || row.created) > 30 * 86400000)) {
+    db.prepare('DELETE FROM tokens WHERE token = ?').run(tok);
+    return undefined;
+  }
   // Once a minute per token: a phone streaming HLS makes 50+ requests a track.
-  if (row && Date.now() - (row.seen || 0) > 60000) db.prepare('UPDATE tokens SET last_seen = ? WHERE token = ?').run(Date.now(), tok);
+  if (row && now - (row.seen || 0) > 60000) db.prepare('UPDATE tokens SET last_seen = ? WHERE token = ?').run(now, tok);
   if (row) delete row.seen;
   return row;
 }
@@ -95,12 +107,15 @@ export function registerAuth(app: FastifyInstance, db: DB) {
     if (!body.success) return reply.code(400).send({ error: 'bad request', issues: body.error.issues });
     const name = body.data.username.toLowerCase();
     if (tooMany(name)) return reply.code(429).send({ error: 'too many attempts, try again in a minute' });
-    const u = db.prepare('SELECT id, name, role, must_change_pw, pass_hash FROM users WHERE name = ?').get(body.data.username) as (User & { pass_hash: string }) | undefined;
-    if (!(await argon2.verify(u ? u.pass_hash : await DUMMY_HASH, body.data.password)) || !u) { miss(name); return reply.code(401).send({ error: 'wrong username or password' }); }
+    const u = db.prepare('SELECT id, name, role, must_change_pw, pass_hash, local_password FROM users WHERE name = ?').get(body.data.username) as (User & { pass_hash: string; local_password: number }) | undefined;
+    if (!passwordLoginEnabled(db)) { await argon2.verify(await DUMMY_HASH, body.data.password); return reply.code(403).send({ error: 'password login is disabled' }); }
+    if (!(await argon2.verify(u ? u.pass_hash : await DUMMY_HASH, body.data.password)) || !u || !u.local_password) { miss(name); auditEvent(db, req, 'auth.password.failure', null, null, name, {}); return reply.code(401).send({ error: 'wrong username or password' }); }
+    if (argon2.needsRehash(u.pass_hash, ARGON2_OPTIONS)) db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(await hashPassword(body.data.password), u.id);
     misses.delete(name);
     const t = newToken();
     db.prepare('INSERT INTO tokens (token, user_id, device, kind, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)').run(t, u.id, body.data.device, body.data.kind, Date.now(), Date.now());
     db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(Date.now(), u.id);
+    auditEvent(db, req, 'auth.password.success', u.id, u.name, u.id, {});
     return { token: t, user: publicUser(u) };
   });
   app.post('/api/auth/logout', { preHandler: (app as any).requireUser }, async (req) => { db.prepare('DELETE FROM tokens WHERE token = ?').run(req.tokenId); revoke([req.tokenId!]); return { ok: true }; });
@@ -108,15 +123,17 @@ export function registerAuth(app: FastifyInstance, db: DB) {
 
   const Password = z.object({ current: z.string().optional(), password: z.string().min(8).max(256) });
   app.post('/api/auth/password', { preHandler: (app as any).requireUser }, async (req, reply) => {
+    if (!passwordLoginEnabled(db)) return reply.code(403).send({ error: 'password login is disabled' });
     const body = Password.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'password must be at least 8 characters' });
     const row = db.prepare('SELECT pass_hash, must_change_pw FROM users WHERE id = ?').get(req.user!.id) as any;
     if (!row.must_change_pw && !(body.data.current && (await argon2.verify(row.pass_hash, body.data.current)))) return reply.code(401).send({ error: 'current password is wrong' });
-    db.prepare('UPDATE users SET pass_hash = ?, must_change_pw = 0 WHERE id = ?').run(await argon2.hash(body.data.password, { type: argon2.argon2id }), req.user!.id);
+    db.prepare('UPDATE users SET pass_hash = ?, must_change_pw = 0, local_password = 1 WHERE id = ?').run(await hashPassword(body.data.password), req.user!.id);
+    auditEvent(db, req, 'auth.password.changed', req.user!.id, req.user!.name, req.user!.id, {});
     // Other sessions of this account are logged out; this one stays. The
     // speakers' own token stays too: it opens nothing but streams.
-    const gone = (db.prepare("SELECT token FROM tokens WHERE user_id = ? AND token != ? AND kind != 'speaker'").all(req.user!.id, req.tokenId) as any[]).map((r) => r.token as string);
-    db.prepare("DELETE FROM tokens WHERE user_id = ? AND token != ? AND kind != 'speaker'").run(req.user!.id, req.tokenId);
+    const gone = (db.prepare('SELECT token FROM tokens WHERE user_id = ? AND token != ?').all(req.user!.id, req.tokenId) as any[]).map((r) => r.token as string);
+    db.prepare('DELETE FROM tokens WHERE user_id = ? AND token != ?').run(req.user!.id, req.tokenId);
     revoke(gone);
     return { ok: true };
   });
@@ -129,6 +146,13 @@ export function registerAuth(app: FastifyInstance, db: DB) {
     db.prepare('DELETE FROM tokens WHERE user_id = ? AND substr(token, 1, 8) = ?').run(req.user!.id, id);
     revoke(gone);
     return { ok: true };
+  });
+  app.post('/api/auth/devices/revoke-others', { preHandler: (app as any).requireUser }, async (req) => {
+    const gone = (db.prepare('SELECT token FROM tokens WHERE user_id=? AND token<>?').all(req.user!.id, req.tokenId) as any[]).map((r) => r.token as string);
+    db.prepare('DELETE FROM tokens WHERE user_id=? AND token<>?').run(req.user!.id, req.tokenId);
+    revoke(gone);
+    auditEvent(db, req, 'session.revoke_others', req.user!.id, req.user!.name, req.user!.id, { count: gone.length });
+    return { revoked: gone.length };
   });
 
   // --- admin: users, roles, invites ---
@@ -143,8 +167,15 @@ export function registerAuth(app: FastifyInstance, db: DB) {
     const body = Role.safeParse(req.body); if (!body.success) return reply.code(400).send({ error: 'role must be admin or user' });
     const id = (req.params as any).id as string;
     if (id === req.user!.id && body.data.role !== 'admin') return reply.code(400).send({ error: 'you cannot demote yourself' });
+    const target = db.prepare('SELECT id,name,role FROM users WHERE id=?').get(id) as any;
+    if (!target) return reply.code(404).send({ error: 'no such user' });
+    if (target.role === 'admin' && body.data.role === 'user' && (db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin'").get() as any).n <= 1) return reply.code(409).send({ error: 'cannot remove the last administrator' });
+    const gone = (db.prepare('SELECT token FROM tokens WHERE user_id=?').all(id) as any[]).map((r) => r.token as string);
     const r = db.prepare('UPDATE users SET role = ? WHERE id = ?').run(body.data.role, id);
     if (!r.changes) return reply.code(404).send({ error: 'no such user' });
+    auditEvent(db, req, 'user.role.changed', req.user!.id, req.user!.name, id, { from: target.role, to: body.data.role });
+    revoke(gone);
+    db.prepare('DELETE FROM tokens WHERE user_id=?').run(id);
     return { ok: true };
   });
   app.delete('/api/users/:id', { preHandler: (app as any).requireAdmin }, async (req, reply) => {
@@ -170,30 +201,33 @@ export function registerAuth(app: FastifyInstance, db: DB) {
     })();
     if (!r.changes) return reply.code(404).send({ error: 'no such user' });
     revoke(gone);
+    auditEvent(db, req, 'user.deleted', req.user!.id, req.user!.name, id, {});
     return { ok: true };
   });
   // Someone forgot their password: an admin gives them a temporary one (their
   // own, or one made here and shown once), signs them out everywhere, and they
   // choose a new one at their next sign-in (must_change_pw). Not for your own
   // account: that is the normal change-password, which asks for the current
-  // one. Roles are untouched. The speakers' tokens stay, as with a change:
-  // they open nothing but streams.
+  // one. Roles are untouched. Every old token, including stream-only speaker
+  // tokens, is revoked on reset.
   const Reset = z.object({ password: z.string().min(8).max(256).optional() });
   app.post('/api/users/:id/password', { preHandler: (app as any).requireAdmin, config: { rateLimit: { max: config.loginRateMax, timeWindow: '1 minute' } } }, async (req, reply) => {
+    if (!passwordLoginEnabled(db)) return reply.code(403).send({ error: 'password login is disabled' });
     const body = Reset.safeParse(req.body ?? {});
     if (!body.success) return reply.code(400).send({ error: 'password must be at least 8 characters' });
     const id = (req.params as any).id as string;
     if (id === req.user!.id) return reply.code(400).send({ error: 'change your own password in Settings' });
     if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) return reply.code(404).send({ error: 'no such user' });
     const password = body.data.password ?? tempPassword();
-    const hash = await argon2.hash(password, { type: argon2.argon2id });
+    const hash = await hashPassword(password);
     const gone = db.transaction(() => {
-      db.prepare('UPDATE users SET pass_hash = ?, must_change_pw = 1 WHERE id = ?').run(hash, id);
-      const g = (db.prepare("SELECT token FROM tokens WHERE user_id = ? AND kind != 'speaker'").all(id) as any[]).map((r) => r.token as string);
-      db.prepare("DELETE FROM tokens WHERE user_id = ? AND kind != 'speaker'").run(id);
+      db.prepare('UPDATE users SET pass_hash = ?, must_change_pw = 1, local_password = 1 WHERE id = ?').run(hash, id);
+      const g = (db.prepare('SELECT token FROM tokens WHERE user_id = ?').all(id) as any[]).map((r) => r.token as string);
+      db.prepare('DELETE FROM tokens WHERE user_id = ?').run(id);
       return g;
     })();
     revoke(gone);
+    auditEvent(db, req, 'user.password.reset', req.user!.id, req.user!.name, id, {});
     app.log.info(`password reset for ${id} by ${req.user!.id}`);
     return { password };
   });
@@ -214,20 +248,24 @@ export function registerAuth(app: FastifyInstance, db: DB) {
     db.prepare("INSERT INTO tokens (token, user_id, device, kind, created, last_seen) VALUES (?, ?, ?, 'household', ?, ?)").run(t, id, device, Date.now(), Date.now());
     return { token: t };
   });
-  app.post('/api/invites', { preHandler: (app as any).requireAdmin }, async () => {
+  app.post('/api/invites', { preHandler: (app as any).requireAdmin }, async (req) => {
     const code = newToken();
-    db.prepare('INSERT INTO kv (k, v) VALUES (?, ?)').run(`invite:${code}`, String(Date.now() + INVITE_TTL));
+    const key = crypto.createHash('sha256').update(code).digest('hex');
+    db.prepare('INSERT INTO kv (k, v) VALUES (?, ?)').run(`invite-hash:${key}`, String(Date.now() + INVITE_TTL));
+    auditEvent(db, req, 'invite.created', req.user!.id, req.user!.name, null, { expiresAt: Date.now() + INVITE_TTL });
     return { code, expires: Date.now() + INVITE_TTL };
   });
   const Register = z.object({ invite: z.string().min(1), username: z.string().regex(/^[a-z0-9_.-]{2,32}$/i, 'letters, digits, . _ - only'), password: z.string().min(8).max(256) });
   app.post('/api/auth/register', { config: { rateLimit: { max: config.loginRateMax, timeWindow: '1 minute' } } }, async (req, reply) => {
+    if (!passwordLoginEnabled(db)) return reply.code(403).send({ error: 'password login is disabled' });
     const body = Register.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message || 'bad request' });
-    const inviteOk = () => { const inv = db.prepare('SELECT v FROM kv WHERE k = ?').get(`invite:${body.data.invite}`) as any; return !!inv && Number(inv.v) >= Date.now(); };
+    const inviteKeys = [`invite-hash:${crypto.createHash('sha256').update(body.data.invite).digest('hex')}`, `invite:${body.data.invite}`];
+    const inviteOk = () => { const inv = db.prepare('SELECT v FROM kv WHERE k IN (?, ?)').get(...inviteKeys) as any; return !!inv && Number(inv.v) >= Date.now(); };
     const nameTaken = () => !!db.prepare('SELECT 1 FROM users WHERE name = ?').get(body.data.username);
     if (!inviteOk()) return reply.code(400).send({ error: 'invite is invalid or expired' });
     if (nameTaken()) return reply.code(409).send({ error: 'that name is taken' });
-    const hash = await argon2.hash(body.data.password, { type: argon2.argon2id });
+    const hash = await hashPassword(body.data.password);
     // Checked again after the hash (another registration may have used the
     // invite or taken the name meanwhile), and the invite used up in the same
     // transaction as the account is made: one invite, one account.
@@ -237,8 +275,9 @@ export function registerAuth(app: FastifyInstance, db: DB) {
       if (!inviteOk()) return 'invite';
       if (nameTaken()) return 'name';
       db.prepare('INSERT INTO users (id, name, pass_hash, role, must_change_pw, created) VALUES (?, ?, ?, ?, 0, ?)').run(id, body.data.username, hash, 'user', Date.now());
-      db.prepare('DELETE FROM kv WHERE k = ?').run(`invite:${body.data.invite}`);
+      db.prepare('DELETE FROM kv WHERE k IN (?, ?)').run(...inviteKeys);
       db.prepare('INSERT INTO tokens (token, user_id, device, kind, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)').run(t, id, 'web', 'web', Date.now(), Date.now());
+      auditEvent(db, req, 'user.registered', id, body.data.username, id, { method: 'invite' });
       return 'ok';
     })();
     if (made === 'invite') return reply.code(400).send({ error: 'invite is invalid or expired' });

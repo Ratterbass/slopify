@@ -54,9 +54,13 @@ describe('auth', () => {
   it('admins promote and demote, never themselves', async () => {
     const me = (await app.inject({ method: 'GET', url: '/api/auth/me', headers: { authorization: `Bearer ${admin}` } })).json();
     expect((await app.inject({ method: 'POST', url: `/api/users/${userIdv}/role`, headers: { authorization: `Bearer ${admin}` }, payload: { role: 'admin' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/users', headers: { authorization: `Bearer ${user}` } })).statusCode).toBe(401); // privilege change revokes old sessions
+    user = (await login('bob', 'bobs password')).json().token;
     expect((await app.inject({ method: 'GET', url: '/api/users', headers: { authorization: `Bearer ${user}` } })).statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: `/api/users/${me.id}/role`, headers: { authorization: `Bearer ${admin}` }, payload: { role: 'user' } })).statusCode).toBe(400);
     expect((await app.inject({ method: 'POST', url: `/api/users/${userIdv}/role`, headers: { authorization: `Bearer ${admin}` }, payload: { role: 'user' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: { authorization: `Bearer ${user}` } })).statusCode).toBe(401);
+    user = (await login('bob', 'bobs password')).json().token;
   });
   it('lists and revokes devices; a token also works as a query param (media URLs)', async () => {
     await login('bob', 'bobs password');
