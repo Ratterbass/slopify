@@ -19,10 +19,18 @@ export function bridgedContainer(hostname = os.hostname(), dockerenv = fs.exists
 export const defaultServerName = (hostname = os.hostname(), bridged = bridgedContainer(hostname)) =>
   bridged ? 'Slopify' : `Slopify on ${hostname.split('.')[0] || 'this server'}`;
 
-// The address speakers fetch audio from: PUBLIC_URL, or this machine's LAN
-// address. Inside a bridged container there is no address worth guessing.
-export function speakerUrl(o: { publicUrl: string; port: number; bridged?: boolean; lan?: string }): string {
-  if (o.publicUrl) return o.publicUrl;
+// The address speakers fetch audio from: SPEAKER_URL, a legacy LAN HTTP
+// PUBLIC_URL, or this machine's LAN address. Inside a bridged container there
+// is no address worth guessing.
+export function speakerUrl(o: { publicUrl: string; speakerUrl?: string; port: number; bridged?: boolean; lan?: string }): string {
+  const explicit = o.speakerUrl?.trim().replace(/\/+$/, '');
+  if (explicit) return explicit;
+  // Preserve old installs that used PUBLIC_URL for a LAN HTTP address, but
+  // don't send DLNA/LinkPlay renderers to a public HTTPS proxy.
+  if (o.publicUrl) {
+    try { if (new URL(o.publicUrl).protocol === 'http:') return o.publicUrl.replace(/\/+$/, ''); }
+    catch { /* malformed URL: fall through to LAN discovery */ }
+  }
   if (o.bridged ?? bridgedContainer()) return '';
   const lan = 'lan' in o ? o.lan : lanAddress();
   return lan ? `http://${lan}:${o.port}` : '';
@@ -45,7 +53,7 @@ export function checkStateDirs(dirs: { name: string; dir: string }[]) {
 
 export type Surroundings = {
   musicDir: string; saveToLibrary: boolean; speakers: boolean; mdns: boolean;
-  publicUrl: string; port: number; bridged?: boolean; lan?: string;
+  publicUrl: string; speakerUrl?: string; port: number; bridged?: boolean; lan?: string;
 };
 
 // Warnings for the log; returns what to change (saveToLibrary off when the
@@ -61,12 +69,12 @@ export function checkSurroundings(s: Surroundings, log: Log): { saveToLibrary: b
     log.warn(`SAVE_TO_LIBRARY=1 but ${s.musicDir} is not writable by uid ${uid()}: lyrics and artwork are kept in the server's own folders instead.`);
     saveToLibrary = false;
   }
-  const url = speakerUrl({ publicUrl: s.publicUrl, port: s.port, bridged, ...('lan' in s ? { lan: s.lan } : {}) });
+  const url = speakerUrl({ publicUrl: s.publicUrl, speakerUrl: s.speakerUrl, port: s.port, bridged, ...('lan' in s ? { lan: s.lan } : {}) });
   if (bridged && s.speakers) log.warn('Speaker discovery needs host networking (network_mode: host); on Docker\'s default network no speakers will be found. Set SPEAKERS=0 to silence this.');
   if (bridged && s.mdns) log.info('On Docker\'s default network the server cannot announce itself; Home Assistant will need its address typed in.');
   if (s.speakers && !bridged) {
-    if (!s.publicUrl && url) log.info(`Speakers will fetch audio from ${url} (set PUBLIC_URL if that address is wrong).`);
-    if (!url) log.warn('No LAN address found for speakers to fetch audio from: set PUBLIC_URL to this server\'s LAN address, e.g. http://192.168.1.10:8080.');
+    if (url) log.info(`Speakers will fetch audio from ${url} (set SPEAKER_URL if that address is wrong).`);
+    if (!url) log.warn('No LAN address found for speakers to fetch audio from: set SPEAKER_URL to this server\'s LAN address, e.g. http://192.168.1.10:8080.');
   }
   return { saveToLibrary, speakerUrl: url };
 }

@@ -34,7 +34,8 @@ On your local network only, never beyond it:
   | SSDP (UPnP) | DLNA renderers (Sonos, HEOS, smart TVs, Kodi), Roku |
   | A sweep of its own /24 every minute, ports 8009, 11000, 7780 and 7781 | Cast devices mDNS missed, BluOS, bridges, TVs running the Slopify TV agent |
 
-- Speakers fetch the audio they play from the server (`PUBLIC_URL`).
+- Speakers fetch the audio they play from the server (`SPEAKER_URL`, normally a
+  plain HTTP address on the trusted home LAN).
 
 The Home Assistant integration talks only to your Slopify server.
 

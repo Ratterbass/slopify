@@ -66,7 +66,7 @@ describe('slopify-speaker transport', () => {
   });
   it('something else pushed to it, with no address to show, is still another app: the player lets go', async () => {
     const reports: any[] = [];
-    const p = new ServerPlayer('u', { db: { prepare: () => ({ get: () => undefined, run: () => {}, all: () => [] }) } as any, discovery: {} as any, publicUrl: 'http://x', token: () => 't', report: (np) => reports.push(np), reportQueue: () => {}, claim: () => {}, log: () => {} }) as any;
+    const p = new ServerPlayer('u', { db: { prepare: () => ({ get: () => undefined, run: () => {}, all: () => [] }) } as any, discovery: {} as any, speakerUrl: 'http://x', token: () => 't', report: (np) => reports.push(np), reportQueue: () => {}, claim: () => {}, log: () => {} }) as any;
     p.device = { id: 'bridge:aa:bb', kind: 'bridge', name: 'Soundbar', model: 'JBL bridge', host: '127.0.0.1', port };
     p.transport = speaker();
     p.queue = [{ Id: 't1', Name: 'Song', Artists: ['A'], RunTimeTicks: 300 * 10000000 }]; p.index = 0; p.duration = 300;

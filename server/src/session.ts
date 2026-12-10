@@ -160,7 +160,7 @@ const wsSend = (ws: WebSocket) => (obj: unknown) => { try { if (ws.readyState ==
 const send = (c: Client, obj: unknown) => c.send(obj);
 const ofUser = (uid: string) => [...clients.values()].filter((c) => c.uid === uid);
 
-export type SessionOptions = { speakers?: boolean; publicUrl?: string; bluosGroups?: 'keep' | 'slopify'; webBuild?: string };
+export type SessionOptions = { speakers?: boolean; speakerUrl?: string; bluosGroups?: 'keep' | 'slopify'; webBuild?: string };
 
 const SpeakerJoin = z.object({ leader: z.string().min(1).max(128), members: z.array(z.string().min(1).max(128)).max(32) });
 const SpeakerUnjoin = z.object({ speaker: z.string().min(1).max(128) });
@@ -342,7 +342,7 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
     const c: Client = { id, uid, name: 'Home speakers', kind: 'server', canPlay: false, net: 'lan', lastSeen: Date.now(), devices: discovery.list(), nowPlaying: null, queue: null, close: () => {}, send: () => {} };
     c.send = (obj: any) => { if (obj?.type === 'command') void c.player?.execute(obj.command); };
     c.player = new ServerPlayer(uid, {
-      db, discovery, publicUrl: opts.publicUrl || '', token: () => speakerToken(uid), log: (m) => app.log.info(m),
+      db, discovery, speakerUrl: opts.speakerUrl || '', token: () => speakerToken(uid), log: (m) => app.log.info(m),
       report: (np) => handle(c, { type: 'nowplaying', nowPlaying: np }),
       groupOf: (id) => groups.groupOf(id),
       scrobble: (trackId, at) => (app as any).scrobbleStart?.(uid, trackId, at),
