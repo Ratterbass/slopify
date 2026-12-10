@@ -15,7 +15,8 @@ vi.mock('./transports.js', () => ({ transportFor: () => next.transport, BluOSTra
 import { ServerPlayer } from './player.js';
 
 const noopDb = { prepare: () => ({ get: () => undefined, run: () => {}, all: () => [] }) } as any;
-const row = (id: string) => ({ Id: id, Name: id, Artists: ['A'], AlbumArtist: 'A', Album: 'B', AlbumId: 'b', RunTimeTicks: 300 * 10000000, ArtistItems: [], AlbumArtists: [], UserData: { IsFavorite: false }, _queued: false });
+let entrySeq = 0;
+const row = (id: string) => ({ Id: id, Name: id, Artists: ['A'], AlbumArtist: 'A', Album: 'B', AlbumId: 'b', RunTimeTicks: 300 * 10000000, ArtistItems: [], AlbumArtists: [], UserData: { IsFavorite: false }, _queued: false, _entryId: `entry-${++entrySeq}`, _origin: null });
 
 // A Cast speaker that plays whatever it is told; status is pluggable.
 function speaker(calls: string[], status: () => Promise<any> = async () => ({ playing: true, state: 'PLAYING', position: 0, duration: 300, volume: 50 })) {
@@ -57,6 +58,108 @@ describe('autoplay at the end of the queue', () => {
 });
 
 describe('shuffle and queue edits', () => {
+  it('stacks play-next entries in choice order and keeps them ahead of shuffle', async () => {
+    const p = player();
+    await p.execute({ action: 'play', trackIds: ['a', 'b', 'c', 'd'], index: 0 });
+    await p.execute({ action: 'playNext', trackIds: ['x', 'y'] });
+    await p.execute({ action: 'playNext', trackIds: ['z'] });
+    expect(ids(p.queue).slice(0, 4)).toEqual(['a', 'x', 'y', 'z']);
+    expect(p.queue.slice(1, 4).every((t: any) => t._origin === 'play_next')).toBe(true);
+    await p.execute({ action: 'setShuffle', mode: 'on' });
+    expect(ids(p.queue).slice(0, 4)).toEqual(['a', 'x', 'y', 'z']);
+    await p.stopAll();
+  });
+  it('plays next entries before repeat-all wraps the queue', async () => {
+    const p = player();
+    await p.execute({ action: 'play', trackIds: ['a', 'b'], index: 0 });
+    await p.execute({ action: 'setRepeat', mode: 'all' });
+    await p.execute({ action: 'playNext', trackIds: ['x'] });
+    await p.execute({ action: 'next' });
+    expect(p.current.Id).toBe('x');
+    await p.execute({ action: 'next' });
+    expect(p.current.Id).toBe('b');
+    await p.execute({ action: 'next' });
+    expect(p.current.Id).toBe('a');
+    await p.stopAll();
+  });
+  it('manual next honors play-next while repeat-one only repeats on automatic advance', async () => {
+    const p = player();
+    await p.execute({ action: 'play', trackIds: ['a', 'b'], index: 0 });
+    await p.execute({ action: 'setRepeat', mode: 'one' });
+    await p.execute({ action: 'playNext', trackIds: ['x'] });
+    await p.execute({ action: 'next' });
+    expect(p.current.Id).toBe('x');
+    await p.next(true);
+    expect(p.current.Id).toBe('x');
+    await p.stopAll();
+  });
+  it('serializes simultaneous play-next actions from two controls in arrival order', async () => {
+    const p = player();
+    await p.execute({ action: 'play', trackIds: ['a', 'b'], index: 0 });
+    await Promise.all([p.execute({ action: 'playNext', trackIds: ['first'] }), p.execute({ action: 'playNext', trackIds: ['second'] })]);
+    expect(ids(p.queue).slice(0, 3)).toEqual(['a', 'first', 'second']);
+    await p.stopAll();
+  });
+  it('treats a retried add command as the same occurrences but keeps distinct duplicate tracks', async () => {
+    const p = player();
+    await p.execute({ action: 'play', trackIds: ['a'], index: 0 });
+    const command = { action: 'playNext', trackIds: ['b', 'b'], entryIds: ['occurrence-1', 'occurrence-2'] };
+    await p.execute(command);
+    await p.execute(command);
+    expect(ids(p.queue)).toEqual(['a', 'b', 'b']);
+    expect(new Set(p.queue.map((t: any) => t._entryId)).size).toBe(3);
+    await p.stopAll();
+  });
+  it('moves a queued occurrence by entry ID and permits duplicate tracks', async () => {
+    const p = player();
+    await p.execute({ action: 'play', trackIds: ['a', 'b', 'b', 'c'], index: 0 });
+    const secondB = p.queue[2]._entryId;
+    await p.execute({ action: 'moveToNext', entryId: secondB });
+    expect(ids(p.queue).slice(0, 3)).toEqual(['a', 'b', 'b']);
+    expect(p.queue[1]._entryId).toBe(secondB);
+    expect(p.queue[2]._entryId).not.toBe(secondB);
+    await p.stopAll();
+  });
+  it('appends to an empty queue without starting playback, and play-entry preserves the rest', async () => {
+    const p = player();
+    await p.execute({ action: 'enqueue', trackIds: ['a', 'b', 'c'] });
+    expect(ids(p.queue)).toEqual(['a', 'b', 'c']);
+    expect(p.playing).toBe(false);
+    p.playing = true;
+    const target = p.queue[2]._entryId;
+    await p.execute({ action: 'playEntry', entryId: target });
+    expect(ids(p.queue)).toEqual(['a', 'b', 'c']);
+    expect(p.index).toBe(2);
+    await p.stopAll();
+  });
+  it('appends new queue entries after the full existing context', async () => {
+    const p = player();
+    await p.execute({ action: 'play', trackIds: ['current', 'context-1', 'context-2'], index: 0 });
+    await p.execute({ action: 'enqueue', trackIds: ['added-1'] });
+    await p.execute({ action: 'enqueue', trackIds: ['added-2'] });
+    expect(ids(p.queue)).toEqual(['current', 'context-1', 'context-2', 'added-1', 'added-2']);
+    await p.stopAll();
+  });
+  it('removing the current entry advances to the following entry and empties cleanly', async () => {
+    const p = player();
+    await p.execute({ action: 'play', trackIds: ['a', 'b'], index: 0 });
+    const current = p.queue[0]._entryId;
+    await p.execute({ action: 'removeEntry', entryId: current });
+    expect(p.current.Id).toBe('b');
+    await p.execute({ action: 'removeEntry', entryId: p.queue[0]._entryId });
+    expect(p.queue).toHaveLength(0);
+    expect(p.index).toBe(-1);
+    await p.stopAll();
+  });
+  it('removing the last current entry clears prior history instead of exposing it as upcoming', async () => {
+    const p = player();
+    await p.execute({ action: 'play', trackIds: ['history-1', 'history-2', 'current'], index: 2 });
+    await p.execute({ action: 'removeEntry', entryId: p.current._entryId });
+    expect(p.queue).toHaveLength(0);
+    expect(p.index).toBe(-1);
+    expect(p.playing).toBe(false);
+    await p.stopAll();
+  });
   it('turning shuffle off keeps songs added and leaves out songs removed while it was on', async () => {
     const p = player();
     await p.execute({ action: 'play', trackIds: ['a', 'b', 'c', 'd'], index: 0 });

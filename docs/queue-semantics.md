@@ -1,0 +1,68 @@
+# Queue operations
+
+Each occurrence in a queue has an `_entryId`. Track IDs may repeat; queue edits
+that operate on a specific occurrence use `_entryId`, not a list position. The
+queue remains owned by the active player (browser, native client, or server
+speaker); account session messages publish its latest snapshot to the other
+devices. Commands are routed over the existing authenticated `/api/ws` channel
+to that active player.
+
+## Ordering and playback
+
+- **Add to queue** appends to the end of the current queue in selection order.
+  On an empty queue it creates a
+  paused queue and does not start audio.
+- **Play next** inserts after the current entry and after earlier Play next
+  entries. Entries are marked `_origin: "play_next"`; that marker is removed
+  when the entry starts. With shuffle enabled, these entries remain in their
+  selected order and play before the shuffled context resumes.
+- **Move to next** moves an existing occurrence to the same boundary. If it is
+  already immediately next, it is unchanged.
+- **Play now** starts the selected occurrence and retains earlier entries as
+  queue history and later entries as upcoming items.
+- **Remove** uses the occurrence ID. Removing the playing entry advances to
+  the next entry; if none follows, playback stops and the queue is cleared so
+  old history is not mistaken for upcoming tracks.
+- Repeat one continues to replay the current entry. Repeat all resumes its
+  existing wrap behavior after the Play next entries and normal upcoming queue.
+- Duplicate tracks are allowed. The speaker rejects additions that exceed the
+  5,000-entry queue limit.
+
+Undo for a just-added batch removes those exact occurrence IDs. Undo for a
+removed row restores its occurrence at the prior position, clamped to the
+current queue length. These are queue edits; they do not reverse audio already
+heard.
+
+## Realtime commands
+
+The authenticated WebSocket `command` envelope supports `playNext` and
+`enqueue` with `trackIds` and optional `entryIds`, plus `moveToNext` and
+`playEntry` with `entryId`, `removeEntry` with `entryId`, `removeEntries` with
+`entryIds`, and `restoreEntry` with a slim `entry` and target `index`. The
+active player reports a queue snapshot, including occurrence IDs and origin
+markers, through the existing queue message. Older index-based `queueRemove`,
+`queueMove`, and `skipTo` commands remain supported for compatibility.
+
+The server serializes commands for its speaker player and broadcasts resulting
+snapshots. Browser and native playback still serialize mutations in the active
+client's player implementation; the server does not independently mutate a
+browser/native audio queue while that client is offline. Native menu actions
+and local Play next/Add to queue ordering are updated, and the library retains
+its existing swipe-to-add gesture. Native occurrence IDs are not included in
+the session protocol yet, so stable-ID queue editing and queue-row swipe
+actions remain follow-up work for those native UI models.
+
+## Manual device checks
+
+- iOS Safari and installed PWA: horizontal row actions, left-edge back-swipe,
+  vertical scroll, haptics, and the play-bar share button.
+- Android Chrome: swipe thresholds, vibration, drag-handle reorder, and queue
+  state updates from another device.
+- Desktop: mouse context menus, Enter on a focused queue row, double-click to
+  play, and Undo after add/remove.
+
+The web command channel is fire-and-forget today. The active speaker queue
+serializes the edits and publishes a reconciled snapshot, but it does not yet
+acknowledge failed commands to the initiating browser; queue-limit and offline
+errors are therefore logged or shown only after a state reconciliation. A
+request/ack protocol is needed for fully reliable optimistic rollback.

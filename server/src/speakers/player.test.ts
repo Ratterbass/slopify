@@ -345,15 +345,16 @@ describe('phone volume buttons and lock-screen play/pause', () => {
 });
 
 describe('add to queue on a speaker', () => {
-  const r = (id: string, queued = false) => ({ ...row, Id: id, _queued: queued });
-  it('goes behind songs already added, ahead of the rest of the context', async () => {
+  let entrySeq = 0;
+  const r = (id: string, queued = false) => ({ ...row, Id: id, _queued: queued, _entryId: `queue-test-${++entrySeq}`, _origin: queued ? 'add_to_queue' : null });
+  it('appends after the current queue context in order', async () => {
     const p = player();
     p.rowsFor = (ids: string[]) => ids.map((id) => r(id));
     p.queue = [r('now'), r('ctx1'), r('ctx2')]; p.index = 0;
     await p.execute({ action: 'enqueue', trackIds: ['a'] });
     await p.execute({ action: 'enqueue', trackIds: ['b'] });
     await p.execute({ action: 'enqueue', trackIds: ['c'] });
-    expect(p.queue.map((t: any) => t.Id)).toEqual(['now', 'a', 'b', 'c', 'ctx1', 'ctx2']);
+    expect(p.queue.map((t: any) => t.Id)).toEqual(['now', 'ctx1', 'ctx2', 'a', 'b', 'c']);
   });
   it('a transfer keeps the sender\'s queued marks, so later adds still line up', () => {
     const p = custom();

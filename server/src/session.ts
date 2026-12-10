@@ -42,7 +42,7 @@ type Client = { id: string; uid: string; name: string; kind: string; form?: stri
 export const Event = z.object({
   type: z.enum(['play', 'pause', 'toggle', 'seek', 'next', 'previous', 'queue', 'transfer', 'progress', 'stop']),
   ts: z.number(), positionMs: z.number().optional(), trackId: z.string().optional(), queue: z.array(z.string()).max(5000).optional(),
-  index: z.number().int().optional(), to: z.string().optional(), device: z.object({ id: z.string(), name: z.string(), kind: z.string() }).nullable().optional(), playing: z.boolean().optional(),
+  index: z.number().int().optional(), entryId: z.string().optional(), queueIndex: z.number().int().optional(), to: z.string().optional(), device: z.object({ id: z.string(), name: z.string(), kind: z.string() }).nullable().optional(), playing: z.boolean().optional(),
 });
 export type SessionEvent = z.infer<typeof Event>;
 
@@ -112,7 +112,10 @@ export function applyEvent(s: Session, e: SessionEvent, from: string, now: numbe
     if (s.active !== from || e.ts < s.lastEventTs) return { changed: false };
     if (typeof e.positionMs === 'number') { s.positionMs = e.positionMs; s.anchorAt = e.ts; }
     if (typeof e.playing === 'boolean') s.playing = e.playing;
-    if (e.trackId && e.trackId !== s.trackId) { s.trackId = e.trackId; s.index = s.queue.indexOf(e.trackId); }
+    if (e.trackId && e.trackId !== s.trackId) s.trackId = e.trackId;
+    if (e.entryId && s.queueItems?.length) { const i = s.queueItems.findIndex((t: any) => t?._entryId === e.entryId); if (i >= 0) s.index = i; }
+    else if (Number.isInteger(e.queueIndex) && s.queue[e.queueIndex!] === s.trackId) s.index = e.queueIndex!;
+    else if (e.trackId) s.index = s.queue.indexOf(e.trackId);
     return { changed: true };
   }
   if (e.ts < s.lastEventTs) return { changed: false, reason: 'stale' }; // newest wins
@@ -521,7 +524,9 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
         if (me.queue && JSON.stringify(me.queue).length > QUEUE_MAX_BYTES) { app.log.warn(`oversize queue from ${me.name} dropped`); me.queue = null; break; }
         if (me.queue && (!s.active || s.active === me.id)) {
           const ids = me.queue.map((t: any) => t?.Id).filter((x: any) => typeof x === 'string');
-          const idx = s.trackId ? ids.indexOf(s.trackId) : -1;
+          const entryAt = typeof me.nowPlaying?.entryId === 'string' ? me.queue.findIndex((t: any) => t?._entryId === me.nowPlaying.entryId) : -1;
+          const reportedAt = Number.isInteger(me.nowPlaying?.queueIndex) && ids[me.nowPlaying.queueIndex] === me.nowPlaying?.itemId ? me.nowPlaying.queueIndex : -1;
+          const idx = entryAt >= 0 ? entryAt : reportedAt >= 0 ? reportedAt : (s.trackId ? ids.indexOf(s.trackId) : -1);
           s.queue = ids; s.queueItems = me.queue; s.index = idx; s.rev++; s.updatedAt = now; saveSession(db, me.uid, s, log);
           warmAhead(me, ids, idx);
         }
@@ -562,9 +567,9 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
           const sm = sessionMsg(s); if (sm) for (const c of ofUser(me.uid)) if (c.id !== me.id) send(c, sm);
         }
         if (np && s.active === me.id) {
-          applyEvent(s, { type: 'progress', ts: now, positionMs: Math.max(0, Math.round((Number(np.position) || 0) * 1000)), playing: !!np.playing, trackId: typeof np.itemId === 'string' ? np.itemId : undefined }, me.id, now);
+          applyEvent(s, { type: 'progress', ts: now, positionMs: Math.max(0, Math.round((Number(np.position) || 0) * 1000)), playing: !!np.playing, trackId: typeof np.itemId === 'string' ? np.itemId : undefined, entryId: typeof np.entryId === 'string' ? np.entryId : undefined, queueIndex: Number.isInteger(np.queueIndex) ? np.queueIndex : undefined }, me.id, now);
           s.nowPlaying = np; s.device = np.device && typeof np.device === 'object' ? { id: String(np.device.id ?? ''), name: String(np.device.name ?? ''), kind: String(np.device.kind ?? '') } : s.device;
-          if (me.queue) { if (s.queueItems !== me.queue) { s.queueItems = me.queue; s.queue = me.queue.map((t: any) => t?.Id).filter((x: any) => typeof x === 'string'); } s.index = s.trackId ? s.queue.indexOf(s.trackId) : -1; }
+          if (me.queue) { if (s.queueItems !== me.queue) { s.queueItems = me.queue; s.queue = me.queue.map((t: any) => t?.Id).filter((x: any) => typeof x === 'string'); } const at = typeof np.entryId === 'string' ? me.queue.findIndex((t: any) => t?._entryId === np.entryId) : -1; const ri = Number.isInteger(np.queueIndex) && s.queue[np.queueIndex] === np.itemId ? np.queueIndex : -1; s.index = at >= 0 ? at : ri >= 0 ? ri : (s.trackId ? s.queue.indexOf(s.trackId) : -1); }
           s.updatedAt = now; saveSession(db, me.uid, s, log);
           if (np.itemId !== me._lastWarmFor) { me._lastWarmFor = np.itemId; warmAhead(me, s.queue, s.index); }
         }

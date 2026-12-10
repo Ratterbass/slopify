@@ -10,10 +10,11 @@ import { mixFor, tracksByIds } from '../library.js';
 import type { Discovery, Speaker } from './discovery.js';
 import { BluOSTransport, transportFor, type Transport } from './transports.js';
 import { playSrc } from '../playsrc.js';
+import { randomUUID } from 'node:crypto';
 
 const NAV = new Set(['next', 'previous', 'skipTo']);
 
-type Row = { Id: string; Name: string; Artists: string[]; AlbumArtist: string; Album: string; AlbumId: string; RunTimeTicks: number; ArtistItems: { Id: string; Name: string }[]; AlbumArtists: { Id: string; Name: string }[]; UserData: { IsFavorite: boolean }; _queued: boolean; _codec?: string | null };
+type Row = { Id: string; Name: string; Artists: string[]; AlbumArtist: string; Album: string; AlbumId: string; RunTimeTicks: number; ArtistItems: { Id: string; Name: string }[]; AlbumArtists: { Id: string; Name: string }[]; UserData: { IsFavorite: boolean }; _queued: boolean; _entryId: string; _origin?: string | null; _codec?: string | null };
 // The codec as the scanner stores it (music-metadata's names: "FLAC",
 // "MPEG 1 Layer 3", "MPEG-4/AAC", "ALAC", "Vorbis", "Opus", "PCM"...) to the
 // type a speaker is told. A plain lookup of "mp3"/"aac" missed most of them,
@@ -105,7 +106,7 @@ export class ServerPlayer {
     return tracksByIds(this.d.db, ids).map((t: any) => ({
       Id: t.id, Name: t.title, Artists: t.artists, AlbumArtist: t.albumArtist, Album: t.album, AlbumId: t.albumId, RunTimeTicks: t.durationMs * 10000,
       ArtistItems: t.artists.map((n: string, i: number) => ({ Id: t.artistIds[i], Name: n })).filter((a: any) => a.Id), AlbumArtists: t.artistIds[0] ? [{ Id: t.artistIds[0], Name: t.albumArtist }] : [],
-      UserData: { IsFavorite: !!this.d.db.prepare('SELECT 1 FROM likes WHERE user_id = ? AND track_id = ?').get(this.uid, t.id) }, _queued: false, _codec: t.codec,
+      UserData: { IsFavorite: !!this.d.db.prepare('SELECT 1 FROM likes WHERE user_id = ? AND track_id = ?').get(this.uid, t.id) }, _queued: false, _entryId: randomUUID(), _origin: null, _codec: t.codec,
     }));
   }
   // Carry the sender's "added to queue" marks over (flags line up with ids;
@@ -131,7 +132,7 @@ export class ServerPlayer {
     return {
       itemId: t.Id, title: t.Name, artist: t.Artists?.join(', ') || t.AlbumArtist || '', album: t.Album || null, artUrl: this.url(`/api/image/${t.AlbumId || t.Id}?size=128`),
       albumId: t.AlbumId || null, artistId: t.ArtistItems?.[0]?.Id || null, artists: t.ArtistItems || [], liked: !!t.UserData?.IsFavorite,
-      device: { id: this.device.id, kind: this.device.kind, name: [this.device, ...this.members].map((d) => d.name).join(' + '), members: this.members.map((d) => d.id) }, queueIndex: this.index,
+      device: { id: this.device.id, kind: this.device.kind, name: [this.device, ...this.members].map((d) => d.name).join(' + '), members: this.members.map((d) => d.id) }, queueIndex: this.index, entryId: t._entryId,
       playing: this.playing, held: this.playing && this.held, position: Math.max(0, this.position), duration: this.duration || t.RunTimeTicks / 10000000, volume: this.volume ?? 100, repeat: this.repeat, shuffle: this.shuffle, at: Date.now(),
     };
   }
@@ -182,14 +183,74 @@ export class ServerPlayer {
     try {
       if (a === 'transfer') await this.transfer(cmd);
       else if (a === 'play') await this.play(cmd);
-      else if (a === 'enqueue') {
-        // Like Spotify (and the web player): after what is playing, behind
-        // anything already added this way, ahead of the rest of the context.
-        const rows = this.rowsFor(cmd.trackIds || []).map((r) => ({ ...r, _queued: true }));
-        let at = this.index + 1;
-        while (at < this.queue.length && this.queue[at]?._queued) at += 1;
+      else if (a === 'enqueue' || a === 'playNext') {
+        // Play next stacks after prior play-next entries; ordinary queue adds
+        // append after the complete existing queue.
+        const origin = a === 'playNext' ? 'play_next' : 'add_to_queue';
+        const existing = new Set(this.queue.map((r) => r._entryId));
+        const seen = new Set<string>();
+        const rows = this.rowsFor(cmd.trackIds || []).map((r, i) => ({ ...r, _entryId: String(cmd.entryIds?.[i] || r._entryId), _queued: true, _origin: origin }))
+          // A retried command carries the same occurrence IDs. Ignore those
+          // IDs if already applied, while allowing repeated tracks with
+          // distinct IDs as separate queue entries.
+          .filter((r) => { if (existing.has(r._entryId) || seen.has(r._entryId)) return false; seen.add(r._entryId); return true; });
+        if (!rows.length) return;
+        if (this.queue.length + rows.length > 5000) { this.d.log(`speaker queue limit reached (${this.queue.length}/5000)`); return; }
+        let at = a === 'playNext' ? this.index + 1 : this.queue.length;
+        if (a === 'playNext') while (at < this.queue.length && this.queue[at]?._origin === 'play_next') at += 1;
         this.queue.splice(at, 0, ...rows); this.keepOriginal(rows); this.d.reportQueue(this.queue);
         await this.armNext();
+      }
+      else if (a === 'moveToNext') {
+        const from = this.queue.findIndex((r) => r._entryId === cmd.entryId);
+        if (from > this.index && from !== this.index + 1) {
+          const [entry] = this.queue.splice(from, 1); entry._queued = true; entry._origin = 'play_next';
+          let at = this.index + 1; while (at < this.queue.length && this.queue[at]?._origin === 'play_next') at += 1;
+          this.queue.splice(at, 0, entry); this.keepOriginal(); this.d.reportQueue(this.queue); await this.armNext();
+        }
+      }
+      else if (a === 'moveEntry' && typeof cmd.entryId === 'string') {
+        const from = this.queue.findIndex((r) => r._entryId === cmd.entryId), to = Number(cmd.index);
+        if (from > this.index && Number.isInteger(to) && to > this.index && from !== to) {
+          const [entry] = this.queue.splice(from, 1); entry._origin = cmd.origin || null; entry._queued = Boolean(entry._origin);
+          this.queue.splice(Math.max(this.index + 1, Math.min(to, this.queue.length)), 0, entry);
+          this.keepOriginal(); this.d.reportQueue(this.queue); await this.armNext();
+        }
+      }
+      else if (a === 'playEntry') {
+        const at = this.queue.findIndex((r) => r._entryId === cmd.entryId);
+        if (at >= 0) await this.skipTo(at);
+      }
+      else if (a === 'removeEntry') {
+        const i = this.queue.findIndex((r) => r._entryId === cmd.entryId);
+        if (i >= 0) {
+          const wasCurrent = i === this.index;
+          this.queue.splice(i, 1);
+          if (i < this.index) this.index--;
+          if (wasCurrent) {
+            if (this.current) await this.skipTo(this.index);
+            else { this.queue = []; this.original = []; this.index = -1; await this.transport?.stop().catch(() => {}); this.setPos(0, false); this.report(); }
+          } else this.report();
+          this.keepOriginal(); this.d.reportQueue(this.queue); await this.armNext();
+        }
+      }
+      else if (a === 'removeEntries' && Array.isArray(cmd.entryIds)) {
+        let currentWasRemoved = false;
+        for (const id of [...new Set(cmd.entryIds.filter((x: any) => typeof x === 'string'))]) {
+          const i = this.queue.findIndex((r) => r._entryId === id); if (i < 0) continue;
+          const current = i === this.index; currentWasRemoved ||= current; this.queue.splice(i, 1); if (i < this.index) this.index--;
+          if (current) { if (this.current) await this.skipTo(this.index); else { this.index = -1; await this.transport?.stop().catch(() => {}); this.setPos(0, false); } }
+        }
+        if (currentWasRemoved && !this.current) { this.queue = []; this.original = []; this.index = -1; this.setPos(0, false); }
+        this.keepOriginal(); this.d.reportQueue(this.queue); this.report(); await this.armNext();
+      }
+      else if (a === 'restoreEntry' && cmd.entry?.Id && typeof cmd.entry?._entryId === 'string') {
+        if (this.queue.length >= 5000 || this.queue.some((r) => r._entryId === cmd.entry._entryId)) return;
+        const [row] = this.rowsFor([String(cmd.entry.Id)]); if (!row) return;
+        row._entryId = cmd.entry._entryId; row._origin = cmd.entry._origin || null; row._queued = Boolean(cmd.entry._queued);
+        const at = Math.max(0, Math.min(Number(cmd.index) || 0, this.queue.length));
+        this.queue.splice(at, 0, row); if (at <= this.index) this.index++;
+        this.keepOriginal(); this.d.reportQueue(this.queue); this.report(); await this.armNext();
       }
       else if (a === 'queueRemove') { const i = cmd.index | 0; if (i !== this.index && this.queue[i]) { this.queue.splice(i, 1); if (i < this.index) this.index--; this.keepOriginal(); this.d.reportQueue(this.queue); this.report(); await this.armNext(); } }
       else if (a === 'queueMove') { const from = cmd.from | 0, to = cmd.to | 0; if (this.queue[from] && this.queue[to]) { const [m] = this.queue.splice(from, 1); this.queue.splice(to, 0, m); const cur = this.current; this.index = Math.max(0, this.queue.indexOf(cur as Row)); this.keepOriginal(); this.d.reportQueue(this.queue); this.report(); await this.armNext(); } }
@@ -224,9 +285,9 @@ export class ServerPlayer {
     this.original = this.original.filter((t) => left.has(t));
     if (!added.length) return;
     const cur = this.current;
-    let at = cur ? this.original.indexOf(cur) + 1 : this.original.length;
+    let at = added[0]?._origin === 'add_to_queue' ? this.original.length : cur ? this.original.indexOf(cur) + 1 : this.original.length;
     if (at <= 0) at = this.original.length;
-    while (at < this.original.length && this.original[at]?._queued) at += 1;
+    if (added[0]?._origin === 'play_next') while (at < this.original.length && this.original[at]?._origin === 'play_next') at += 1;
     this.original.splice(at, 0, ...added);
   }
   // Another client hands its session over: its queue, playhead, and the speaker to use.
@@ -421,6 +482,7 @@ export class ServerPlayer {
   }
   private async start(t: Row, startAt: number, play: boolean) {
     if (!this.transport || !t) return;
+    t._origin = null; t._queued = false;
     this.armedNextId = null;
     this.parked = false;
     this.coalesced = false;
@@ -680,8 +742,12 @@ export class ServerPlayer {
   private setShuffle(mode: 'off' | 'on') {
     this.shuffle = mode;
     const cur = this.current;
-    if (mode === 'on') { const rest = this.queue.filter((t) => t !== cur); this.queue = cur ? [cur, ...shuffled(rest)] : shuffled(rest); this.index = cur ? 0 : -1; }
-    else if (this.original.length) { this.queue = [...this.original]; this.index = cur ? Math.max(0, this.queue.findIndex((t) => t.Id === cur.Id)) : -1; }
+    if (mode === 'on') {
+      const rest = this.queue.filter((t) => t !== cur), forced = rest.filter((t) => t._origin === 'play_next');
+      this.queue = cur ? [cur, ...forced, ...shuffled(rest.filter((t) => t._origin !== 'play_next'))] : shuffled(rest);
+      this.index = cur ? 0 : -1;
+    }
+    else if (this.original.length) { this.queue = [...this.original]; this.index = cur ? Math.max(0, this.queue.findIndex((t) => t._entryId === cur._entryId)) : -1; }
     this.d.reportQueue(this.queue); this.report();
   }
   // Another client took the session over: silence the speaker, keep the queue.
