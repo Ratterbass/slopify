@@ -36,48 +36,16 @@ export function usePhone() {
   return phone;
 }
 
-// Share a song, album or artist: a link that opens it in Slopify for anyone
-// with an account here (/?album=<id>, /?artist=<id>, /?track=<id>; App opens
-// it after sign-in). Phones get the system share sheet, desktops a copied
-// link and a toast. Playlists are not shareable: they would need permissions.
-// Links others open: in the phone app, the server's main address (the page
-// may be on its home-network one, which means nothing to anyone else).
+// Old authenticated deep links remain available for native-client compatibility.
+// Current web share actions create expiring public tokens through ShareDialog.
 export const linkBase = () => String(window.slopifyShell?.main || window.location.origin).replace(/\/+$/, '');
 export const shareUrl = (kind, id) => { const u = new URL(`${linkBase()}/`); u.searchParams.set(kind, id); return u.toString(); };
 export async function shareItem({ kind, id, title, by }) {
   const session = loadSession();
-  const toast = (m) => window.dispatchEvent(new CustomEvent('slopify:toast', { detail: m }));
-  if (!session?.token || !['track', 'album', 'playlist'].includes(kind)) { toast(t('Sign in to create a share')); return; }
-  // Keep the first action quick while offering a bounded default. The My
-  // shares screen can adjust expiry and permissions after creation.
-  const daysText = window.prompt(t('Share link lifetime in days (1–365)'), '7');
-  if (daysText == null) return;
-  const days = Math.max(1, Math.min(365, Number(daysText) || 7));
-  const download = window.confirm(t('Allow downloads for this share?'));
-  const original = window.confirm(t('Allow original quality for this share?'));
-  const password = window.prompt(t('Optional share password (leave blank for none)'), '') || null;
-  const description = window.prompt(t('Optional description shown with the shared music'), '') || null;
-  const playsText = window.prompt(t('Optional maximum number of plays (leave blank for unlimited)'), '');
-  const maxPlays = playsText?.trim() ? Math.max(1, Number(playsText) || 1) : null;
-  const r = await fetch(`${String(session.baseUrl || '').replace(/\/+$/, '')}/api/shares`, {
-    method: 'POST', headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ resourceType: kind, resourceId: id, expiresAt: Date.now() + days * 86400000, allowDownload: download, allowOriginal: original, password, description, maxPlays }),
-  });
-  if (!r.ok) { toast(t('Could not create the share')); return; }
-  const share = await r.json();
-  const url = share.url?.startsWith('http') ? share.url : `${linkBase()}${share.url || share.path}`;
-  try {
-    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-    if (coarse && navigator.share) { await navigator.share({ title: by ? `${title} — ${by}` : title, url }); return; }
-  } catch (e) {
-    if (e?.name === 'AbortError') return; // The user dismissed the share sheet.
+  if (!session?.token || !['track', 'album', 'playlist'].includes(kind)) {
+    window.dispatchEvent(new CustomEvent('slopify:toast', { detail: t('Sign in to create a share') })); return;
   }
-  try { await navigator.clipboard.writeText(url); toast(t('Link copied')); }
-  catch {
-    // Sharing can fail on insecure LAN origins or in embedded webviews. Keep
-    // the successful server-created link available for manual copying.
-    if (window.prompt(t('Copy this share link'), url) === null) toast(t('Could not copy the link'));
-  }
+  window.dispatchEvent(new CustomEvent('slopify:share-request', { detail: { kind, id, title, by } }));
 }
 
 export const PlayGlyph = ({ size = 20 }) => (

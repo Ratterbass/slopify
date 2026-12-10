@@ -216,6 +216,17 @@ export function releaseType(album) {
   return N_('Album');
 }
 
+function ShareDefaultsSettings({ prefs, onUpdatePrefs }) {
+  const value = { expiryDays: 7, allowDownload: false, allowOriginal: false, showSharedBy: true, maxPlays: null, ...(prefs?.shareDefaults || {}) };
+  const put = (key, v) => onUpdatePrefs({ shareDefaults: { ...value, [key]: v } });
+  return <>
+    <div className="settings-field"><label>{t('Default link expiry')}</label><select value={value.expiryDays} onChange={(e) => put('expiryDays', Number(e.target.value))}><option value="1">{t('1 day')}</option><option value="7">{t('7 days')}</option><option value="30">{t('30 days')}</option><option value="90">{t('90 days')}</option><option value="365">{t('365 days')}</option></select></div>
+    <div className="settings-field"><label>{t('Default play limit')}</label><input className="settings-input" type="number" min="1" value={value.maxPlays ?? ''} placeholder={t('Unlimited')} onChange={(e) => put('maxPlays', e.target.value ? Number(e.target.value) : null)} /></div>
+    {[['allowDownload', t('Allow downloads by default')], ['allowOriginal', t('Allow original quality by default')], ['showSharedBy', t('Show “shared by” on public links')]].map(([key, label]) => <label className="share-setting-check" key={key}><input type="checkbox" checked={!!value[key]} onChange={(e) => put(key, e.target.checked)} />{label}</label>)}
+    <p className="settings-hint">{t('New share links use these settings in Slopify and native apps. Explicit choices when sharing take precedence.')}</p>
+  </>;
+}
+
 export default function Library({
   jf, player, view, albums, artists, playlists, detail, setDetail, query, setQuery,
   onLike, onAddTo, onNewPlaylist, onRemoveFromPlaylist, onReorder, onOpenPlaylist, onOpenLiked, likedCount,
@@ -883,6 +894,9 @@ export default function Library({
               <span className="setrow-text"><b>{t('Shuffle All size')}</b><small>{shuffleSizeLabel(allSize)}</small></span><Chev />
             </button>
 
+            <h2>{t('Sharing')}</h2>
+            <ShareDefaultsSettings prefs={prefs} onUpdatePrefs={onUpdatePrefs} />
+
             <h2>{t('Scrobbling')}</h2>
             <button className="setrow" onClick={() => setSettingsSub('scrobbling')}>
               <span className="setrow-text"><b>{t('Scrobbling')}</b><small>{cur.token ? (cur.user ? t('On, as {user}', { user: cur.user }) : t('On, as your account')) : t('Off')}</small></span>
@@ -976,6 +990,11 @@ export default function Library({
                   <div className="settings-hint">{t('Profile picture is stored on your account and shows on every device.')}</div>
                 </div>
               </div>
+            </section>
+
+            <section className="settings-section">
+              <h2>{t('Sharing')}</h2>
+              <ShareDefaultsSettings prefs={prefs} onUpdatePrefs={onUpdatePrefs} />
             </section>
 
             <section className="settings-section">
@@ -1390,6 +1409,7 @@ export default function Library({
               lead ? { label: t('Go to artist'), icon: MI.artist, offline: true, onClick: () => onOpenArtistById(lead.Id) } : null,
               kind === 'Album' ? { label: item.UserData?.IsFavorite ? t('Remove from Your Library') : t('Save to Your Library'), icon: item.UserData?.IsFavorite ? MI.heartOn : MI.heart, onClick: () => onFollowAlbum?.(item, !item.UserData?.IsFavorite) } : null,
               kind === 'Album' ? { label: t('Share'), icon: MI.share, onClick: () => shareItem({ kind: 'album', id: item.Id, title: item.Name, by: lead?.Name }) } : null,
+              isPlaylist && !isLiked && !item._mix && tracks.length ? { label: t('Share'), icon: MI.share, onClick: () => shareItem({ kind: 'playlist', id: item.Id, title: item.Name }) } : null,
               // Kept for offline (api/offline.js): the same actions as the header's download button.
               ...(dl ? [
                 dl.held
