@@ -1,8 +1,17 @@
 // Everything the container needs, from the environment. Defaults are the
 // homelab defaults: mount your music at /music, keep state in /data.
 import path from 'node:path';
+import fs from 'node:fs';
 
 const env = (k: string, d: string) => process.env[k] ?? d;
+const secret = (k: string, d = '') => {
+  const file = process.env[`${k}_FILE`];
+  if (file) {
+    try { return fs.readFileSync(file, 'utf8').trimEnd(); }
+    catch { throw new Error(`${k}_FILE could not be read`); }
+  }
+  return process.env[k] ?? d;
+};
 // An address from the settings: http:// is added when it was left out (these
 // are services on your own network), a trailing slash goes.
 export const serviceUrl = (raw: string): string => {
@@ -59,6 +68,7 @@ export const config = {
   // hop count. Caveat: routes that come through Cloudflare see CF's edge IP
   // unless nginx forwards CF-Connecting-IP — out of scope here.
   trustProxy: ((v: string): boolean | number => v === 'true' ? true : v === 'false' ? false : Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : 1)(env('TRUST_PROXY', '1')),
+  corsOrigins: env('CORS_ORIGINS', '').split(',').map((x) => x.trim()).filter(Boolean),
   publicUrl: serviceUrl(env('PUBLIC_URL', '')),
   // Public share links are always bounded in lifetime. Prefix stays separate
   // from /api so a reverse proxy can apply dedicated caching and limits.
@@ -82,7 +92,32 @@ export const config = {
     linkCacheMissHours: Math.max(1, Number(env('SHARE_LINK_CACHE_MISS_HOURS', '24')) || 24),
   },
   adminUser: env('ADMIN_USER', 'admin'),
-  adminPass: env('ADMIN_PASS', 'admin'),
+  adminPass: secret('ADMIN_PASS', 'admin'),
+  oidc: {
+    enabled: env('OIDC_ENABLED', '0') === '1',
+    issuer: env('OIDC_ISSUER_URL', ''),
+    authorizationEndpoint: env('OIDC_AUTHORIZATION_ENDPOINT', ''),
+    tokenEndpoint: env('OIDC_TOKEN_ENDPOINT', ''),
+    jwksUri: env('OIDC_JWKS_URI', ''),
+    userinfoEndpoint: env('OIDC_USERINFO_ENDPOINT', ''),
+    endSessionEndpoint: env('OIDC_END_SESSION_ENDPOINT', ''),
+    clientId: env('OIDC_CLIENT_ID', ''),
+    clientSecret: secret('OIDC_CLIENT_SECRET'),
+    scopes: env('OIDC_SCOPES', 'openid profile email groups').split(/\s+/).filter(Boolean),
+    providerName: env('OIDC_PROVIDER_NAME', 'SSO'),
+    buttonIcon: ['key', 'shield', 'lock'].includes(env('OIDC_BUTTON_ICON', '')) ? env('OIDC_BUTTON_ICON', '') : '',
+    usernameClaim: env('OIDC_USERNAME_CLAIM', 'preferred_username'),
+    emailClaim: env('OIDC_EMAIL_CLAIM', 'email'),
+    groupsClaim: env('OIDC_GROUPS_CLAIM', 'groups'),
+    adminGroup: env('OIDC_ADMIN_GROUP', ''),
+    allowedGroup: env('OIDC_ALLOWED_GROUP', ''),
+    autoCreateUsers: env('OIDC_AUTO_CREATE_USERS', '0') === '1',
+    allowEmailLinking: env('OIDC_ALLOW_EMAIL_LINKING', '0') === '1',
+    requireEmailVerified: env('OIDC_REQUIRE_EMAIL_VERIFIED', '1') !== '0',
+    allowHttp: env('OIDC_ALLOW_INSECURE_HTTP', '0') === '1',
+  },
+  passwordLoginEnv: process.env.PASSWORD_LOGIN_ENABLED === undefined ? null : process.env.PASSWORD_LOGIN_ENABLED === '1',
+  passwordLoginForceEnable: env('PASSWORD_LOGIN_FORCE_ENABLE', '0') === '1',
   logLevel: env('LOG_LEVEL', 'info'),
   loginRateMax: Number(env('LOGIN_RATE_MAX', '10')), // per IP per minute; raised for the E2E suite
   rateMax: Number(env('RATE_MAX', '600')), // all requests, per IP per minute; raised for the E2E suite (one IP plays every device)
@@ -93,7 +128,7 @@ export const config = {
   mdns: env('MDNS', '1') !== '0',
   // TheAudioDB key for wide artist photos (artist page banners); '123' is its
   // free public key. Empty turns banner fetching off.
-  theAudioDbKey: env('THEAUDIODB_KEY', '123'),
+  theAudioDbKey: secret('THEAUDIODB_KEY', '123'),
   // Where this server's source code is (shown in every app's About, as the
   // AGPL asks of a server people use over a network): a modified deployment
   // points it at its own source.
@@ -112,11 +147,11 @@ export const config = {
   // slskd (Soulseek) for Upgrade to FLAC; SLSKD_DOWNLOADS_DIR is slskd's
   // finished-downloads folder as this container sees it.
   slskdUrl: serviceUrl(env('SLSKD_URL', '')),
-  slskdKey: env('SLSKD_API_KEY', ''),
+  slskdKey: secret('SLSKD_API_KEY', ''),
   slskdDownloadsDir: env('SLSKD_DOWNLOADS_DIR', ''),
   // An app's client credentials for reading Spotify playlists (charts.ts: TikTok viral, pulled playlists).
   spotifyClientId: env('SPOTIFY_CLIENT_ID', ''),
-  spotifyClientSecret: env('SPOTIFY_CLIENT_SECRET', ''),
+  spotifyClientSecret: secret('SPOTIFY_CLIENT_SECRET', ''),
   // Lidarr runs acquisition: the artist page's full discography, "Request"
   // buttons, Release Radar, global search and the Downloads page all speak
   // its API directly. Point it at the same library this server scans and
@@ -136,7 +171,7 @@ export const config = {
   },
   lidarr: {
     url: serviceUrl(env('LIDARR_URL', '')),
-    apiKey: env('LIDARR_API_KEY', ''),
+    apiKey: secret('LIDARR_API_KEY', ''),
     // the library's path as LIDARR's container sees it (webhook paths and
     // added artists are translated from/to this root)
     root: env('LIDARR_ROOT', '/music'),
@@ -161,8 +196,8 @@ export const config = {
   brain: {
     // With only the key set, the brain is next door: the README's compose
     // runs both on host networking.
-    url: serviceUrl(env('BRAIN_URL', env('BRAIN_KEY', '') ? 'http://127.0.0.1:8097' : '')),
-    key: env('BRAIN_KEY', ''),
+    url: serviceUrl(env('BRAIN_URL', secret('BRAIN_KEY', '') ? 'http://127.0.0.1:8097' : '')),
+    key: secret('BRAIN_KEY', ''),
     timeoutMs: Number(env('BRAIN_TIMEOUT_MS', '1500')),
     // Home's Daily Mixes from how songs sound (the brain's CLAP audio
     // embeddings) instead of Deezer's similar artists and genres. Opt-in;

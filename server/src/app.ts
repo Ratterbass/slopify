@@ -40,6 +40,7 @@ import { registerAddresses } from './addresses.js';
 import { registerDemo } from './demo.js';
 import { registerReports } from './reports.js';
 import { registerShares } from './shares.js';
+import { registerOidc } from './oidc.js';
 
 // The release this server is: SLOPIFY_VERSION, stamped into the image by the
 // Dockerfile (the tag, or main-<commit>), else package.json in development.
@@ -76,23 +77,26 @@ export async function buildServer(opts: BuildOptions = {}) {
   await ensureAdmin(db, config.adminUser, config.adminPass);
   app.decorate('db', db);
   app.addHook('onClose', async () => { if (!opts.db) db.close(); });
-  // CORS wide open is acceptable here: auth is bearer tokens the browser only
-  // sends when the app's own JS attaches them — no cookies, so a foreign
-  // origin's request arrives unauthenticated, same as curl.
-  await app.register(cors, { origin: true });
+  // Same-origin is the default. Cross-origin browser clients must be listed
+  // explicitly; native clients are not subject to browser CORS enforcement.
+  await app.register(cors, { origin: config.corsOrigins.length ? config.corsOrigins : false, credentials: false });
   // The brain (brain.ts) reads the whole library song by song: with the right
   // key it is not one more visitor to throttle. Behind a router that NATs the
   // house to one address it would otherwise use up everyone's allowance.
   await app.register(rateLimit, { max: config.rateMax, timeWindow: '1 minute', allowList: (req) => isBrain(String(req.headers['x-brain-key'] || '')) });
   await app.register(websocket, { options: { maxPayload: WS_MAX_PAYLOAD } });
-  // Light security headers. CSP is deliberately skipped: the SPA relies on
-  // inline scripts/styles and a workable policy would break it.
-  app.addHook('onSend', async (_req, reply) => {
+  // Baseline security headers. The SPA and public player still contain inline
+  // code, so the CSP allows it for now; scripts are otherwise same-origin.
+  app.addHook('onSend', async (req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     // Never inside another site's frame (clickjacking the controls).
     reply.header('X-Frame-Options', 'DENY');
-    reply.header('Content-Security-Policy', "frame-ancestors 'none'");
+    if (!reply.getHeader('Content-Security-Policy')) reply.header('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https:; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https: wss:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'");
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    reply.header('X-Permitted-Cross-Domain-Policies', 'none');
+    reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+    if (req.protocol === 'https') reply.header('Strict-Transport-Security', 'max-age=15552000');
     // An error is never kept: a stream route sets "keep an hour" before it
     // opens the file, and a browser replayed the failure from its cache
     // without asking again (11-13).
@@ -104,6 +108,7 @@ export async function buildServer(opts: BuildOptions = {}) {
 
   const musicDir = opts.musicDir ?? config.musicDir;
   registerAuth(app, db);
+  await registerOidc(app, db);
   registerDemo(app, db, { enabled: opts.demo ?? config.demo, template: config.adminUser });
   registerLibrary(app, db, cacheDir);
   registerShares(app, db);
@@ -158,7 +163,7 @@ export async function buildServer(opts: BuildOptions = {}) {
   // Every /api route must carry a sign-in check unless it is one of the few
   // public ones by design: a route registered without its `auth` options
   // used to come up open and nobody would know.
-  const PUBLIC_API = new Set(['/api/healthz', '/api/server/proof', '/api/i18n', '/api/auth/login', '/api/auth/register', '/api/auth/demo', '/api/hooks/lidarr', '/api/image/:id', '/api/art/:hash/:file', '/api/art/sizes', '/api/users/:id/avatar']);
+  const PUBLIC_API = new Set(['/api/healthz', '/api/server/proof', '/api/i18n', '/api/auth/login', '/api/auth/register', '/api/auth/demo', '/api/auth/oidc/config', '/api/auth/oidc/start', '/api/auth/oidc/exchange', '/api/hooks/lidarr', '/api/image/:id', '/api/art/:hash/:file', '/api/art/sizes', '/api/users/:id/avatar']);
   const open: string[] = [];
   app.addHook('onRoute', (r) => {
     if (!r.url.startsWith('/api/') || PUBLIC_API.has(r.url) || (r as any).websocket) return;

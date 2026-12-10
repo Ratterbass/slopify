@@ -391,6 +391,29 @@ export const MIGRATIONS: string[] = [
   CREATE TABLE share_link_cache (cache_key TEXT PRIMARY KEY, json TEXT NOT NULL, expires_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
   CREATE INDEX share_link_cache_expiry ON share_link_cache(expires_at);
   `,
+  // 43: external identities, single-use OIDC flow tickets, and security audit events.
+  `
+  CREATE TABLE user_identities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    issuer TEXT NOT NULL, subject TEXT NOT NULL, email TEXT, created_at INTEGER NOT NULL, last_login_at INTEGER NOT NULL,
+    UNIQUE (issuer, subject)
+  );
+  CREATE INDEX user_identities_user ON user_identities(user_id);
+  ALTER TABLE users ADD COLUMN local_password INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE oidc_transactions (
+    state TEXT PRIMARY KEY, nonce TEXT NOT NULL, verifier TEXT NOT NULL, intent TEXT NOT NULL,
+    user_id TEXT, return_to TEXT NOT NULL, browser_hash TEXT NOT NULL, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE oidc_tickets (
+    ticket_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device TEXT NOT NULL, kind TEXT NOT NULL, expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE audit_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor_id TEXT, actor_name TEXT,
+    event TEXT NOT NULL, target TEXT, ip TEXT, details TEXT NOT NULL DEFAULT '{}'
+  );
+  CREATE INDEX audit_events_at ON audit_events(at DESC);
+  `,
 ];
 
 export type DB = Database.Database;
