@@ -94,12 +94,34 @@ function Login({ onConnected }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState(null);
+  const [err, setErr] = useState(() => new URLSearchParams(window.location.search).get('error') === 'sso' ? t('Single sign-on failed. Please try again or contact your administrator.') : null);
   const [needPw, setNeedPw] = useState(null); // the client whose first password must still be chosen
+  const [authOptions, setAuthOptions] = useState({ loaded: false, passwordLoginEnabled: true, oidcEnabled: false, providerName: 'SSO' });
   // An invite link (/?invite=code) makes this the sign-up form.
   const invite = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('invite') : null;
+  const isOidcComplete = typeof window !== 'undefined' && window.location.pathname.startsWith('/auth/oidc/complete') && new URLSearchParams(window.location.search).has('ticket');
   // A demo server signs the visitor in as a guest; the form shows only when it is not one.
-  const [tryingDemo, setTryingDemo] = useState(!invite && !IS_DESKTOP);
+  const [tryingDemo, setTryingDemo] = useState(!invite && !IS_DESKTOP && !isOidcComplete);
+  useEffect(() => {
+    const ticket = new URLSearchParams(window.location.search).get('ticket');
+    if (!ticket || !window.location.pathname.startsWith('/auth/oidc/complete')) return;
+    const server = window.location.origin;
+    fetch(`${server}/api/auth/oidc/exchange`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) })
+      .then(async (r) => { if (!r.ok) throw new Error('This sign-in link has expired. Please try again.'); return r.json(); })
+      .then((data) => {
+        const jf = new Slopify({ baseUrl: server, token: data.token, userId: data.user.id }); jf.user = data.user;
+        persistSession({ baseUrl: jf.baseUrl, token: jf.token, userId: jf.userId });
+        const requested = new URLSearchParams(window.location.search).get('returnTo') || '/';
+        const returnTo = requested.startsWith('/') && !requested.startsWith('//') && !/[\\\r\n]/.test(requested) ? requested : '/';
+        window.history.replaceState(null, '', returnTo);
+        onConnected(jf);
+      })
+      .catch((e) => setErr(e.message));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const server = IS_DESKTOP ? baseUrl.trim().replace(/\/+$/, '') : DEFAULT_SERVER;
+    fetch(`${server}/api/auth/oidc/config`).then((r) => r.json()).then((r) => setAuthOptions({ loaded: true, passwordLoginEnabled: r.passwordLoginEnabled !== false, oidcEnabled: !!r.enabled, providerName: r.providerName || 'SSO', buttonIcon: r.buttonIcon || '' })).catch(() => setAuthOptions((v) => ({ ...v, loaded: true })));
+  }, [baseUrl]);
   useEffect(() => {
     if (!tryingDemo) return;
     Slopify.demo(DEFAULT_SERVER)
@@ -107,6 +129,7 @@ function Login({ onConnected }) {
       .catch(() => setTryingDemo(false));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (tryingDemo) return <div className="boot">{t('Starting Slopify...')}</div>;
+  if (isOidcComplete) return <div className="boot">{err || t('Signing in...')}</div>;
   if (needPw) return <ChangePassword jf={needPw} onDone={() => onConnected(needPw)} />;
 
   const submit = async (e) => {
@@ -116,6 +139,7 @@ function Login({ onConnected }) {
     try {
       const server = IS_DESKTOP ? await findServer(baseUrl) : baseUrl.trim().replace(/\/+$/, '');
       if (invite) {
+        if (!authOptions.passwordLoginEnabled) throw new Error('Password registration is disabled on this server.');
         const r = await fetch(`${server}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ invite, username: username.trim(), password }) });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `${r.status}`);
         window.history.replaceState(null, '', window.location.pathname);
@@ -133,6 +157,12 @@ function Login({ onConnected }) {
     }
   };
 
+  const startSso = () => {
+    const server = IS_DESKTOP ? baseUrl.trim().replace(/\/+$/, '') : DEFAULT_SERVER;
+    const returnTo = new URLSearchParams(window.location.search).get('returnTo') || '/';
+    window.location.assign(`${server}/auth/oidc/start?returnTo=${encodeURIComponent(returnTo)}`);
+  };
+
   return (
     <div className="login">
       <form onSubmit={submit}>
@@ -148,19 +178,21 @@ function Login({ onConnected }) {
             <span className="login-hint">{t('With or without https:// in front. Slopify works it out.')}</span>
           </label>
         )}
-        <label>
+        {authOptions.passwordLoginEnabled && <><label>
           {t('Username')}
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus spellCheck="false" autoCapitalize="none" autoCorrect="off" autoComplete="username" />
         </label>
         <label>
           {t('Password')}
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={invite ? 'new-password' : 'current-password'} />
-        </label>
+        </label></>}
         {err && <div className="banner error" style={{ margin: 0 }}>{err}</div>}
-        {invite && <p className="login-hint">{t('You have been invited. Pick a username and a password (8 characters or more).')}</p>}
-        <button className="primary" disabled={busy || !username}>
+        {invite && authOptions.passwordLoginEnabled && <p className="login-hint">{t('You have been invited. Pick a username and a password (8 characters or more).')}</p>}
+        {authOptions.passwordLoginEnabled && <button className="primary" disabled={busy || !username}>
           {busy ? (invite ? t('Creating account…') : t('Logging in…')) : invite ? t('Create account') : t('Log in')}
-        </button>
+        </button>}
+        {authOptions.oidcEnabled && <button type="button" className="primary" onClick={startSso}>{authOptions.buttonIcon && <span aria-hidden="true">{{ key: '⚿', shield: '◆', lock: '▣' }[authOptions.buttonIcon]} </span>}{t('Sign in with {provider}', { provider: authOptions.providerName })}</button>}
+        {!authOptions.passwordLoginEnabled && !authOptions.oidcEnabled && <p className="banner error">{t('No sign-in method is currently available. Contact your administrator.')}</p>}
         {IS_DESKTOP && (
           <p className="login-hint">
             {t('Default is the public address, which works at home and away. Speakers fetch audio themselves, so whatever you enter must be reachable from them too.')}

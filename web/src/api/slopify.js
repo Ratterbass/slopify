@@ -688,6 +688,15 @@ export class Slopify {
   createInvite() { return this._fetch('/api/invites', { method: 'POST', body: '{}' }); }
   changePassword(current, password) { return this._fetch('/api/auth/password', { method: 'POST', body: JSON.stringify({ current, password }) }); }
   devices() { return this._fetch('/api/auth/devices'); }
+  revokeDevice(id) { return this._fetch(`/api/auth/devices/${id}`, { method: 'DELETE' }); }
+  revokeOtherDevices() { return this._fetch('/api/auth/devices/revoke-others', { method: 'POST', body: '{}' }); }
+  oidcIdentities() { return this._fetch('/api/auth/identities'); }
+  startOidcLink() { return this._fetch('/api/auth/oidc/link/start', { method: 'POST', body: '{}' }); }
+  removeOidcIdentity(id) { return this._fetch(`/api/auth/identities/${id}`, { method: 'DELETE' }); }
+  oidcLogout() { return this._fetch('/api/auth/oidc/logout', { method: 'POST', body: '{}' }); }
+  startDevicePair() { return this._fetch('/api/auth/pair/start', { method: 'POST', body: '{}' }); }
+  securitySettings() { return this._fetch('/api/admin/security'); }
+  updateSecuritySettings(passwordLoginEnabled) { return this._fetch('/api/admin/security', { method: 'PATCH', body: JSON.stringify({ passwordLoginEnabled }) }); }
 }
 
 export function persistSession(session) { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); }

@@ -9,6 +9,9 @@ protocol SignInBackend: AnyObject {
     /// A demo server signs a guest straight in; false on a normal server.
     func tryDemo(base: URL) async -> Bool
     func signIn(base: URL, username: String, password: String) async throws
+    func pair(base: URL, code: String) async throws
+    func pair(base: URL, main: URL, code: String) async throws
+    func passwordLoginEnabled(base: URL) async -> Bool
     func register(base: URL, invite: String, username: String, password: String) async throws
     /// Through `base` (the home address), keeping `main` as the server address.
     func signIn(base: URL, main: URL, username: String, password: String) async throws
@@ -19,6 +22,9 @@ protocol SignInBackend: AnyObject {
 }
 
 extension SignInBackend {
+    func pair(base: URL, code: String) async throws { throw NSError(domain: "SlopifyPairing", code: 1, userInfo: [NSLocalizedDescriptionKey: "Pairing is unavailable on this server."]) }
+    func pair(base: URL, main: URL, code: String) async throws { try await pair(base: base, code: code) }
+    func passwordLoginEnabled(base: URL) async -> Bool { true }
     func signIn(base: URL, main: URL, username: String, password: String) async throws {
         try await signIn(base: base, username: username, password: password)
     }
@@ -51,6 +57,8 @@ final class SignInModel {
     // Sign-in form
     var username = ""
     var password = ""
+    var pairCode = ""
+    private(set) var passwordLoginEnabled = true
     private(set) var loginError: String?
     private(set) var busy = false
     /// Invite code from an invite link: the form becomes sign-up.
@@ -82,6 +90,7 @@ final class SignInModel {
     /// Cancel shows on the server screen only when a server is already known (editing).
     var canCancelServer: Bool { base != nil }
     var canLogIn: Bool { !busy && !username.isEmpty }
+    var canPair: Bool { !busy && !pairCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var canSavePassword: Bool { !saving && !newPassword.isEmpty }
 
     /// First appearance: a remembered server goes straight to the demo check and the form.
@@ -145,6 +154,7 @@ final class SignInModel {
     /// Demo check, then the form (web Login: `tryingDemo`). Invite links skip the demo check.
     private func enter() async {
         guard let base else { return }
+        passwordLoginEnabled = await backend.passwordLoginEnabled(base: base)
         if invite == nil {
             stage = .starting
             if await backend.tryDemo(base: base) { return }
@@ -160,6 +170,7 @@ final class SignInModel {
         base = link.base; main = link.base.absoluteString; awayMain = nil
         defaults.set(link.base.absoluteString, forKey: Self.rememberKey)
         loginError = nil
+        passwordLoginEnabled = await backend.passwordLoginEnabled(base: link.base)
         stage = .login
     }
 
@@ -186,6 +197,19 @@ final class SignInModel {
         } catch {
             loginError = SignInRules.message(for: error)
         }
+    }
+
+    func pairDevice() async {
+        guard canPair, let base else { return }
+        busy = true; loginError = nil
+        defer { busy = false }
+        do {
+            let code = pairCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if let awayMain { try await backend.pair(base: base, main: awayMain, code: code) }
+            else { try await backend.pair(base: base, code: code) }
+            pairCode = ""
+            if let pendingHome { backend.setHome(pendingHome); self.pendingHome = nil }
+        } catch { loginError = SignInRules.message(for: error) }
     }
 
     // MARK: first password

@@ -7,12 +7,12 @@ struct LoginForm: View {
     @FocusState private var focus: Field?
     @Environment(\.theme) private var theme
 
-    private enum Field { case username, password }
+    private enum Field { case username, password, pairCode }
 
     var body: some View {
         LoginPage {
             LoginHeading(title: "Slopify", subtitle: L("Your library, on any speaker in the house."))
-            LoginLabeled(title: L("Username")) {
+            if model.passwordLoginEnabled { LoginLabeled(title: L("Username")) {
                 TextField("", text: $model.username)
                     .textFieldStyle(LoginFieldStyle(focused: focus == .username))
                     .focused($focus, equals: .username)
@@ -28,6 +28,19 @@ struct LoginForm: View {
                     .textContentType(model.invite == nil ? .password : .newPassword)
                     .submitLabel(.go)
                     .onSubmit(submit)
+            } }
+            if !model.passwordLoginEnabled || model.invite == nil {
+                LoginLabeled(title: L("Pairing code")) {
+                    TextField("", text: $model.pairCode)
+                        .textFieldStyle(LoginFieldStyle(focused: focus == .pairCode))
+                        .focused($focus, equals: .pairCode)
+                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .onSubmit(pair)
+                }
+                Text(L("Generate a pairing code in Settings on a signed-in device, then enter it here. Codes expire after five minutes and work once."))
+                    .font(.system(size: 12)).foregroundStyle(theme.fgDim).padding(.top, 2)
+                LoginButton(title: L("Pair this device"), enabled: model.canPair, action: pair)
             }
             if let e = model.loginError { ErrorBanner(message: e) }
             if model.invite != nil {
@@ -35,7 +48,7 @@ struct LoginForm: View {
                     .font(.system(size: 12)).foregroundStyle(theme.fgDim)
                     .padding(.top, 2)
             }
-            LoginButton(title: buttonTitle, enabled: model.canLogIn, action: submit)
+            if model.passwordLoginEnabled { LoginButton(title: buttonTitle, enabled: model.canLogIn, action: submit) }
             // Native only: the web phone page has no server field; the shell reached its server
             // screen from Settings. This is the way back before signing in.
             Button(L("Server address")) { model.editServer() }
@@ -56,4 +69,6 @@ struct LoginForm: View {
         guard model.canLogIn else { return }
         Task { await model.logIn() }
     }
+
+    private func pair() { guard model.canPair else { return }; Task { await model.pairDevice() } }
 }

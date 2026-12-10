@@ -102,6 +102,12 @@ final class Account {
         adopt(r, base: base, main: main ?? base)
     }
 
+    func pair(base: URL, main: URL? = nil, code: String) async throws {
+        api.baseURL = base; api.token = nil
+        let r = try await api.pair(code: code, device: Self.deviceName)
+        adopt(r, base: base, main: main ?? base)
+    }
+
     /// Invite sign-up, then the normal sign-in so the token carries this device's name.
     func register(base: URL, main: URL? = nil, invite: String, username: String, password: String) async throws {
         _ = try await APIClient(baseURL: base).register(invite: invite, username: username, password: password)

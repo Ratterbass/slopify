@@ -52,10 +52,10 @@ internal fun LoginForm(model: SignInModel) {
     LoginPage {
         // "Slopify" is the product name (web h1 is not translated).
         LoginHeading(title = "Slopify", subtitle = L("Your library, on any speaker in the house."))
-        LoginLabeled(L("Username")) {
+        if (s.passwordLoginEnabled) LoginLabeled(L("Username")) {
             LoginField(s.username, model::setUsername, SignInFieldKind.Username, ImeAction.Next, { passwordFocus.requestFocus() }, Modifier.focusRequester(userFocus))
         }
-        LoginLabeled(L("Password")) {
+        if (s.passwordLoginEnabled) LoginLabeled(L("Password")) {
             LoginField(
                 s.password, model::setPassword,
                 if (invite) SignInFieldKind.NewPassword else SignInFieldKind.Password,
@@ -63,13 +63,20 @@ internal fun LoginForm(model: SignInModel) {
             )
         }
         s.loginError?.let { ErrorBanner(it) }
-        if (invite) {
+        if (invite && s.passwordLoginEnabled) {
             Text(
                 L("You have been invited. Pick a username and a password (8 characters or more)."),
                 style = TextStyles.marginal, color = theme.fgDim, modifier = Modifier.padding(top = 2.dp),
             )
         }
-        LoginButton(title, enabled = s.canLogIn, onClick = submit)
+        if (s.passwordLoginEnabled) LoginButton(title, enabled = s.canLogIn, onClick = submit)
+        if (!s.passwordLoginEnabled || !invite) {
+            LoginLabeled(L("Pairing code")) {
+                LoginField(s.pairCode, model::setPairCode, SignInFieldKind.Username, ImeAction.Go, { scope.launch { model.pairDevice() } })
+            }
+            Text(L("Generate a pairing code in Settings on a signed-in device, then enter it here. Codes expire after five minutes and work once."), style = TextStyles.marginal, color = theme.fgDim, modifier = Modifier.padding(top = 2.dp))
+            LoginButton(L("Pair this device"), enabled = s.canPair, onClick = { scope.launch { model.pairDevice() } })
+        }
         // Native only: the web phone page has no server field; the shell reached its server
         // screen from Settings. This is the way back before signing in.
         SignInTextLink(L("Server address"), enabled = !s.busy, modifier = Modifier.fillMaxWidth().wrapContentWidth()) { model.editServer() }

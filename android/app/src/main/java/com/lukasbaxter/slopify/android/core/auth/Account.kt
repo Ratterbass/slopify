@@ -131,6 +131,12 @@ class Account(
         adopt(r, base, main ?: base)
     }
 
+    suspend fun pair(base: String, main: String? = null, code: String) {
+        api.baseUrl = base; api.token = null
+        val r = api.pair(code, deviceName)
+        adopt(r, base, main ?: base)
+    }
+
     /** Invite sign-up, then the normal sign-in so the token carries this device's name. */
     suspend fun register(base: String, main: String? = null, invite: String, username: String, password: String) {
         ApiClient(base, http = api.http).register(invite, username, password)
