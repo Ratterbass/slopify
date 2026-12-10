@@ -52,6 +52,11 @@ COPY server/assets server/assets
 COPY --from=build /app/web/dist web/dist
 COPY aligner/align.py aligner/align.py
 COPY docker/entrypoint.sh /usr/local/bin/slopify-entrypoint
+# Build contexts copied from managed app shares can arrive with a restrictive
+# group-only umask. The entrypoint drops to PUID/PGID, so runtime bundles and
+# package metadata must remain readable after that privilege drop.
+RUN chmod -R a+rX /app/server/dist /app/server/assets /app/web/dist /app/aligner \
+ && chmod a+r /app/package.json /app/package-lock.json /app/server/package.json /app/web/package.json
 VOLUME ["/data"]
 # The entrypoint makes /data (and CACHE_DIR) belong to PUID:PGID (default
 # 1000, the bundled `node` user) and runs the server as that user.
