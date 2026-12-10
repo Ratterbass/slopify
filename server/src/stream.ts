@@ -62,12 +62,13 @@ export function masterPlaylist(profile: string, gain: number | null | undefined,
   return ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-INDEPENDENT-SEGMENTS',
     `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth}${codec}`, `${variant}/index.m3u8?${tok}abr=1`, ''].join('\n');
 }
-function copyable(source: { path: string; codec?: string | null } | undefined) {
+type SourceFormat = { path: string; codec: string | null; bitrate: number | null };
+function copyable(source: SourceFormat | undefined): boolean {
   if (!source) return false;
   const ext = path.extname(source.path).toLowerCase();
   return ext === '.mp3' || ext === '.aac' || (ext === '.m4a' && /aac/i.test(source.codec || ''));
 }
-function knownCompressed(source: { path: string; codec?: string | null } | undefined) {
+function knownCompressed(source: SourceFormat | undefined): boolean {
   if (!source) return false;
   const codec = source.codec || '';
   if (/lossless|alac|flac/i.test(codec)) return false;
@@ -77,16 +78,17 @@ const LOSSLESS_SOURCE = /flac|alac|pcm|wavpack|monkey.?s audio|\bape\b|\btta\b|\
 const LOSSLESS_FILE = /\.(flac|alac|wav|ape|aiff|aif|wv|wvc|tta|tak|dsf|dff)$/i;
 const LOSSY_SOURCE = /mpeg|mp3|aac|vorbis|opus|wma|ac-?3|dts|mp[12]|amr|speex|atrac|gsm/i;
 const LOSSY_FILE = /\.(mp3|aac|mp2|mpa|mp1|ogg|oga|opus|wma|ac3|eac3|dts|amr|awb|ra|spx)$/i;
-export function shareLossyPassthrough(source: { path: string; codec?: string | null } | undefined) {
+export function shareLossyPassthrough(source: SourceFormat | undefined) {
   if (!source) return false;
   if (LOSSLESS_SOURCE.test(source.codec || '') || LOSSLESS_FILE.test(source.path)) return false;
   return knownCompressed(source) || LOSSY_SOURCE.test(source.codec || '') || LOSSY_FILE.test(source.path);
 }
-function keepCompressed(source: { path: string; codec?: string | null; bitrate?: number | null } | undefined, profile: string) {
+function keepCompressed(source: SourceFormat | undefined, profile: string): boolean {
   if (!source || !knownCompressed(source)) return false;
   const rate = bitrateOf(profile);
   return rate >= 320000 || !source.bitrate || source.bitrate <= rate;
 }
+
 // A transcode variant: a profile, optionally with a volume-normalization gain
 // baked in (loudness.ts), e.g. 'aac-320g-5.2'. Each is its own cache dir.
 export function parseVariant(v: string): { profile: string; gain: number } | null {
@@ -258,7 +260,8 @@ async function ensureHls(dataDir: string, id: string, src: Src, profile: string,
         ff = isLossless(v.profile)
           // The samples as they are: no channel or bit-depth change, no gain.
           ? spawnFf([], src, ['-map', '0:a:0', '-vn', '-c:a', 'alac', ...hlsArgs, '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_segment_filename', path.join(dir, 's%04d.m4s'), index], 'ignore', nice)
-          : spawnFf([], src, ['-map', '0:a:0', '-vn', ...(v.profile === COPY ? ['-c:a', 'copy'] : [...(v.gain ? ['-af', `volume=${v.gain}dB`] : []), '-c:a', 'aac', '-b:a', PROFILES[v.profile].bitrate, '-ac', '2']),
+          : spawnFf([], src, ['-map', '0:a:0', '-vn', ...(v.profile === COPY ? ['-c:a', 'copy'] :
+            [...(v.gain ? ['-af', `volume=${v.gain}dB`] : []), '-c:a', 'aac', '-b:a', PROFILES[v.profile].bitrate, '-ac', '2']),
             ...hlsArgs, '-hls_segment_filename', path.join(dir, 's%04d.ts'), index], 'ignore', nice);
       } catch (e) { slot(); throw e; }
       let err = '';
@@ -388,15 +391,17 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     json_extract(json, '$.preserveLossy') AS preserveLossy FROM prefs WHERE user_id = ? AND json_valid(json)`);
   const preferences = (uid: string) => preferenceRow.get(uid) as { phone?: string; preserveLossy?: number } | undefined;
   const sourceFormat = db.prepare('SELECT path, codec, bitrate FROM tracks WHERE id = ?');
-  const mediaFormat = (id: string) => sourceFormat.get(id) as { path: string; codec?: string | null; bitrate?: number | null } | undefined;
-  const keepOriginal = (uid: string | null, id: string, profile: string) => (uid === null || preferences(uid)?.preserveLossy !== 0) && keepCompressed(mediaFormat(id), profile);
-  const playbackProfile = (req: any, requested: unknown): string => {
+  const mediaFormat = (id: string) => sourceFormat.get(id) as SourceFormat | undefined;
+  const keepOriginal = (uid: string | null, id: string, profile: string) =>
+    !isLossless(profile) && (uid === null || preferences(uid)?.preserveLossy !== 0) && keepCompressed(mediaFormat(id), profile);
+  const playbackProfile = (req: FastifyRequest, requested: unknown) => {
     const ua = req.headers['user-agent'] || '';
-    const mobile = req.query?.mobile === '1' || (/Android|Dalvik|iPhone|iPod/i.test(ua) && !/Android TV|Fire TV|AFT[A-Z]|iPad/i.test(ua));
+    const mobile = (req.query as any)?.mobile === '1' ||
+      (/Android|Dalvik|iPhone|iPod/i.test(ua) && !/Android TV|Fire TV|AFT[A-Z]|iPad/i.test(ua));
     // Legacy mobile clients can send a lower max after a stall. Only the
     // stored UI choice can lower the bitrate for mobile playback.
     if (mobile && req.user?.tokenKind !== 'speaker') {
-      switch (preferences(req.user.id)?.phone) {
+      switch (preferences(req.user!.id)?.phone) {
         case 'low': return 'aac-96';
         case 'normal': return 'aac-160';
         case 'original': return LOSSLESS;
@@ -572,8 +577,7 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     const kbps = target ? bitrateOf(target) / 1000 : requested;
     const startAt = Math.max(0, Number(q.startAt) || 0);
     if (target && (target === LOSSLESS || keepOriginal(req.user.id, id, target))) {
-      const srcFormat = mediaFormat(id);
-      const mime = srcFormat ? MIME[path.extname(srcFormat.path).toLowerCase()] : undefined;
+      const mime = MIME[path.extname(src.name).toLowerCase()];
       if (!startAt && mime) return sendRanged(req, reply, src.file, mime, 'private, no-store', src);
       return reply.code(415).send({ error: 'Use a seekable original or choose an explicitly lower streaming quality.' });
     }
@@ -674,6 +678,11 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     // A plain profile plus ?norm= picks the gain here (what a phone asks for
     // ahead of time); a variant name in the path is taken as it is.
     let profile = (req.params as any).profile as string;
+    if (profile === 'original') {
+      const src = await srcOf(id);
+      if (!src) return reply.code(404).send({ error: 'no such track' });
+      return sendRanged(req, reply, src.file, MIME[path.extname(src.name).toLowerCase()] || 'application/octet-stream', 'private, max-age=3600', src);
+    }
     const norm = normOf(req.query);
     if (norm && PROFILES[profile]) profile = variantFor(id, profile, norm);
     if (!variantOk(id, profile)) return reply.code(404).send({ error: 'no such profile' });
@@ -726,12 +735,7 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     const src = await srcOf(id);
     if (!src) return reply.code(404).send({ error: 'no such track' });
     const q = req.query as any;
-    // A step down inside an adaptive stream is not the quality they chose.
     if (!q.abr && !q.pre && knownProfile(profile)) lastProfile.set(req.user!.id, { profile, norm: null });
-    // A foreground start is the rung every start lands on (or lossless, its
-    // only rung) asked for by a player, not a prewarm (?pre=1, the client
-    // warming the songs after this one) and not the adaptive climb to a
-    // higher rung: those run at low priority outside the foreground slots.
     const foreground = !q.pre;
     let index: string;
     let body: string;

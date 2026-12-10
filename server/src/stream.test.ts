@@ -30,16 +30,16 @@ describe('syntheticPlaylist', () => {
 
 describe('masterPlaylist', () => {
   const rungs = (pl: string) => [...pl.matchAll(/^(aac-[^/]+)\/index\.m3u8/gm)].map((m) => m[1]);
-  it('lists the lowest rung first and climbs to the chosen quality', () => {
-    expect(rungs(masterPlaylist('aac-320', 0, ''))).toEqual(['aac-96', 'aac-160', 'aac-320']);
-    expect(rungs(masterPlaylist('aac-160', 0, ''))).toEqual(['aac-96', 'aac-160']);
+  it('offers only the selected bitrate', () => {
+    expect(rungs(masterPlaylist('aac-320', 0, ''))).toEqual(['aac-320']);
+    expect(rungs(masterPlaylist('aac-160', 0, ''))).toEqual(['aac-160']);
     expect(rungs(masterPlaylist('aac-96', 0, ''))).toEqual(['aac-96']);
   });
-  it('declares a rising BANDWIDTH per rung and carries the gain and token', () => {
+  it('carries the selected bitrate, gain and token', () => {
     const pl = masterPlaylist('aac-320', -5.2, 'token=abc&');
     const bw = [...pl.matchAll(/BANDWIDTH=(\d+)/g)].map((m) => Number(m[1]));
-    expect(bw).toEqual([...bw].sort((a, b) => a - b));
-    expect(pl).toContain('aac-96g-5.2/index.m3u8?token=abc&abr=1');
+    expect(bw).toEqual([400000]);
+    expect(pl).toContain('aac-320g-5.2/index.m3u8?token=abc&abr=1');
     expect(pl).toContain('#EXT-X-INDEPENDENT-SEGMENTS');
   });
   it('lossless is one ALAC rung, never with a gain', () => {

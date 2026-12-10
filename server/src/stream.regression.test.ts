@@ -20,6 +20,7 @@ beforeAll(async () => {
   await scanLibrary(db(), { musicDir: LIB, dataDir: DATA, heads: { cacheDir: DATA, seconds: 1 } });
   tok = (await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'admin' } })).json().token;
   await app.inject({ method: 'POST', url: '/api/auth/password', payload: { password: 'admin test password' }, headers: { authorization: `Bearer ${tok}` } });
+  await app.inject({ method: 'PATCH', url: '/api/prefs', payload: { preserveLossy: false }, headers: { authorization: `Bearer ${tok}` } });
 }, 120000);
 afterAll(async () => { await app.close(); });
 
@@ -48,8 +49,8 @@ describe('a normalized variant after the loudness changed', () => {
     };
     setLoud(-10); // gain -4 dB
     const master = await get(`/api/stream/${id}/hls/master.m3u8?norm=track`);
-    const variant = /^(aac-96g[^/]+)\/index\.m3u8/m.exec(master.body)![1];
-    expect(variant).toBe('aac-96g-4');
+    const variant = /^(aac-320g[^/]+)\/index\.m3u8/m.exec(master.body)![1];
+    expect(variant).toBe('aac-320g-4');
     setLoud(-11); // re-measured (an album refresh): the server would pick -3 dB now
     expect((await get(`/api/stream/${id}/hls/${variant}/index.m3u8?abr=1`)).statusCode).toBe(200);
     // Still bounded: only what this server handed out (as it spelled it) or picks now.

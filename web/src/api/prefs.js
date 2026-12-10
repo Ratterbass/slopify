@@ -18,6 +18,13 @@ export const PHONE_QUALITIES = [
   ...QUALITIES.slice(2),
 ];
 
+// Offline copies have their own quality. Keep the default independent from
+// streaming so saving an album does not unexpectedly transcode every track.
+export const DOWNLOAD_QUALITIES = [
+  { id: 'original', label: N_('Original file') },
+  ...QUALITIES.slice(1),
+];
+
 export const SHUFFLE_SIZES = [25, 50, 100, 250, 500, 750];
 export const shuffleSize = (value) => Number.isFinite(value) ? Math.max(1, Math.min(750, Math.trunc(value))) : 250;
 export const shuffleSizeLabel = (value) => Number(value) === 1 ? t('1 song') : t('{n} songs', { n: value });
