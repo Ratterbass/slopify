@@ -78,6 +78,7 @@ class TrackMenuBuilder(
 
     fun actions(remove: ((Track) -> Unit)? = null): TrackMenu.Actions = TrackMenu.Actions(
         addToQueue = { t -> app.player.addToQueue(listOf(t)) },
+        playNext = { t -> app.player.playNext(listOf(t)) },
         newPlaylist = { t -> askName(newPlaylistDialog(t)) },
         addTo = { p, t -> scope.launch { library.add(listOf(t), p) } },
         remove = remove,

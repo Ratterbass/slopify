@@ -37,6 +37,9 @@ internal class NowPlayingMenus(
         if (library.playlists.isEmpty()) scope.launch { library.refreshPlaylists() }
         val liked = app.likes.isLiked(t.id)
         val items = mutableListOf<MenuItem>()
+        if (removable) items += MenuItem(L("Play next"), Icon.Queue) { app.player.moveToNext(index) }
+        items += MenuItem(L("Add to queue"), Icon.Queue) { app.player.addToQueue(listOf(t)) }
+        items += MenuItem(L("Play now")) { app.player.skipTo(index) }
         if (removable) items += MenuItem(L("Remove from queue")) { app.player.removeFromQueue(index) }
         items += MenuItem(if (liked) L("Remove from Liked Songs") else L("Add to Liked Songs")) { builder.like(t) }
         if (library.playlists.isNotEmpty()) {

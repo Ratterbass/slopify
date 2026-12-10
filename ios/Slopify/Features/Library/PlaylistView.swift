@@ -318,6 +318,7 @@ struct PlaylistView: View {
         let title = name ?? ""
         var items: [MenuItem] = [
             MenuItem(L("Add to queue"), icon: .queue, offline: true) { ctx.player.addToQueue(tracks) },
+            MenuItem(L("Play next"), icon: .queue, offline: true) { ctx.player.playNext(tracks) },
             MenuItem(L("Go to radio"), icon: .radio) { ctx.nav.open(.radio(seedId: id, name: title.isEmpty ? nil : title)) },
         ]
         if !tracks.isEmpty {

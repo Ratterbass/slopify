@@ -107,10 +107,10 @@ class SlopifyPlayerTest {
         r.p.play(playerTracks("a", "b"))
         r.p.addToQueue(playerTracks("q1"))
         r.p.addToQueue(playerTracks("q2"))
-        assertEquals(listOf("a", "q1", "q2", "b"), r.ids)
-        assertEquals(listOf(false, true, true, false), r.s.queuedFlags)
+        assertEquals(listOf("a", "b", "q1", "q2"), r.ids)
+        assertEquals(listOf(false, false, true, true), r.s.queuedFlags)
         r.p.playNext(playerTracks("n"))
-        assertEquals(listOf("a", "n", "q1", "q2", "b"), r.ids)
+        assertEquals(listOf("a", "n", "b", "q1", "q2"), r.ids)
         r.p.clearQueued()
         assertEquals(listOf("a", "b"), r.ids)
     }

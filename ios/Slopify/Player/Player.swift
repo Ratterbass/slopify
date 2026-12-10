@@ -289,6 +289,16 @@ final class Player {
         if mutate({ $0.remove(at: index) }) { afterQueueEdit() }
     }
 
+    func moveToNext(at index: Int) {
+        if let target = mirrorTarget {
+            let current = model.index
+            guard index > current, index != current + 1 else { return }
+            link?.send(.queueMove(from: index, to: current + 1), to: target)
+            return
+        }
+        if mutate({ $0.moveToNext(at: index) }) { afterQueueEdit() }
+    }
+
     func moveInQueue(from: Int, to: Int) {
         if let target = mirrorTarget { link?.send(.queueMove(from: from, to: to), to: target); return }
         if mutate({ $0.move(from: from, to: to) }) { afterQueueEdit() }

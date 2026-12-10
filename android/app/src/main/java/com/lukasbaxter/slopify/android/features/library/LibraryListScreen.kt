@@ -220,6 +220,7 @@ internal fun LibraryScreen() {
     fun entryMenu(e: LibraryEntry): MenuSheet {
         val isPinned = e.id in ctx.pinned()
         val queue = MenuItem(L("Add to queue")) { ctx.scope.launch { tracksOf(e).takeIf { it.isNotEmpty() }?.let { app.player.addToQueue(it) } } }
+        val next = MenuItem(L("Play next")) { ctx.scope.launch { tracksOf(e).takeIf { it.isNotEmpty() }?.let { app.player.playNext(it) } } }
         val play = MenuItem(L("Play")) { ctx.scope.launch { tracksOf(e).takeIf { it.isNotEmpty() }?.let { app.player.play(it, 0, e.id) } } }
         val deleteConfirm = { onYes: () -> Unit ->
             confirm = ConfirmDialog(L("Delete \"{name}\"?", "name" to e.name), L("Delete"), destructive = true, onConfirm = onYes)
@@ -236,7 +237,7 @@ internal fun LibraryScreen() {
                 },
             ))
             LibraryEntry.Kind.Album -> {
-                val items = mutableListOf(queue, play, MenuItem.separator, MenuItem(if (isPinned) L("Unpin album") else L("Pin album")) { ctx.togglePin(e.id) })
+                val items = mutableListOf(queue, next, play, MenuItem.separator, MenuItem(if (isPinned) L("Unpin album") else L("Pin album")) { ctx.togglePin(e.id) })
                 e.album?.artistId?.let { artistId -> items += MenuItem(L("Go to artist")) { app.nav.push(Route.Artist(artistId)) } }
                 items += MenuItem(L("Share")) { ctx.share(TrackMenu.ShareKind.Album, e.id, e.name, e.album?.artist) }
                 items += MenuItem(L("Remove from Your Library")) {
@@ -249,7 +250,7 @@ internal fun LibraryScreen() {
                 MenuSheet(items = items)
             }
             LibraryEntry.Kind.Artist -> MenuSheet(items = listOf(
-                queue, play, MenuItem.separator,
+                queue, next, play, MenuItem.separator,
                 MenuItem(if (isPinned) L("Unpin artist") else L("Pin artist")) { ctx.togglePin(e.id) },
                 MenuItem(L("Share")) { ctx.share(TrackMenu.ShareKind.Artist, e.id, e.name, null) },
                 MenuItem(L("Unfollow")) {
@@ -261,7 +262,7 @@ internal fun LibraryScreen() {
                 },
             ))
             LibraryEntry.Kind.Playlist -> MenuSheet(items = listOfNotNull(
-                queue, play, MenuItem.separator,
+                queue, next, play, MenuItem.separator,
                 MenuItem(if (isPinned) L("Unpin playlist") else L("Pin playlist")) { ctx.togglePin(e.id) },
                 // Generated playlists only (Sidebar.jsx:221): the Generate dialog on this one.
                 LibraryMenus.regenerate(e.playlist) { app.generate.open(app.account.api, it) },

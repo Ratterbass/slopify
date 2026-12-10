@@ -28,6 +28,9 @@ struct NowPlayingMenus {
         let store = menus.attachedStore()
         let liked = menus.app.likes.isLiked(t.id)
         var items: [MenuItem] = []
+        if removable { items.append(MenuItem(L("Play next"), icon: .queue) { player.moveToNext(at: index) }) }
+        items.append(MenuItem(L("Add to queue"), icon: .queue) { player.addToQueue([t]) })
+        items.append(MenuItem(L("Play now")) { player.skip(to: index) })
         if removable { items.append(MenuItem(L("Remove from queue")) { player.removeFromQueue(at: index) }) }
         items.append(MenuItem(liked ? L("Remove from Liked Songs") : L("Add to Liked Songs")) { menus.like(t) })
         if !store.playlists.isEmpty {

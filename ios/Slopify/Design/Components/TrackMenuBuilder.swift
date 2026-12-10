@@ -37,6 +37,7 @@ struct TrackMenuBuilder {
         let app = app
         return TrackMenu.Actions(
             addToQueue: { t in app.player.addToQueue([t]) },
+            playNext: { t in app.player.playNext([t]) },
             newPlaylist: { t in askName(newPlaylistDialog(seed: t)) },
             addTo: { p, t in Task { await attachedStore().add([t], to: p) } },
             remove: remove,

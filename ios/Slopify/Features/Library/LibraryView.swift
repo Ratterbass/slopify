@@ -414,6 +414,7 @@ struct LibraryView: View {
         let store = store
         let pinned = ctx.pinned.contains(e.id)
         let queue = MenuItem(L("Add to queue")) { Task { let t = await Self.tracks(of: e, ctx: ctx); if !t.isEmpty { ctx.player.addToQueue(t) } } }
+        let next = MenuItem(L("Play next")) { Task { let t = await Self.tracks(of: e, ctx: ctx); if !t.isEmpty { ctx.player.playNext(t) } } }
         let play = MenuItem(L("Play")) { Task { let t = await Self.tracks(of: e, ctx: ctx); if !t.isEmpty { ctx.player.play(t, startAt: 0, context: e.id) } } }
         switch e.kind {
         case .folder:
@@ -427,7 +428,7 @@ struct LibraryView: View {
                 },
             ])
         case .album:
-            var items = [queue, play, .separator,
+            var items = [queue, next, play, .separator,
                          MenuItem(pinned ? L("Unpin album") : L("Pin album")) { ctx.togglePin(e.id) }]
             if let artistId = e.album?.artistId { items.append(MenuItem(L("Go to artist")) { ctx.nav.push(.artist(id: artistId)) }) }
             items.append(MenuItem(L("Share")) { ctx.share(kind: .album, id: e.id, title: e.name, by: e.album?.artist) })
@@ -452,7 +453,7 @@ struct LibraryView: View {
                 },
             ])
         case .playlist:
-            var items: [MenuItem] = [queue, play, .separator,
+            var items: [MenuItem] = [queue, next, play, .separator,
                 MenuItem(pinned ? L("Unpin playlist") : L("Pin playlist")) { ctx.togglePin(e.id) }]
             // Library.jsx:1303: only a playlist the brain made can be made again.
             if let prompt = e.playlist?.aiPrompt, !prompt.isEmpty {

@@ -23,13 +23,13 @@ final class PlayQueueTests: XCTestCase {
         XCTAssertEqual(q.original.map(\.track.id), ["a", "b", "c", "d", "e"])
     }
 
-    func testAddToQueueGoesAfterCurrentAndEarlierQueued() {
+    func testAddToQueueAppendsAfterAllExistingEntries() {
         var q = PlayQueue()
         q.start(tracks("a", "b", "c"), at: 0, context: nil, using: &rng)
         q.add(tracks("x"))
         q.add(tracks("y", "z"))
-        XCTAssertEqual(ids(q), ["a", "x", "y", "z", "b", "c"])
-        XCTAssertEqual(q.entries.map(\.queued), [false, true, true, true, false, false])
+        XCTAssertEqual(ids(q), ["a", "b", "c", "x", "y", "z"])
+        XCTAssertEqual(q.entries.map(\.queued), [false, false, false, true, true, true])
     }
 
     func testAddToEmptyQueueBecomesQueue() {
@@ -44,7 +44,7 @@ final class PlayQueueTests: XCTestCase {
         q.start(tracks("a", "b"), at: 0, context: nil, using: &rng)
         q.add(tracks("x"))
         q.insertNext(tracks("n"))
-        XCTAssertEqual(ids(q), ["a", "n", "x", "b"])
+        XCTAssertEqual(ids(q), ["a", "n", "b", "x"])
     }
 
     func testRemoveNeverCurrentAndShiftsIndex() {

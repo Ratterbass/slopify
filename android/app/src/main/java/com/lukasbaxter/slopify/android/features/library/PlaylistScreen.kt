@@ -223,6 +223,7 @@ internal fun PlaylistScreen(id: String) {
         val title = name ?: ""
         val items = mutableListOf(
             MenuItem(L("Add to queue"), Icon.Queue, offline = true) { app.player.addToQueue(list) },
+            MenuItem(L("Play next"), Icon.Queue, offline = true) { app.player.playNext(list) },
             MenuItem(L("Go to radio"), Icon.Radio) { app.nav.open(Route.Radio(id, name)) },
         )
         if (list.isNotEmpty()) {
