@@ -19,7 +19,13 @@ import com.lukasbaxter.slopify.android.design.sheets.MenuItem
 import com.lukasbaxter.slopify.android.design.sheets.MenuSheet
 import com.lukasbaxter.slopify.android.design.sheets.NameDialog
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.content
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -115,18 +121,23 @@ class TrackMenuBuilder(
         }
     }
 
-    /** `shareItem` (TrackRow.jsx:38-57): the system share sheet with `{main}/?{kind}={id}`. */
+    /** Ask the server for a tokenized public share; older clients keep opening legacy deep links. */
     fun share(kind: TrackMenu.ShareKind, id: String, title: String, by: String?) = share(context, app.account, kind, id, title, by)
 
     companion object {
         fun share(context: Context, account: Account, kind: TrackMenu.ShareKind, id: String, title: String, by: String?) {
-            val main = account.saved.value?.main
-            val url = main?.let { TrackMenu.shareUrl(it, kind, id) }
-            if (url == null) {
-                ToastCenter.shared.show(L("Could not copy the link"))
+            if (kind == TrackMenu.ShareKind.Artist) {
+                val old = account.saved.value?.main?.let { TrackMenu.shareUrl(it, kind, id) }
+                if (old == null) ToastCenter.shared.show(L("Could not copy the link")) else ShareSheet.present(context, old, TrackMenu.shareTitle(title, by))
                 return
             }
-            ShareSheet.present(context, url, TrackMenu.shareTitle(title, by))
+            CoroutineScope(Dispatchers.Main).launch {
+                try {
+                    val result = account.api.call<JsonObject>("POST", "api/shares", buildJsonObject { put("resourceType", kind.wire); put("resourceId", id) })
+                    val url = result["url"]?.jsonPrimitive?.content ?: error("Missing share URL")
+                    ShareSheet.present(context, url, TrackMenu.shareTitle(title, by))
+                } catch (_: Exception) { ToastCenter.shared.show(L("Could not create the share")) }
+            }
         }
     }
 }

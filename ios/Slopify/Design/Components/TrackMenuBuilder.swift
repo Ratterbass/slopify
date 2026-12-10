@@ -88,16 +88,24 @@ struct TrackMenuBuilder {
         }
     }
 
-    /// `shareItem` (TrackRow.jsx:38-57): the system share sheet with `{main}/?{kind}={id}`.
+    /// Ask the server for a public `/share/<token>` link. Older app versions
+    /// keep generating the supported `/?track=…` deep link.
     func share(_ kind: TrackMenu.ShareKind, id: String, title: String, by: String?) {
         Self.share(kind, id: id, title: title, by: by, account: app.account)
     }
 
     static func share(_ kind: TrackMenu.ShareKind, id: String, title: String, by: String?, account: Account) {
-        guard let main = account.saved?.main, let url = TrackMenu.shareURL(main: main, kind: kind, id: id) else {
-            ToastCenter.shared.show(L("Could not copy the link")); return
+        if kind == .artist {
+            guard let main = account.saved?.main, let url = TrackMenu.shareURL(main: main, kind: kind, id: id) else { ToastCenter.shared.show(L("Could not copy the link")); return }
+            ShareSheet.present(url: url, title: TrackMenu.shareTitle(title, by: by)); return
         }
-        ShareSheet.present(url: url, title: TrackMenu.shareTitle(title, by: by))
+        Task {
+            do {
+                let result = try await account.api.createPublicShare(type: kind.rawValue, resourceId: id)
+                guard let url = URL(string: result.url) else { throw URLError(.badURL) }
+                ShareSheet.present(url: url, title: TrackMenu.shareTitle(title, by: by))
+            } catch { ToastCenter.shared.show(L("Could not create the share")) }
+        }
     }
 
     /// The shared playlists store, pointed at this account; library changes reach other devices.
