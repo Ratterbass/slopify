@@ -6,7 +6,6 @@
 // lossless, Apple Lossless: ALAC). Green when that is lossless.
 import React, { useEffect, useState } from 'react';
 import { t } from '../i18n.js';
-import { cappedProfile } from '../player/linkWatch.js';
 
 const khz = (hz) => { const k = hz / 1000; return `${Number.isInteger(k) ? k : k.toFixed(1)}kHz`; };
 
@@ -22,11 +21,10 @@ export function deliveredFormat(f, deviceKind, jf) {
   if (deviceKind !== 'local' || !jf) return f;            // speakers and other clients: the original file
   const mode = jf.streamMode();
   if (mode === 'file') return f;
-  // The rung the stream climbs to (a rung lower for a while after a stall on
-  // mobile data, linkWatch.js). Lossless on a phone is Apple Lossless over
-  // HLS: the file's own samples, so it is labeled as the file is. It said
-  // "AAC 320kbps" for it, as if the lossless setting had not taken (11-03).
-  const prof = cappedProfile(jf._profile());
+  // Report the selected delivery profile. linkWatch may cap later tracks
+  // after a stall, but it does not change this track's requested profile.
+  // Lossless on a phone is Apple Lossless over HLS: label the source format.
+  const prof = jf._profile();
   if (prof === 'alac') return f.lossless ? { ...f, codec: 'ALAC' } : f;
   const bitrate = { 'aac-320': 320000, 'aac-160': 160000, 'aac-96': 96000 }[prof] || 320000;
   return { codec: mode === 'hls' ? 'AAC' : 'MP3', lossless: false, bitrate };
