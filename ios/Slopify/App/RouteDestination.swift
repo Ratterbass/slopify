@@ -21,6 +21,7 @@ struct RouteDestination: View {
         case .profile: ProfileView()
         case .history: HistoryView()
         case .downloads: DownloadsView()
+        case .offlineMusic: OfflineMusicView()
         case .settings: SettingsView()
         case .scrobbling: ScrobblingView()
         }

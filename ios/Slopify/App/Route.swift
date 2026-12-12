@@ -27,6 +27,7 @@ enum Route: Hashable {
     case profile
     case history
     case downloads
+    case offlineMusic
     case settings
     case scrobbling
 

@@ -42,6 +42,7 @@ struct AccountDrawer: View {
                 header
                 row(.drawerHistory, L("Listening history")) { nav.open(.history) }
                 row(.drawerDownloads, L("Downloads")) { nav.open(.downloads) }
+                row(.download, L("Offline music")) { nav.open(.offlineMusic) }
                 row(.drawerSettings, L("Settings")) { nav.open(.settings) }
                 Spacer(minLength: 0)
                 row(.drawerLogOut, L("Log out")) { logOut() }

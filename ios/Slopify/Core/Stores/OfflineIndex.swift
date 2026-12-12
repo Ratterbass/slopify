@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a downloaded collection is (web offline/store.js `kind`). Liked Songs uses `likedId`.
-enum OfflineKind: String, Codable, Sendable { case playlist, album, liked }
+enum OfflineKind: String, Codable, CaseIterable, Sendable { case playlist, album, liked }
 
 /// A saved playlist / album / Liked Songs: which songs it holds, in order.
 struct OfflineCollection: Codable, Hashable, Identifiable, Sendable {

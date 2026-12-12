@@ -170,6 +170,16 @@ final class OfflineStore {
         refreshDownloaded()
     }
 
+    /// Remove every collection owned by the active account and release files no other account holds.
+    func removeAll() {
+        stopJobs()
+        let files = index.files
+        index = OfflineIndex()
+        persist()
+        deleteUnheld(Array(files))
+        refreshDownloaded()
+    }
+
     /// Once the server answers (app start, back online): finish downloads cut short. Files that
     /// a background download placed while the app was gone are taken over first.
     func resume() {
