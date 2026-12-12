@@ -153,14 +153,18 @@ class PlaybackService : MediaLibraryService() {
             scope.launch {
                 try {
                     val api = PlaybackBridge.api ?: error("Account is not connected")
-                    val tracks = mediaItems.flatMap { item ->
-                        when {
-                            item.mediaId.startsWith("track:") -> api.track(item.mediaId.removePrefix("track:")).let(::listOf)
+                    val tracks = mutableListOf<Track>()
+                    for (item in mediaItems) {
+                        val query = item.requestMetadata.searchQuery?.takeIf { it.isNotBlank() }
+                        val resolved = when {
+                            item.mediaId.startsWith("track:") -> listOf(api.track(item.mediaId.removePrefix("track:")))
                             item.mediaId.startsWith("album:") -> api.album(item.mediaId.removePrefix("album:")).tracks
                             item.mediaId.startsWith("artist:") -> api.artist(item.mediaId.removePrefix("artist:")).tracks
                             item.mediaId.startsWith("playlist:") -> api.playlist(item.mediaId.removePrefix("playlist:")).tracks
+                            query != null -> resolveSearch(api, query)
                             else -> emptyList()
                         }
+                        tracks += resolved
                     }
                     // This MediaLibraryService adapts Android Auto into Slopify's
                     // server-managed queue. Returning items as well would ask
@@ -186,6 +190,19 @@ class PlaybackService : MediaLibraryService() {
             return result.tracks.map { trackItem(api, it) } +
                 result.albums.map { albumItem(api, it) } +
                 result.artists.map { artistItem(api, it) }
+        }
+
+        /** Android Auto/Assistant sends play-from-search as request metadata. */
+        private suspend fun resolveSearch(api: ApiClient, query: String): List<Track> {
+            val result = api.search(query, limit = 200)
+            val q = query.trim().lowercase()
+            result.albums.firstOrNull { it.name.trim().lowercase() == q }?.let { return api.album(it.id).tracks }
+            result.artists.firstOrNull { it.name.trim().lowercase() == q }?.let { return api.artist(it.id).tracks }
+            result.tracks.firstOrNull { it.title.trim().lowercase() == q }?.let { return listOf(it) }
+            result.tracks.firstOrNull()?.let { return listOf(it) }
+            result.albums.firstOrNull()?.let { return api.album(it.id).tracks }
+            result.artists.firstOrNull()?.let { return api.artist(it.id).tracks }
+            return emptyList()
         }
 
         private fun folder(id: String, title: String) = MediaItem.Builder().setMediaId(id)

@@ -32,8 +32,9 @@ developer **Unknown sources** switch.
 
 ## Current limits
 
-- Voice search uses the server's ordinary track search; it does not yet resolve
-  artist or album intents into a contextual full-album play request.
+- Voice search uses the server's search endpoint. Exact artist and album matches
+  expand into their tracks; less specific requests fall back to the best first
+  track or collection result.
 - Recent currently comes from the server's home `topTracks` collection.
 - The service needs a signed-in app account before the browse tree can load.
 - Browse and selection require the server to be reachable. Android's existing
