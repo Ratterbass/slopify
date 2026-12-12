@@ -49,6 +49,11 @@ struct LoginForm: View {
                     .padding(.top, 2)
             }
             if model.passwordLoginEnabled { LoginButton(title: buttonTitle, enabled: model.canLogIn, action: submit) }
+            if model.oidcEnabled && model.invite == nil {
+                LoginButton(title: L("Continue with {provider}", ["provider": model.oidcProviderName ?? "SSO"]), enabled: !model.busy) {
+                    Task { await model.signInWithOIDC() }
+                }
+            }
             // Native only: the web phone page has no server field; the shell reached its server
             // screen from Settings. This is the way back before signing in.
             Button(L("Server address")) { model.editServer() }

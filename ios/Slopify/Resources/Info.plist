@@ -10,6 +10,10 @@
 			<key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER).widget</string>
 			<key>CFBundleURLSchemes</key><array><string>slopify-widget</string></array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER).oidc</string>
+			<key>CFBundleURLSchemes</key><array><string>slopify</string></array>
+		</dict>
 	</array>
 	<key>UIBackgroundModes</key><array><string>audio</string></array>
 	<key>NSAppTransportSecurity</key>

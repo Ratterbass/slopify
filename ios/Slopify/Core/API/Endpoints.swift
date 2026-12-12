@@ -3,6 +3,17 @@ import Foundation
 /// Typed wrappers for the endpoints the app uses (docs/API.md section in each comment).
 extension APIClient {
     struct PublicShareLink: Decodable { let url: String }
+    struct OIDCConfig: Decodable { let enabled: Bool; let providerName: String?; let passwordLoginEnabled: Bool }
+    struct OIDCStart: Decodable { let url: URL }
+    func oidcConfig() async throws -> OIDCConfig { try await get("api/auth/oidc/config") }
+    func startNativeOIDC(device: String) async throws -> URL {
+        struct B: Encodable { let native: Bool; let device: String }
+        return try await send("POST", "api/auth/oidc/start", body: B(native: true, device: device)).url
+    }
+    func exchangeOIDCTicket(_ ticket: String) async throws -> LoginResponse {
+        struct B: Encodable { let ticket: String }
+        return try await send("POST", "api/auth/oidc/exchange", body: B(ticket: ticket))
+    }
     func createPublicShare(type: String, resourceId: String) async throws -> PublicShareLink {
         struct B: Encodable { let resourceType: String; let resourceId: String }
         return try await send("POST", "api/shares", body: B(resourceType: type, resourceId: resourceId))

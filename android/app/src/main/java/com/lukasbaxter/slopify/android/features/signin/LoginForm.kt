@@ -1,5 +1,7 @@
 package com.lukasbaxter.slopify.android.features.signin
 
+import android.content.Intent
+import android.net.Uri
 import com.lukasbaxter.slopify.android.app.LocalAppModel
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,6 +35,7 @@ internal fun LoginForm(model: SignInModel) {
     val s by model.state.collectAsStateWithLifecycle()
     val scope = LocalAppModel.current.scope // outlives this form (the stage change removes it)
     val focus = LocalFocusManager.current
+    val context = LocalContext.current
     val userFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { userFocus.requestFocus() } }
@@ -70,6 +74,16 @@ internal fun LoginForm(model: SignInModel) {
             )
         }
         if (s.passwordLoginEnabled) LoginButton(title, enabled = s.canLogIn, onClick = submit)
+        if (s.oidcEnabled && !invite) {
+            LoginButton(L("Continue with {provider}", "provider" to (s.oidcProviderName ?: "SSO")), enabled = !s.busy) {
+                scope.launch {
+                    model.startOidc()?.let { url ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            .onFailure { /* surfaced by the browser or a later callback */ }
+                    }
+                }
+            }
+        }
         if (!s.passwordLoginEnabled || !invite) {
             LoginLabeled(L("Pairing code")) {
                 LoginField(s.pairCode, model::setPairCode, SignInFieldKind.Username, ImeAction.Go, { scope.launch { model.pairDevice() } })

@@ -21,6 +21,9 @@ internal interface SignInBackend {
     suspend fun signIn(base: String, main: String?, username: String, password: String)
     suspend fun pair(base: String, main: String?, code: String) { throw IllegalStateException("Pairing is unavailable on this server.") }
     suspend fun passwordLoginEnabled(base: String): Boolean = true
+    suspend fun oidcConfig(base: String): Pair<Boolean, String?> = false to null
+    suspend fun startOidc(base: String): String = error("SSO is unavailable")
+    suspend fun completeOidc(ticket: String, base: String, main: String?) { error("SSO is unavailable") }
     suspend fun register(base: String, main: String?, invite: String, username: String, password: String)
     suspend fun changePassword(new: String)
     /** A home address typed before sign-in, applied once signed in. */
@@ -50,6 +53,8 @@ internal data class SignInUiState(
     val password: String = "",
     val pairCode: String = "",
     val passwordLoginEnabled: Boolean = true,
+    val oidcEnabled: Boolean = false,
+    val oidcProviderName: String? = null,
     val loginError: String? = null,
     val busy: Boolean = false,
     /** Invite code from an invite link: the form becomes sign-up. */
@@ -161,11 +166,12 @@ internal class SignInModel(private val backend: SignInBackend, private val store
         val s = flow.value
         val base = s.base ?: return
         val passwordEnabled = backend.passwordLoginEnabled(base)
+        val (oidcEnabled, oidcProviderName) = backend.oidcConfig(base)
         if (s.invite == null) {
             set { copy(stage = SignInStage.Starting) }
             if (backend.tryDemo(base)) return
         }
-        set { copy(stage = SignInStage.Login, passwordLoginEnabled = passwordEnabled) }
+        set { copy(stage = SignInStage.Login, passwordLoginEnabled = passwordEnabled, oidcEnabled = oidcEnabled, oidcProviderName = oidcProviderName) }
     }
 
     // Invite
@@ -217,6 +223,34 @@ internal class SignInModel(private val backend: SignInBackend, private val store
         try {
             backend.pair(base, s.awayMain, s.pairCode.trim().uppercase())
             set { copy(awayMain = null, pairCode = "") }
+            s.pendingHome?.let { backend.setHome(it); set { copy(pendingHome = null) } }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { set { copy(loginError = SignInRules.message(e)) } }
+        finally { set { copy(busy = false) } }
+    }
+
+    suspend fun startOidc(): String? {
+        val s = flow.value; val base = s.base ?: return null
+        if (!s.oidcEnabled || s.busy || s.invite != null) return null
+        set { copy(busy = true, loginError = null) }
+        return try { backend.startOidc(base) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { set { copy(loginError = SignInRules.message(e)) }; null }
+        finally { set { copy(busy = false) } }
+    }
+
+    suspend fun completeOidc(url: String) {
+        val s = flow.value; val base = s.base ?: return
+        val u = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return
+        if (u.scheme != "slopify" || u.host != "oidc" || u.path != "/complete") return
+        val error = u.getQueryParameter("error")
+        val ticket = u.getQueryParameter("ticket")
+        if (error != null) { set { copy(loginError = "Single sign-on failed. Please try again.") }; return }
+        if (ticket.isNullOrBlank() || ticket.length > 256) { set { copy(loginError = "The sign-in response was incomplete.") }; return }
+        set { copy(busy = true, loginError = null) }
+        try {
+            backend.completeOidc(ticket, base, s.awayMain)
+            set { copy(awayMain = null) }
             s.pendingHome?.let { backend.setHome(it); set { copy(pendingHome = null) } }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { set { copy(loginError = SignInRules.message(e)) } }

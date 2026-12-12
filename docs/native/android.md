@@ -33,6 +33,18 @@ that browsing categories, selecting an item, voice search, play/pause, next,
 previous and lock-screen metadata operate on the same queue. Google Play
 publication is optional. This DHU/device pass has not yet been completed.
 
+## Sign-in and queue gestures
+
+When the server has OIDC enabled, the sign-in screen offers **Continue with
+{provider}**. The app opens the provider in the browser, then receives the
+single-use Slopify callback and exchanges its short-lived ticket for a device
+session. Password and device-pairing sign-in remain available according to the
+server's settings. The callback uses the `slopify://oidc/complete` app link.
+
+In the native queue, swipe a queued track right to play it next or left to
+remove it. The currently playing row cannot be removed by swiping. The drag
+handle remains available for reordering.
+
 ## Local network access
 
 The current native device picker shows server-discovered devices and other

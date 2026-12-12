@@ -414,6 +414,8 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX audit_events_at ON audit_events(at DESC);
   `,
+  // 44: allow native OIDC callbacks without a browser cookie jar.
+  `ALTER TABLE oidc_transactions ADD COLUMN native_device TEXT;`,
 ];
 
 export type DB = Database.Database;

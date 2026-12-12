@@ -12,6 +12,8 @@ protocol SignInBackend: AnyObject {
     func pair(base: URL, code: String) async throws
     func pair(base: URL, main: URL, code: String) async throws
     func passwordLoginEnabled(base: URL) async -> Bool
+    func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?)
+    func oidcSignIn(base: URL, main: URL?) async throws
     func register(base: URL, invite: String, username: String, password: String) async throws
     /// Through `base` (the home address), keeping `main` as the server address.
     func signIn(base: URL, main: URL, username: String, password: String) async throws
@@ -25,6 +27,8 @@ extension SignInBackend {
     func pair(base: URL, code: String) async throws { throw NSError(domain: "SlopifyPairing", code: 1, userInfo: [NSLocalizedDescriptionKey: "Pairing is unavailable on this server."]) }
     func pair(base: URL, main: URL, code: String) async throws { try await pair(base: base, code: code) }
     func passwordLoginEnabled(base: URL) async -> Bool { true }
+    func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?) { (false, nil) }
+    func oidcSignIn(base: URL, main: URL?) async throws { throw NSError(domain: "SlopifyOIDC", code: 1) }
     func signIn(base: URL, main: URL, username: String, password: String) async throws {
         try await signIn(base: base, username: username, password: password)
     }
@@ -59,6 +63,8 @@ final class SignInModel {
     var password = ""
     var pairCode = ""
     private(set) var passwordLoginEnabled = true
+    private(set) var oidcEnabled = false
+    private(set) var oidcProviderName: String?
     private(set) var loginError: String?
     private(set) var busy = false
     /// Invite code from an invite link: the form becomes sign-up.
@@ -155,6 +161,9 @@ final class SignInModel {
     private func enter() async {
         guard let base else { return }
         passwordLoginEnabled = await backend.passwordLoginEnabled(base: base)
+        let oidc = await backend.oidcConfig(base: base)
+        oidcEnabled = oidc.enabled
+        oidcProviderName = oidc.providerName
         if invite == nil {
             stage = .starting
             if await backend.tryDemo(base: base) { return }
@@ -197,6 +206,19 @@ final class SignInModel {
         } catch {
             loginError = SignInRules.message(for: error)
         }
+    }
+
+    func signInWithOIDC() async {
+        guard !busy, let base, oidcEnabled else { return }
+        busy = true; loginError = nil
+        do {
+            try await backend.oidcSignIn(base: base, main: awayMain)
+            awayMain = nil
+            if let pendingHome { backend.setHome(pendingHome); self.pendingHome = nil }
+        } catch {
+            loginError = error.localizedDescription
+        }
+        busy = false
     }
 
     func pairDevice() async {

@@ -6,6 +6,7 @@ import com.lukasbaxter.slopify.android.core.api.demoSignIn
 import com.lukasbaxter.slopify.android.core.api.healthzOK
 import com.lukasbaxter.slopify.android.core.api.login
 import com.lukasbaxter.slopify.android.core.api.logout
+import com.lukasbaxter.slopify.android.core.api.exchangeOidc
 import com.lukasbaxter.slopify.android.core.api.me
 import com.lukasbaxter.slopify.android.core.api.patchPrefs
 import com.lukasbaxter.slopify.android.core.api.pair
@@ -136,6 +137,11 @@ class Account(
         api.baseUrl = base; api.token = null
         val r = api.pair(code, deviceName)
         adopt(r, base, main ?: base)
+    }
+
+    suspend fun completeOidc(ticket: String, base: String, main: String? = null) {
+        api.baseUrl = base; api.token = null
+        adopt(api.exchangeOidc(ticket), base, main ?: base)
     }
 
     /** Invite sign-up, then the normal sign-in so the token carries this device's name. */

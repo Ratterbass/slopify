@@ -89,6 +89,11 @@ suspend fun ApiClient.login(username: String, password: String, device: String):
 
 @Serializable private data class AuthOptionsR(val passwordLoginEnabled: Boolean = true)
 suspend fun ApiClient.passwordLoginEnabled(): Boolean = get<AuthOptionsR>("api/auth/oidc/config").passwordLoginEnabled
+@Serializable data class OidcConfig(val enabled: Boolean = false, val providerName: String? = null, val passwordLoginEnabled: Boolean = true)
+@Serializable private data class OidcStartR(val url: String)
+suspend fun ApiClient.oidcConfig(): OidcConfig = get("api/auth/oidc/config")
+suspend fun ApiClient.startNativeOidc(device: String): String = call<OidcStartR>("POST", "api/auth/oidc/start", buildJsonObject { put("native", true); put("device", device) }).url
+suspend fun ApiClient.exchangeOidc(ticket: String): LoginResponse = call("POST", "api/auth/oidc/exchange", buildJsonObject { put("ticket", ticket) })
 suspend fun ApiClient.pair(code: String, device: String): LoginResponse =
     call("POST", "api/auth/pair/exchange", buildJsonObject { put("code", code); put("device", device); put("kind", "phone") })
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The phone queue page (UI.md 3.3; RightPanel.jsx:43-262, 433-484). Uses the theme's own
 /// tokens (no dark island). Just the list (web v0.1.177: no pinned transport). Reorder by the drag
@@ -197,6 +198,7 @@ struct QueueView: View {
         .animation(lifted ? nil : .easeOut(duration: 0.15), value: shift)
         .zIndex(lifted ? 3 : 0)
         .pressable(.row, onLongPress: dragFrom == nil ? { openMenu(t, pos: pos, current: current) } : nil)
+        .modifier(QueueSwipeActions(enabled: !current && dragFrom == nil, remove: { player.removeFromQueue(at: pos) }, playNext: { player.moveToNext(at: pos) }))
     }
 
     private func reorderGesture(_ pos: Int) -> some Gesture {
@@ -217,5 +219,54 @@ struct QueueView: View {
     private func openMenu(_ t: Track, pos: Int, current: Bool) {
         let menus = NowPlayingMenus(menus: TrackMenuBuilder(app: app) { _ in })
         menu = menus.queueRow(t, at: pos, removable: !current)
+    }
+}
+
+private struct QueueSwipeActions: ViewModifier {
+    let enabled: Bool
+    let remove: () -> Void
+    let playNext: () -> Void
+    @State private var offset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        GeometryReader { geo in
+            content
+                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                .background {
+                    HStack {
+                        if offset > 0 { swipeLabel("▶", "Play next", tint: Color(red: 0.14, green: 0.78, blue: 0.42)) }
+                        Spacer(minLength: 0)
+                        if offset < 0 { swipeLabel("×", "Remove", tint: Color(red: 0.9, green: 0.25, blue: 0.28)) }
+                    }
+                }
+                .offset(x: offset)
+                .contentShape(Rectangle())
+                .simultaneousGesture(DragGesture(minimumDistance: 10)
+                    .onChanged { v in
+                        guard enabled, v.startLocation.x < geo.size.width - 56,
+                              abs(v.translation.width) > abs(v.translation.height) * 1.25 else { return }
+                        offset = min(geo.size.width * 0.55, max(-geo.size.width * 0.55, v.translation.width))
+                    }
+                    .onEnded { v in
+                        guard enabled, v.startLocation.x < geo.size.width - 56 else { withAnimation(.easeOut(duration: 0.16)) { offset = 0 }; return }
+                        let dx = v.predictedEndTranslation.width
+                        let commit = abs(offset) >= geo.size.width * 0.38 || abs(dx) >= geo.size.width * 0.55
+                        let direction = offset == 0 ? dx : offset
+                        withAnimation(.easeOut(duration: 0.16)) { offset = 0 }
+                        guard commit else { return }
+                        if direction < 0 { remove() } else { playNext() }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    })
+        }
+        .frame(minHeight: 64)
+    }
+
+    private func swipeLabel(_ glyph: String, _ title: String, tint: Color) -> some View {
+        HStack(spacing: 7) {
+            Text(glyph).font(.system(size: 20, weight: .bold))
+            Text(L(title)).font(.system(size: 12, weight: .semibold))
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 14)
     }
 }

@@ -108,6 +108,12 @@ final class Account {
         adopt(r, base: base, main: main ?? base)
     }
 
+    func completeOIDC(ticket: String, base: URL, main: URL? = nil) async throws {
+        api.baseURL = base; api.token = nil
+        let r = try await api.exchangeOIDCTicket(ticket)
+        adopt(r, base: base, main: main ?? base)
+    }
+
     /// Invite sign-up, then the normal sign-in so the token carries this device's name.
     func register(base: URL, main: URL? = nil, invite: String, username: String, password: String) async throws {
         _ = try await APIClient(baseURL: base).register(invite: invite, username: username, password: password)

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,7 @@ import com.lukasbaxter.slopify.android.design.L
 import com.lukasbaxter.slopify.android.design.components.PressFeedback
 import com.lukasbaxter.slopify.android.design.components.pressable
 import com.lukasbaxter.slopify.android.design.components.rememberTrackMenuBuilder
+import kotlin.math.abs
 import com.lukasbaxter.slopify.android.design.icons.Icon
 import com.lukasbaxter.slopify.android.design.icons.IconView
 import com.lukasbaxter.slopify.android.design.image.CoverImage
@@ -195,6 +197,7 @@ internal fun QueuePage() {
                         lifted = lifted,
                         offsetY = if (lifted) dragDY else shift,
                         canMenu = dragFrom == null,
+                        onSwipeAction = { remove -> if (remove) app.player.removeFromQueue(pos) else app.player.moveToNext(pos) },
                         onMenu = { openMenu(q[pos], pos, current) },
                         onDragStart = { dragFrom = pos; dragTo = pos; dragDY = 0f },
                         onDrag = { dy ->
@@ -276,6 +279,7 @@ private fun QueueRow(
     offsetY: Float,
     canMenu: Boolean,
     onMenu: () -> Unit,
+    onSwipeAction: (remove: Boolean) -> Unit,
     onDragStart: () -> Unit,
     onDrag: (dy: Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -284,21 +288,45 @@ private fun QueueRow(
     val theme = LocalTheme.current
     val density = LocalDensity.current
     var handle by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var swipeX by remember(pos) { mutableFloatStateOf(0f) }
+    var swipeAllowed by remember(pos) { mutableStateOf(false) }
     val rowShape = RoundedCornerShape(Radius.row)
-    Row(
-        Modifier.fillMaxWidth()
-            .zIndex(if (lifted) 3f else 0f)
-            .graphicsLayer { translationY = offsetY * density.density }
-            .then(
-                if (lifted) Modifier.npBleed(8.dp).shadow(12.dp, rowShape, ambientColor = Color.Black, spotColor = Color.Black)
-                    .background(theme.sheet, rowShape).padding(horizontal = 8.dp)
-                else Modifier,
-            )
-            .heightIn(min = Shell.trackRow)
-            .pressable(PressFeedback.Row, onLongPress = if (canMenu) onMenu else null),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = Shell.trackRow)
+            .background(when { swipeX < -8f -> Color(0x332D181C); swipeX > 8f -> Color(0x33215338); else -> Color.Transparent }),
     ) {
+        if (swipeX > 8f) Text(L("Play next"), Modifier.align(Alignment.CenterStart).padding(start = 16.dp), color = Color(0xFF52D18A), style = TextStyles.subLine.copy(fontWeight = FontWeight.Bold))
+        if (swipeX < -8f) Text(L("Remove"), Modifier.align(Alignment.CenterEnd).padding(end = 16.dp), color = Color(0xFFFF7278), style = TextStyles.subLine.copy(fontWeight = FontWeight.Bold))
+        Row(
+            Modifier.fillMaxWidth()
+                .zIndex(if (lifted) 3f else 0f)
+                .graphicsLayer { translationX = swipeX; translationY = offsetY * density.density }
+                .then(
+                    if (lifted) Modifier.npBleed(8.dp).shadow(12.dp, rowShape, ambientColor = Color.Black, spotColor = Color.Black)
+                        .background(theme.sheet, rowShape).padding(horizontal = 8.dp)
+                    else Modifier,
+                )
+                .heightIn(min = Shell.trackRow)
+                .pointerInput(pos, current) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { point -> swipeAllowed = !current && point.x < size.width - with(density) { 56.dp.toPx() } },
+                        onHorizontalDrag = { change, amount ->
+                            if (swipeAllowed && dragFrom == null) {
+                                change.consume()
+                                swipeX = (swipeX + amount).coerceIn(-size.width * 0.55f, size.width * 0.55f)
+                            }
+                        },
+                        onDragEnd = {
+                            if (swipeAllowed && abs(swipeX) >= size.width * 0.38f) onSwipeAction(swipeX < 0)
+                            swipeAllowed = false; swipeX = 0f
+                        },
+                        onDragCancel = { swipeAllowed = false; swipeX = 0f },
+                    )
+                }
+                .pressable(PressFeedback.Row, onLongPress = if (canMenu) onMenu else null),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         val play = L("Play")
         CoverImage(
             NowPlayingCover.source(t), 48.dp,
@@ -342,6 +370,7 @@ private fun QueueRow(
                     },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.Handle, size = 24.dp, tint = theme.fgSub) }
+        }
         }
     }
 }

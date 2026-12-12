@@ -86,13 +86,23 @@ private fun rememberSignInModel(account: Account): SignInModel {
 @Composable
 private fun SignInInviteLinks(model: SignInModel) {
     val activity = LocalActivity.current as? ComponentActivity ?: return
+    val scope = LocalAppModel.current.scope
     LaunchedEffect(model) {
         val url = activity.intent?.dataString ?: return@LaunchedEffect
         if (model.acceptInvite(url)) activity.intent = Intent(activity.intent).setData(null)
+        else if (url.startsWith("slopify://oidc/complete")) {
+            model.completeOidc(url); activity.intent = Intent(activity.intent).setData(null)
+        }
     }
     DisposableEffect(activity, model) {
         val listener = Consumer<Intent> { intent ->
-            intent.dataString?.let { if (model.acceptInvite(it)) activity.intent = Intent(intent).setData(null) }
+            intent.dataString?.let { url ->
+                if (model.acceptInvite(url)) activity.intent = Intent(intent).setData(null)
+                else if (url.startsWith("slopify://oidc/complete")) {
+                    activity.intent = Intent(intent).setData(null)
+                    scope.launch { model.completeOidc(url) }
+                }
+            }
         }
         activity.addOnNewIntentListener(listener)
         onDispose { activity.removeOnNewIntentListener(listener) }

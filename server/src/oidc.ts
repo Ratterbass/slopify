@@ -112,8 +112,12 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
     db.prepare('DELETE FROM oidc_transactions WHERE created_at < ?').run(Date.now() - TX_TTL);
     const state = oidc.randomState(), nonce = oidc.randomNonce(), verifier = oidc.randomPKCECodeVerifier();
     const browser = newToken();
-    const returnTo = safeReturn((req.query as any)?.returnTo ?? (req.body as any)?.returnTo);
-    db.prepare('INSERT INTO oidc_transactions (state, nonce, verifier, intent, user_id, return_to, browser_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(state, nonce, verifier, intent, user?.id ?? null, returnTo, hash(browser), Date.now());
+    const body = req.body as any;
+    const nativeDevice = intent === 'login' && body?.native === true
+      ? String(body.device || 'Slopify mobile').replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 80) || 'Slopify mobile'
+      : null;
+    const returnTo = nativeDevice ? '/__native_oidc__' : safeReturn((req.query as any)?.returnTo ?? body?.returnTo);
+    db.prepare('INSERT INTO oidc_transactions (state, nonce, verifier, intent, user_id, return_to, browser_hash, created_at, native_device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(state, nonce, verifier, intent, user?.id ?? null, returnTo, hash(browser), Date.now(), nativeDevice);
     const url = oidc.buildAuthorizationUrl(c, {
       redirect_uri: redirectUri, response_type: 'code', scope: config.oidc.scopes.join(' '), state, nonce,
       code_challenge: await oidc.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256',
@@ -143,10 +147,12 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
     db.prepare('DELETE FROM oidc_transactions WHERE state = ?').run(state);
     const cookie = String(req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith(`${browserCookieName}=`))?.slice(browserCookieName.length + 1) || '';
     reply.header('Set-Cookie', `${browserCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${redirectUri.startsWith('https:') ? '; Secure' : ''}`);
-    const reason = !tx ? 'transaction_missing' : Date.now() - tx.created_at > TX_TTL ? 'transaction_expired' : !cookie ? 'browser_cookie_missing' : hash(cookie) !== tx.browser_hash ? 'browser_cookie_mismatch' : q.error ? 'provider_denied' : null;
+    const native = !!tx?.native_device;
+    const reason = !tx ? 'transaction_missing' : Date.now() - tx.created_at > TX_TTL ? 'transaction_expired' : (!native && !cookie) ? 'browser_cookie_missing' : (!native && hash(cookie) !== tx.browser_hash) ? 'browser_cookie_mismatch' : q.error ? 'provider_denied' : null;
     if (reason) {
       app.log.warn({ reason }, 'OIDC callback rejected before token validation');
       auditEvent(db, req, 'auth.oidc.failure', null, null, null, { reason });
+      if (tx?.native_device) return reply.redirect('slopify://oidc/complete?error=sso');
       return reply.redirect('/login?error=sso');
     }
     try {
@@ -214,11 +220,12 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
         for (const token of tokens) (app as any).sessionRevoke?.(token.token);
         auditEvent(db, req, 'user.role.sync', uid!, null, uid!, { role: groupList.includes(config.oidc.adminGroup) ? 'admin' : 'user' });
       }
-      const device = 'OIDC browser login', kind = 'web';
+      const device = native ? tx.native_device : 'OIDC browser login', kind = native ? 'phone' : 'web';
       const ticket = newToken();
       db.prepare('INSERT INTO oidc_tickets (ticket_hash,user_id,device,kind,expires_at) VALUES (?,?,?,?,?)').run(hash(ticket), uid!, device, kind, now + TICKET_TTL);
       db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(now, uid!);
       auditEvent(db, req, 'auth.oidc.success', uid!, null, uid!, { issuer });
+      if (native) return reply.redirect(`slopify://oidc/complete?ticket=${encodeURIComponent(ticket)}`);
       return reply.redirect(`/auth/oidc/complete?ticket=${encodeURIComponent(ticket)}&returnTo=${encodeURIComponent(safeReturn(tx.return_to))}`);
     } catch {
       app.log.warn({ state: state.slice(0, 8) }, 'OIDC callback failed validation');
