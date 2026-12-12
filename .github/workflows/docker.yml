@@ -42,7 +42,7 @@ jobs:
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: ghcr.io/lukasbaxter/slopify
+          images: ghcr.io/ratterbass/slopify
           # Only the slim image is :latest (the raw tag above). The default (latest=auto) also
           # tagged every release build :latest, so the slower gpu build won the race and
           # :latest was the amd64-only gpu image (11-13).
@@ -90,7 +90,7 @@ jobs:
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: ghcr.io/lukasbaxter/slopify-brain
+          images: ghcr.io/ratterbass/slopify-brain
           # No :latest: pick the card (nvidia, intel, cpu). latest=auto raced the three onto it.
           flavor: latest=false
           tags: |
@@ -110,7 +110,7 @@ jobs:
       # The rules and the retry-later path, in the image as shipped.
       - name: Tests
         if: matrix.gpu == 'cpu'
-        run: docker run --rm -v "$PWD/brain/tests:/app/tests:ro" ghcr.io/lukasbaxter/slopify-brain:cpu sh -c "pip -q install pytest && python -m pytest -q -p no:cacheprovider tests"
+        run: docker run --rm -v "$PWD/brain/tests:/app/tests:ro" ghcr.io/ratterbass/slopify-brain:cpu sh -c "pip -q install pytest && python -m pytest -q -p no:cacheprovider tests"
 
   # A first install as the README describes it, on each architecture.
   smoke:
@@ -122,11 +122,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - run: tools/smoke-install.sh ghcr.io/lukasbaxter/slopify:sha-${GITHUB_SHA::7}
+      - run: tools/smoke-install.sh ghcr.io/ratterbass/slopify:sha-${GITHUB_SHA::7}
       # What the README pulls: :latest must be the slim image, on both architectures.
       - name: latest is the slim multi-arch image
         if: matrix.runner == 'ubuntu-24.04'
         run: |
-          m=$(docker buildx imagetools inspect ghcr.io/lukasbaxter/slopify:latest)
+          m=$(docker buildx imagetools inspect ghcr.io/ratterbass/slopify:latest)
           echo "$m"
           grep -q 'linux/arm64' <<<"$m" || { echo "::error::slopify:latest has no arm64 image (is it the gpu build?)"; exit 1; }

@@ -1,7 +1,7 @@
 # The quick start from the README. Settings: docs/configuration.md.
 services:
   slopify:
-    image: ghcr.io/lukasbaxter/slopify:latest
+    image: ghcr.io/ratterbass/slopify:latest
     container_name: slopify
     restart: unless-stopped
     logging: { driver: json-file, options: { max-size: "50m", max-file: "5" } }  # the log would otherwise grow without bound
