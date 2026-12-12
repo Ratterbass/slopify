@@ -49,7 +49,11 @@ Addresses (`PUBLIC_URL`, `LIDARR_URL`, `SLSKD_URL`, `SOULARR_URL`, `BRAIN_URL`):
 | `PASSWORD_LOGIN_ENABLED` | (database setting) | Optional `1`/`0` override; takes precedence over the admin UI. Setting `0` requires healthy OIDC and a linked admin at startup. |
 | `PASSWORD_LOGIN_FORCE_ENABLE` | `0` | Break-glass recovery override: force password login on and log a prominent warning. Requires server configuration access. |
 | `LOG_LEVEL` | `info` | Fastify log level |
-| `TRUST_PROXY` | `1` | How many proxy hops to trust for the client IP (`true`/`false`/hop count). Keep `1` behind a single nginx; rate limits key on the resulting IP. |
+| `TRUSTED_PROXIES` | (unset) | Comma-separated proxy peer IPs/CIDRs allowed to supply forwarding headers, e.g. the NPM container IP or its dedicated Docker subnet. Forwarding headers from every other peer are ignored. |
+| `TRUSTED_PROXY_HOPS` | `1` | Number of trusted proxy hops, including the TCP peer. Use `1` for NPM directly in front of Slopify. |
+| `TRUSTED_PROXY_HEADER` | `x-forwarded-for` | Client address source from a trusted proxy: `x-forwarded-for`, `x-real-ip`, or `cf-connecting-ip`. XFF is resolved from the right and skips trusted proxy addresses; never trusts the leftmost entry. |
+| `TRUST_CF_CONNECTING_IP` | `0` | Must be `1` to enable `TRUSTED_PROXY_HEADER=cf-connecting-ip`. Use only when the trusted proxy sanitizes that header. |
+| `TRUSTED_NETWORKS` | (unset) | Comma-separated IPv4/IPv6 CIDRs considered local for server-discovered playback devices, e.g. `192.168.1.0/24,10.8.0.0/24`. Environment value overrides the admin editor. Empty means nobody matches as local. |
 | `CORS_ORIGINS` | (unset) | Comma-separated exact browser origins allowed by CORS. Empty means same-origin only; credentials are not enabled. |
 | Human token lifetime | 30 days idle / 90 days absolute | Web, desktop, and phone sessions expire automatically. Service, household, and speaker tokens are outside this human-session policy. |
 | `SHARE_PATH_PREFIX` | `/share` | Prefix for public share pages and their scoped metadata/media routes. |

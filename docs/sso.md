@@ -72,7 +72,7 @@ OIDC endpoints: `GET /auth/oidc/start` begins a browser login; `POST /api/auth/o
 
 ## Reverse proxy and troubleshooting
 
-Set `PUBLIC_URL` to the externally reachable HTTPS URL and register its exact callback. The proxy must forward the original scheme and host, but callback construction does not trust request Host headers. `TRUST_PROXY` must match the proxy topology. Ensure the proxy does not strip `/auth/oidc/callback`, query parameters, or `Set-Cookie`; allow the short-lived `SameSite=Lax` callback cookie.
+Set `PUBLIC_URL` to the externally reachable HTTPS URL and register its exact callback. The proxy must forward the original scheme and host, but callback construction does not trust request Host headers. Configure `TRUSTED_PROXIES` and `TRUSTED_PROXY_HOPS` for the actual proxy peers; forwarded client addresses are honored only from those peers. Ensure the proxy does not strip `/auth/oidc/callback`, query parameters, or `Set-Cookie`; allow the short-lived `SameSite=Lax` callback cookie.
 
 - **Redirect mismatch:** compare the provider callback and `PUBLIC_URL` exactly, including HTTPS and port.
 - **Clock skew / expired ID token:** synchronize the Slopify host and identity provider clocks.
