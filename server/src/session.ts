@@ -18,6 +18,7 @@ import type { DB } from './db.js';
 import { userByToken } from './auth.js';
 import { token as newToken } from './ids.js';
 import { createHmac, randomBytes } from 'node:crypto';
+import { isIP } from 'node:net';
 import { Discovery, lanAddress } from './speakers/discovery.js';
 import { airplayConfig, AirPlayPairing, findBinary } from './speakers/airplay.js';
 import { linkedGroups, ServerPlayer } from './speakers/player.js';
@@ -41,7 +42,47 @@ export type Session = {
   // What the active client last reported (title, art, volume...), for mirrors; and its queue rows.
   nowPlaying: any; queueItems: any[];
 };
-type Client = { id: string; uid: string; name: string; kind: string; role?: string; form?: string | null; ip?: string | null; auditReq?: FastifyRequest; send: (obj: unknown) => void; close: () => void; net: string; lastSeen: number; canPlay: boolean; devices: any[]; nowPlaying: any; queue: any[] | null; _listen?: { id: string; pos: number; since: number | null; logged: boolean }; _lastWarmFor?: string; _lastDiag?: number; _lastDeviceDenied?: number; player?: ServerPlayer; instance?: string | null; open?: () => boolean; token?: string; kick?: (code: number, reason: string) => void };
+type Client = { id: string; uid: string; name: string; kind: string; role?: string; form?: string | null; ip?: string | null; auditReq?: FastifyRequest; send: (obj: unknown) => void; close: () => void; net: string; lastSeen: number; canPlay: boolean; devices: any[]; nowPlaying: any; queue: any[] | null; _listen?: { id: string; pos: number; since: number | null; logged: boolean }; _lastWarmFor?: string; _lastDiag?: number; _lastDeviceDenied?: number; _lastDevicesAt?: number; _lastNowPlayingAt?: number; player?: ServerPlayer; instance?: string | null; open?: () => boolean; token?: string; kick?: (code: number, reason: string) => void };
+
+// Device reports are display/control metadata from another client, never a
+// destination for server-side network requests. Whitelist the small contract
+// used by pickers and deduplication so a client cannot inject URLs or arbitrary
+// fields into other sessions' rosters.
+function safeReportedHost(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 253 || value.trim() !== value) return undefined;
+  const host = value.replace(/^\[|\]$/g, '');
+  if (isIP(host)) return host;
+  const labels = host.split('.');
+  if (!host || labels.some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) return undefined;
+  return host;
+}
+function sanitizeReportedDevices(value: unknown): any[] {
+  if (!Array.isArray(value)) return [];
+  const out: any[] = [];
+  const seen = new Set<string>();
+  for (const raw of value.slice(0, 50)) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const d = raw as Record<string, unknown>;
+    if (typeof d.id !== 'string' || !/^[\w.:-]{1,128}$/.test(d.id)) continue;
+    if (typeof d.kind !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/i.test(d.kind)) continue;
+    if (seen.has(d.id)) continue;
+    seen.add(d.id);
+    const cleanText = (x: unknown, max: number) => typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : undefined;
+    const name = cleanText(d.name, 96);
+    const host = safeReportedHost(d.host);
+    const port = Number.isInteger(d.port) && Number(d.port) >= 1 && Number(d.port) <= 65535 ? Number(d.port) : undefined;
+    const item: Record<string, unknown> = { id: d.id, kind: d.kind, name: name || d.kind };
+    if (host) item.host = host;
+    if (port) item.port = port;
+    for (const key of ['model', 'uuid', 'mac', 'usn'] as const) {
+      const text = cleanText(d[key], 128);
+      if (text) item[key] = text;
+    }
+    for (const key of ['isSlave', 'swept'] as const) if (typeof d[key] === 'boolean') item[key] = d[key];
+    out.push(item);
+  }
+  return out;
+}
 
 export const Event = z.object({
   type: z.enum(['play', 'pause', 'toggle', 'seek', 'next', 'previous', 'queue', 'transfer', 'progress', 'stop']),
@@ -636,7 +677,15 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
       // keeps a clock offset, so every mirror extrapolates the playhead on the SAME
       // clock (the one the server stamped the report with), not its own receipt time.
       case 'ping': send(me, { type: 'pong', now, t: typeof msg.t === 'number' ? msg.t : undefined }); break;
-      case 'devices': me.devices = Array.isArray(msg.devices) ? msg.devices.slice(0, 50) : []; broadcastRoster(me.uid); break;
+      case 'devices': {
+        // Discovery reports can contain up to 50 entries; cap their update rate
+        // so a buggy or hostile client cannot force roster broadcasts in a loop.
+        if (now - (me._lastDevicesAt ?? 0) < 250) break;
+        me._lastDevicesAt = now;
+        me.devices = sanitizeReportedDevices(msg.devices);
+        broadcastRoster(me.uid);
+        break;
+      }
       case 'queue': {
         me.queue = Array.isArray(msg.queue) ? msg.queue.slice(0, 5000) : null;
         if (me.queue && JSON.stringify(me.queue).length > QUEUE_MAX_BYTES) { app.log.warn(`oversize queue from ${me.name} dropped`); me.queue = null; break; }

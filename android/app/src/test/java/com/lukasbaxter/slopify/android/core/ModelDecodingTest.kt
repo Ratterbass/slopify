@@ -6,6 +6,7 @@ import com.lukasbaxter.slopify.android.core.model.DownloadsPage
 import com.lukasbaxter.slopify.android.core.model.HistoryStats
 import com.lukasbaxter.slopify.android.core.model.PlaylistDetail
 import com.lukasbaxter.slopify.android.core.model.Release
+import com.lukasbaxter.slopify.android.core.model.ServerCapabilities
 import com.lukasbaxter.slopify.android.core.model.SlopifyJson
 import com.lukasbaxter.slopify.android.core.model.Track
 import com.lukasbaxter.slopify.android.core.model.User
@@ -22,6 +23,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelDecodingTest {
+    @Test fun serverCapabilitiesDecodeFutureFeatureIds() {
+        val capabilities = SlopifyJson.decodeFromString(
+            ServerCapabilities.serializer(),
+            """{"apiVersion":1,"version":"0.1.218","features":["browse.home","future.feature"],"extra":true}""",
+        )
+        assertEquals(1, capabilities.apiVersion)
+        assertEquals(listOf("browse.home", "future.feature"), capabilities.features)
+    }
+
     // JSON from ios/docs/API.md §5.1
     private val trackJson = """{"id":"0f6c1a5e9b2d4c3a8e7f6a5b4c3d2e1f","title":"Paranoid Android","artist":"Radiohead","artists":["Radiohead"],"artistIds":["a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4"],"albumId":"1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d","album":"OK Computer","albumArtist":"Radiohead","trackNo":2,"discNo":1,"year":1997,"genres":["Alternative Rock"],"durationMs":383000,"codec":"FLAC","bitrate":1011000,"cover":"5f1d","format":{"codec":"FLAC","lossless":true,"bitrate":1011000,"sampleRate":44100,"bitDepth":16},"gain":{"track":-6.3,"album":-5.8},"identity":{"state":"matched","score":0.97},"addedAt":1760000000000}"""
 

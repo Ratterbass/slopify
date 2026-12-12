@@ -58,6 +58,15 @@ final class CoreEndpointTests: XCTestCase {
                        "https://m.example.com/sub/api/image/pl_1?c=0123456789&size=300")
     }
 
+    func testServerCapabilitiesAreTypedAndVersioned() async throws {
+        let api = CoreStubProtocol.client()
+        CoreStubProtocol.answers = ["/api/capabilities": (200, #"{"apiVersion":1,"version":"0.1.218","features":["browse.home","future.feature"]}"#)]
+        let result = try await api.serverCapabilities()
+        XCTAssertEqual(result.apiVersion, 1)
+        XCTAssertEqual(result.version, "0.1.218")
+        XCTAssertEqual(result.features, ["browse.home", "future.feature"])
+    }
+
     func testRequestAlbumPostsTheMbid() async throws {
         let api = CoreStubProtocol.client()
         CoreStubProtocol.answers = ["/api/requests": (200, #"{"status":"queued","id":12,"artist":"A","title":"T"}"#)]

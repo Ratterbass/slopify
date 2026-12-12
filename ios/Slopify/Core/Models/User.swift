@@ -29,6 +29,12 @@ struct ServerInfo: Codable, Sendable {
     var version: String?
 }
 
+struct ServerCapabilities: Codable, Sendable {
+    var apiVersion: Int
+    var version: String?
+    var features: [String]
+}
+
 struct DeviceToken: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var device: String
