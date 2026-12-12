@@ -3184,6 +3184,12 @@ export function usePlayer(jf) {
     if (quietOnStopRef.current) { quietOnStopRef.current = false; quietKeepAlive(true); }
   }, [shownPlaying]);
   msRefs.current = { toggle, setPlaying: setPlayingTo, next, previous, seek, playing: shownPlaying, resync: msResync, remote: msRemote, holding, holdBridge, pausedAt: pausedAtRef.current };
+  useEffect(() => window.conduit?.onMediaCommand?.((command) => {
+    const r = msRefs.current;
+    if (command === 'toggle') r.setPlaying(!r.playing);
+    else if (command === 'next') r.next();
+    else if (command === 'previous') r.previous();
+  }), []);
   // The last lock-screen actions and where they went, for a debugger attached
   // to the phone (window.__slopifyMediaLog).
   const msNote = (m) => mediaLog(`${m} | local=${msLocal} remote=${msRemote} active=${activePlayerRef.current || '-'} device=${deviceRef.current?.kind} pos=${Math.round(shownPosition || 0)} transcoded=${!!jf?.transcoded?.()}`);

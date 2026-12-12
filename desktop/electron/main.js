@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, session, Tray, Menu, globalShortcut } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const fs = require('fs');
@@ -38,6 +38,8 @@ function deviceForm() {
 
 let win = null;
 let discovery = null;
+let tray = null;
+let quitting = false;
 // One per speaker, made again when its address changes (transports/cache.js).
 const transports = transportCache((device) => (device.kind === 'cast' ? new CastTransport(device) : new BluOSTransport(device)));
 const transportFor = (device) => transports.get(device);
@@ -78,6 +80,9 @@ function createWindow() {
   }
 
   win.on('closed', () => { win = null; });
+  win.on('close', (event) => {
+    if (!quitting && tray) { event.preventDefault(); win.hide(); }
+  });
   // Mouse back / forward buttons: macOS delivers them as app commands (the
   // renderer never sees a mouse event), so forward them to the page's history.
   win.on('app-command', (e, cmd) => {
@@ -124,6 +129,21 @@ function startDiscovery() {
 
 app.whenReady().then(() => {
   createWindow();
+  tray = new Tray(path.join(__dirname, '..', 'build', 'icon.png'));
+  tray.setToolTip('Slopify');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show Slopify', click: () => { if (!win) createWindow(); win.show(); win.focus(); } },
+    { type: 'separator' },
+    { label: 'Play / Pause', click: () => mediaCommand('toggle') },
+    { label: 'Next Track', click: () => mediaCommand('next') },
+    { label: 'Previous Track', click: () => mediaCommand('previous') },
+    { type: 'separator' },
+    { label: 'Quit Slopify', click: () => { quitting = true; app.quit(); } },
+  ]));
+  tray.on('double-click', () => { if (!win) createWindow(); win.show(); win.focus(); });
+  for (const [accelerator, command] of [['MediaPlayPause', 'toggle'], ['MediaNextTrack', 'next'], ['MediaPreviousTrack', 'previous']]) {
+    try { globalShortcut.register(accelerator, () => mediaCommand(command)); } catch { /* OS has no media-key registration */ }
+  }
   updater.start((st) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', st); });
   startDiscovery();
 
@@ -133,15 +153,23 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // The tray owns application lifetime; closing the window hides it above.
 });
 
 app.on('before-quit', () => {
+  quitting = true;
+  globalShortcut.unregisterAll();
+  if (tray) { tray.destroy(); tray = null; }
   if (discovery) discovery.stop();
   for (const t of transports.values()) {
     if (typeof t.close === 'function') t.close();
   }
 });
+
+function mediaCommand(command) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('media-command', command);
+}
 
 // --- IPC -------------------------------------------------------------------
 // Every handler returns {ok, ...} rather than throwing across the bridge, so the
