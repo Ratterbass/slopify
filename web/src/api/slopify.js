@@ -1,6 +1,5 @@
 import { linkTier } from './linkSpeed.js';
 import { clientIdentity } from './deviceName.js';
-import { cappedProfile } from '../player/linkWatch.js';
 import { noteResponse, setOffline, isOffline } from '../offline/net.js';
 import { addPlay } from '../offline/store.js';
 import { clientLog } from './clientLog.js';

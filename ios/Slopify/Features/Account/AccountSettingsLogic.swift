@@ -19,7 +19,9 @@ enum AccountSettingsLogic {
 
     /// prefs.js `CROSSFADES`.
     static func qualityChoices(_ key: QualityKey) -> [Quality] {
-        key == .downloadQuality ? downloadQualities : qualities
+        if key == .downloadQuality { return downloadQualities }
+        guard key == .phoneQuality else { return qualities }
+        return Array(qualities.prefix(2)) + [Quality(id: "lossless-320", label: "320 kbps for lossless")] + Array(qualities.dropFirst(2))
     }
 
     static let crossfades: [Int] = [0, 1, 2, 3, 5, 8, 12]
