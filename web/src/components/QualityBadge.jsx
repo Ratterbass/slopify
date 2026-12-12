@@ -1,9 +1,5 @@
-// Spotify's green "Lossless" tag, but saying what it is: FLAC 44.1kHz,
-// FLAC 24-bit 96kHz, MP3 320kbps, AAC 320kbps. It names what is actually
-// reaching the listener, not what sits on disk: a speaker gets the original
-// file, this device gets whatever its stream mode delivers (an iPhone on a
-// compressed setting plays an AAC transcode of a FLAC, so it says AAC; on
-// lossless, Apple Lossless: ALAC). Green when that is lossless.
+// Shows the format reported by the server's stream policy, not an estimate
+// based on client-selected settings or measured network traffic.
 import React, { useEffect, useState } from 'react';
 import { t } from '../i18n.js';
 
@@ -15,34 +11,19 @@ export function formatLabel(f) {
   return f.bitrate ? `${f.codec} ${Math.round(f.bitrate / 1000)}kbps` : f.codec;
 }
 
-// What the session's device receives for a file of format `f`.
-export function deliveredFormat(f, deviceKind, jf) {
-  if (!f) return null;
-  if (deviceKind !== 'local' || !jf) return f;            // speakers and other clients: the original file
-  const mode = jf.streamMode();
-  if (mode === 'file') return f;
-  // Report the selected delivery profile. linkWatch may cap later tracks
-  // after a stall, but it does not change this track's requested profile.
-  // Lossless on a phone is Apple Lossless over HLS: label the source format.
-  const prof = jf._profile();
-  if (prof === 'alac') return f.lossless ? { ...f, codec: 'ALAC' } : f;
-  const bitrate = { 'aac-320': 320000, 'aac-160': 160000, 'aac-96': 96000 }[prof] || 320000;
-  return { codec: mode === 'hls' ? 'AAC' : 'MP3', lossless: false, bitrate };
-}
-
 /** The now-playing track's delivered format, as { text, lossless } (or null). */
 export function useQuality(player, jf) {
   const id = player?.nowPlaying?.itemId || null;
   const [fmt, setFmt] = useState(null);
   useEffect(() => {
-    if (!id || !jf?.trackFormat) { setFmt(null); return undefined; }
+    if (!id || !jf?.deliveryQuality) { setFmt(null); return undefined; }
     let alive = true;
-    jf.trackFormat(id).then((f) => { if (alive) setFmt(f); }).catch(() => { if (alive) setFmt(null); });
+    const track = player?.current?.Id === id ? player.current : player?.queue?.find?.((item) => item.Id === id) || null;
+    jf.deliveryQuality(id, track).then((f) => { if (alive) setFmt(f); }).catch(() => { if (alive) setFmt(null); });
     return () => { alive = false; };
-  }, [id, jf]);
-  const d = deliveredFormat(fmt, player?.nowPlaying?.device?.kind || 'local', jf);
-  const text = formatLabel(d);
-  return text ? { text, lossless: !!d.lossless } : null;
+  }, [id, jf, player?.current, player?.queue]);
+  const text = formatLabel(fmt);
+  return text ? { text, lossless: !!fmt.lossless } : null;
 }
 
 export default function QualityBadge({ quality, className = '' }) {

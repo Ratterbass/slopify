@@ -78,6 +78,16 @@ describe('library API', () => {
 });
 
 describe('streaming', () => {
+  it('reports the server-selected delivery format for original, progressive, and HLS routes', async () => {
+    const album = (await get('/api/albums?limit=1')).json().items[0];
+    const tid = (await get(`/api/albums/${album.id}`)).json().tracks[1].id;
+    const source = (await get(`/api/tracks/${tid}`)).json().format;
+    expect((await get(`/api/stream/${tid}/quality?mode=file`)).json().format).toEqual(source);
+    expect((await get(`/api/stream/${tid}/quality?mode=chunked&bitrate=160000`)).json().format).toMatchObject({ codec: 'MP3', lossless: false, bitrate: 160000 });
+    expect((await get(`/api/stream/${tid}/quality?mode=hls&max=aac-160`)).json().format).toMatchObject({ codec: 'AAC', lossless: false, bitrate: 160000 });
+    expect((await get(`/api/stream/${tid}/quality?mode=invalid`)).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: `/api/stream/${tid}/quality?mode=file` })).statusCode).toBe(401);
+  });
   it('serves the original with byte ranges', async () => {
     const t = (await get('/api/albums?limit=1')).json().items[0];
     const id = (await get(`/api/albums/${t.id}`)).json().tracks[0].id;

@@ -329,6 +329,14 @@ export class Slopify {
     return this.transcodeUrl(itemId, { bitrate, startAt, playback: true });
 
   }
+  // Ask the server which format its matching stream route will deliver.
+  deliveryQuality(itemId, track) {
+    const mode = this.streamMode(track);
+    const stream = new URL(this.playbackUrl(itemId, { track }), location.href);
+    const query = new URLSearchParams({ mode });
+    for (const key of ['bitrate', 'max', 'mobile']) if (stream.searchParams.has(key)) query.set(key, stream.searchParams.get(key));
+    return this._fetch(`/api/stream/${itemId}/quality?${query}`).then((r) => r?.format || null);
+  }
   streamUrl(itemId) { return this._url(`/api/stream/${itemId}`); }
   // A complete, seekable file at the selected streaming quality. Original
   // playback uses the source; compressed qualities use the server's joined
