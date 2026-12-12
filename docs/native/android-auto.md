@@ -6,6 +6,8 @@ Recent, Playlists, Albums and Artists, drill into their tracks, search by voice,
 and start a selected track. Browse lists are paginated; album artwork uses the
 server's public image URLs. Playback remains owned by the app's normal player
 and server queue, so Auto controls update the same session shown on the phone.
+Media selections are resolved into the normal Slopify queue and are not returned
+as a second Media3-owned queue; this prevents duplicate playback paths.
 
 ## Build and test
 

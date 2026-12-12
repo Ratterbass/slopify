@@ -162,8 +162,11 @@ class PlaybackService : MediaLibraryService() {
                             else -> emptyList()
                         }
                     }
+                    // This MediaLibraryService adapts Android Auto into Slopify's
+                    // server-managed queue. Returning items as well would ask
+                    // Media3 to play a second, service-owned queue in parallel.
                     if (tracks.isNotEmpty()) PlaybackBridge.playTracks?.invoke(tracks, 0)
-                    future.set(tracks.map { trackItem(api, it) })
+                    future.set(emptyList())
                 } catch (e: Exception) { future.setException(e) }
             }
             return future
