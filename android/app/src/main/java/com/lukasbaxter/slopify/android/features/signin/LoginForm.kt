@@ -79,7 +79,7 @@ internal fun LoginForm(model: SignInModel) {
                 scope.launch {
                     model.startOidc()?.let { url ->
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            .onFailure { /* surfaced by the browser or a later callback */ }
+                            .onFailure { model.oidcBrowserLaunchFailed() }
                     }
                 }
             }

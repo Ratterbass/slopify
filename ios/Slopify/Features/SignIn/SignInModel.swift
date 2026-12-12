@@ -1,6 +1,22 @@
 import Foundation
 import Observation
 
+enum NativeOIDCCallback: Equatable {
+    case ticket(String)
+    case providerError
+    case invalid
+
+    static func parse(_ url: URL) -> NativeOIDCCallback {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "slopify", parts.host == "oidc", parts.path == "/complete" else { return .invalid }
+        let items = parts.queryItems ?? []
+        if items.contains(where: { $0.name == "error" }) { return .providerError }
+        let tickets = items.filter { $0.name == "ticket" }.compactMap(\.value)
+        guard tickets.count == 1, let ticket = tickets.first, !ticket.isEmpty, ticket.count <= 256 else { return .invalid }
+        return .ticket(ticket)
+    }
+}
+
 /// What the sign-in flow needs from the outside world. `Account` in the app, fakes in tests.
 @MainActor
 protocol SignInBackend: AnyObject {

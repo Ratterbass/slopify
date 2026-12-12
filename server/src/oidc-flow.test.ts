@@ -89,6 +89,28 @@ describe('OIDC authorization code flow', () => {
     expect((await app.inject({ method: 'POST', url: '/api/auth/oidc/exchange', payload: { ticket } })).statusCode).toBe(401);
   });
 
+  it('uses PKCE for native login and issues a single-use phone ticket without a browser cookie', async () => {
+    const start = await app.inject({ method: 'POST', url: '/api/auth/oidc/start', payload: { native: true, device: 'Slopify · test phone' } });
+    expect(start.statusCode).toBe(200);
+    const authUrl = new URL(start.json().url);
+    expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256');
+    expectedChallenge = authUrl.searchParams.get('code_challenge')!;
+    lastNonce = authUrl.searchParams.get('nonce')!;
+    const callback = await app.inject({ url: `/auth/oidc/callback?state=${encodeURIComponent(authUrl.searchParams.get('state')!)}&code=mock-code` });
+    expect(callback.statusCode).toBe(302);
+    const landing = new URL(callback.headers.location!);
+    expect(landing.protocol).toBe('slopify:');
+    expect(landing.host).toBe('oidc');
+    expect(landing.pathname).toBe('/complete');
+    const ticket = landing.searchParams.get('ticket')!;
+    expect(ticket).toBeTruthy();
+    const exchange = await app.inject({ method: 'POST', url: '/api/auth/oidc/exchange', payload: { ticket } });
+    expect(exchange.statusCode).toBe(200);
+    const device = (app as any).db.prepare('SELECT kind, device FROM tokens WHERE token=?').get(exchange.json().token);
+    expect(device).toEqual({ kind: 'phone', device: 'Slopify · test phone' });
+    expect((await app.inject({ method: 'POST', url: '/api/auth/oidc/exchange', payload: { ticket } })).statusCode).toBe(401);
+  });
+
   it('links an identity only through an authenticated account flow', async () => {
     const start = await app.inject({ method: 'POST', url: '/api/auth/oidc/link/start', headers: { authorization: `Bearer ${signedUserToken}` }, payload: {} });
     expect(start.statusCode).toBe(200);

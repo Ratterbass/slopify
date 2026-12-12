@@ -239,14 +239,18 @@ internal class SignInModel(private val backend: SignInBackend, private val store
         finally { set { copy(busy = false) } }
     }
 
+    fun oidcBrowserLaunchFailed() {
+        set { copy(loginError = "Could not open the sign-in page. Please try again.") }
+    }
+
     suspend fun completeOidc(url: String) {
         val s = flow.value; val base = s.base ?: return
-        val u = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return
-        if (u.scheme != "slopify" || u.host != "oidc" || u.path != "/complete") return
-        val error = u.getQueryParameter("error")
-        val ticket = u.getQueryParameter("ticket")
-        if (error != null) { set { copy(loginError = "Single sign-on failed. Please try again.") }; return }
-        if (ticket.isNullOrBlank() || ticket.length > 256) { set { copy(loginError = "The sign-in response was incomplete.") }; return }
+        val result = SignInOIDC.ticket(url)
+        val ticket = when (result) {
+            SignInOIDC.Callback.Error -> { set { copy(loginError = "Single sign-on failed. Please try again.") }; return }
+            SignInOIDC.Callback.Invalid -> { set { copy(loginError = "The sign-in response was incomplete.") }; return }
+            is SignInOIDC.Callback.Ticket -> result.value
+        }
         set { copy(busy = true, loginError = null) }
         try {
             backend.completeOidc(ticket, base, s.awayMain)

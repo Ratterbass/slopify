@@ -15,6 +15,15 @@ import org.junit.Test
 import java.net.InetAddress
 
 class SignInRulesTest {
+    @Test fun oidcCallbackRequiresTheExpectedSchemePathAndOneBoundedTicket() {
+        assertEquals(SignInOIDC.Callback.Ticket("a+b"), SignInOIDC.ticket("slopify://oidc/complete?ticket=a%2Bb"))
+        assertEquals(SignInOIDC.Callback.Error, SignInOIDC.ticket("slopify://oidc/complete?error=sso"))
+        assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("https://oidc/complete?ticket=x"))
+        assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("slopify://other/complete?ticket=x"))
+        assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("slopify://oidc/complete?ticket=x&ticket=y"))
+        assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("slopify://oidc/complete?ticket=" + "x".repeat(257)))
+    }
+
     @Test fun serverFormMessages() {
         assertEquals("Enter the address of your Slopify server.", SignInRules.serverFormError("  ", ""))
         assertEquals("That server address doesn’t look right. Try something like music.example.com.", SignInRules.serverFormError("-bad.com", ""))

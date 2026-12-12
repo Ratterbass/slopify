@@ -30,14 +30,14 @@ final class AccountSignInBackend: SignInBackend {
         let client = APIClient(baseURL: base)
         let start = try await client.startNativeOIDC(device: "Slopify · \(Account.deviceName)")
         let callback = try await NativeOIDC.shared.authenticate(start)
-        let parts = URLComponents(url: callback, resolvingAgainstBaseURL: false)
-        if parts?.queryItems?.contains(where: { $0.name == "error" }) == true {
+        switch NativeOIDCCallback.parse(callback) {
+        case .providerError:
             throw NSError(domain: "SlopifyOIDC", code: 2, userInfo: [NSLocalizedDescriptionKey: L("Single sign-on failed. Please try again.")])
-        }
-        guard let ticket = parts?.queryItems?.first(where: { $0.name == "ticket" })?.value, !ticket.isEmpty else {
+        case .invalid:
             throw NSError(domain: "SlopifyOIDC", code: 3, userInfo: [NSLocalizedDescriptionKey: L("The sign-in response was incomplete.")])
+        case .ticket(let ticket):
+            try await account.completeOIDC(ticket: ticket, base: base, main: main)
         }
-        try await account.completeOIDC(ticket: ticket, base: base, main: main)
     }
 
     /// Web Login: register, then the normal sign-in (so the token carries this device's name).

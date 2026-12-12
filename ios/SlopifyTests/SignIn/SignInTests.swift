@@ -2,6 +2,15 @@ import XCTest
 @testable import Slopify
 
 final class SignInRulesTests: XCTestCase {
+    func testNativeOIDCCallbackValidatesSchemeErrorAndSingleBoundedTicket() {
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?ticket=a%2Bb")!), .ticket("a+b"))
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?error=sso")!), .providerError)
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "https://oidc/complete?ticket=x")!), .invalid)
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://other/complete?ticket=x")!), .invalid)
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?ticket=x&ticket=y")!), .invalid)
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?ticket=\(String(repeating: "x", count: 257))")!), .invalid)
+    }
+
     func testServerFormMessages() {
         XCTAssertEqual(SignInRules.serverFormError(main: "  ", home: ""), "Enter the address of your Slopify server.")
         XCTAssertEqual(SignInRules.serverFormError(main: "-bad.com", home: ""), "That server address doesn’t look right. Try something like music.example.com.")

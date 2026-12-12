@@ -81,7 +81,7 @@ private fun rememberSignInModel(account: Account): SignInModel {
 /**
  * Invite links (`?invite=`) that opened the activity, or arrive while sign-in shows. The link is
  * consumed so it does not reapply after a sign-out.
- * TODO(lead): needs the VIEW intent-filter for the `slopify` scheme in the manifest (Requests).
+ * The manifest routes both invite and native OIDC callbacks through this handler.
  */
 @Composable
 private fun SignInInviteLinks(model: SignInModel) {
