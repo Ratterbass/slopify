@@ -62,16 +62,24 @@ private final class SignInFakeBackend: SignInBackend {
     var answering: Set<String> = []
     var demo = false
     var signInError: Error?
+    var oidcEnabled = false
+    var oidcError: Error?
     var probes: [(String, TimeInterval)] = []
     var signIns: [(URL, String, String)] = []
     var registers: [(URL, String, String)] = []
     var passwords: [String] = []
     var homes: [URL] = []
+    var oidcSignInCalls: [(URL, URL?)] = []
 
     func probe(_ url: URL, timeout: TimeInterval) async -> Bool {
         probes.append((url.absoluteString, timeout)); return answering.contains(url.absoluteString)
     }
     func tryDemo(base: URL) async -> Bool { demo }
+    func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?) { (oidcEnabled, "Test SSO") }
+    func oidcSignIn(base: URL, main: URL?) async throws {
+        if let oidcError { throw oidcError }
+        oidcSignInCalls.append((base, main))
+    }
     func signIn(base: URL, username: String, password: String) async throws {
         if let signInError { throw signInError }
         signIns.append((base, username, password))
@@ -203,6 +211,27 @@ final class SignInModelTests: XCTestCase {
         await m.logIn()
         XCTAssertEqual(m.loginError, "401: wrong username or password")
         XCTAssertFalse(m.busy)
+    }
+
+    func testOIDCFlowRequiresProviderAndPreservesHomeAddress() async {
+        let b = SignInFakeBackend(); b.answering = ["https://music.example.com", "http://192.168.1.85:8080"]; b.oidcEnabled = true
+        let m = make(b)
+        m.main = "music.example.com"; m.home = "192.168.1.85:8080"
+        await m.connect()
+        XCTAssertTrue(m.oidcEnabled)
+        XCTAssertEqual(m.oidcProviderName, "Test SSO")
+        await m.signInWithOIDC()
+        XCTAssertEqual(b.oidcSignInCalls.count, 1)
+        XCTAssertEqual(b.oidcSignInCalls.first?.0.absoluteString, "https://music.example.com")
+        XCTAssertNil(b.oidcSignInCalls.first?.1)
+        XCTAssertEqual(b.homes.map(\.absoluteString), ["http://192.168.1.85:8080"])
+
+        let unavailable = SignInFakeBackend()
+        let blocked = make(unavailable)
+        defaults.set("https://music.example.com", forKey: SignInModel.rememberKey)
+        await blocked.start()
+        await blocked.signInWithOIDC()
+        XCTAssertTrue(unavailable.oidcSignInCalls.isEmpty)
     }
 
     func testInviteRegistersAndSkipsDemo() async {

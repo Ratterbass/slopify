@@ -85,16 +85,27 @@ private class SignInFakeBackend : SignInBackend {
     var answering: Set<String> = emptySet()
     var demo = false
     var signInError: Exception? = null
+    var oidcEnabled = false
+    var oidcStartError: Exception? = null
     val probes = mutableListOf<Pair<String, Double>>()
     val signIns = mutableListOf<List<String?>>()
     val registers = mutableListOf<List<String?>>()
     val passwords = mutableListOf<String>()
     val homes = mutableListOf<String>()
+    val oidcCompletions = mutableListOf<List<String?>>()
 
     override suspend fun probe(url: String, timeout: Double): Boolean {
         probes += url to timeout; return url in answering
     }
     override suspend fun tryDemo(base: String): Boolean = demo
+    override suspend fun oidcConfig(base: String): Pair<Boolean, String?> = oidcEnabled to "Test SSO"
+    override suspend fun startOidc(base: String): String {
+        oidcStartError?.let { throw it }
+        return "$base/auth/oidc/start?native=1"
+    }
+    override suspend fun completeOidc(ticket: String, base: String, main: String?) {
+        oidcCompletions += listOf(ticket, base, main)
+    }
     override suspend fun signIn(base: String, main: String?, username: String, password: String) {
         signInError?.let { throw it }
         signIns += listOf(base, main, username, password)
@@ -210,6 +221,24 @@ class SignInModelTest {
         assertEquals(SignInStage.Server, m.state.value.stage)
         m.cancelServerEdit()
         assertEquals(SignInStage.Login, m.state.value.stage)
+    }
+
+    @Test fun oidcStartAndCallbackExchangeOnlyOneValidTicket() = runTest {
+        store.putString(SignInModel.REMEMBER_KEY, "https://music.example.com")
+        val b = SignInFakeBackend().apply { oidcEnabled = true }
+        val m = make(b)
+        m.start()
+        assertTrue(m.state.value.oidcEnabled)
+        assertEquals("https://music.example.com/auth/oidc/start?native=1", m.startOidc())
+        assertEquals("Test SSO", m.state.value.oidcProviderName)
+
+        m.completeOidc("slopify://oidc/complete?ticket=x&ticket=y")
+        assertTrue(b.oidcCompletions.isEmpty())
+        assertEquals("The sign-in response was incomplete.", m.state.value.loginError)
+
+        m.completeOidc("slopify://oidc/complete?ticket=one-time")
+        assertEquals(listOf("one-time", "https://music.example.com", null), b.oidcCompletions.single())
+        assertFalse(m.state.value.busy)
     }
 
     @Test fun loginNeedsAUsernameAndShowsServerError() = runTest {
