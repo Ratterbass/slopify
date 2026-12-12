@@ -8,6 +8,7 @@ const { Discovery } = require('./discovery');
 const { CastTransport } = require('./transports/cast');
 const { BluOSTransport } = require('./transports/bluos');
 const { transportCache } = require('./transports/cache');
+const { sendMediaCommand } = require('./mediaCommands');
 const updater = require('./updater');
 
 // SLOPIFY_DEV=1: load the Vite dev server instead of the shipped web build.
@@ -167,8 +168,7 @@ app.on('before-quit', () => {
 });
 
 function mediaCommand(command) {
-  if (!win || win.isDestroyed()) return;
-  win.webContents.send('media-command', command);
+  return sendMediaCommand(win, command);
 }
 
 // --- IPC -------------------------------------------------------------------
