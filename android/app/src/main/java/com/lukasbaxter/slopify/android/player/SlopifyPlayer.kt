@@ -22,6 +22,7 @@ import kotlin.random.Random
 import kotlin.reflect.KProperty
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -164,6 +165,8 @@ class SlopifyPlayer(
     // Wiring
 
     override fun attach(account: Account, session: SessionClient) {
+        PlaybackBridge.api = account.api
+        PlaybackBridge.playTracks = { tracks, index -> scope.launch(Dispatchers.Main.immediate) { play(tracks, index) } }
         val p = platform
         isTablet = p?.isTablet ?: false
         playClient = account.deviceName

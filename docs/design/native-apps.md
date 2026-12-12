@@ -52,7 +52,7 @@ contracts so independently implemented clients stay aligned.
 | Chromecast | Google Cast SDK is free to integrate; Google Play Services/device availability applies | Cast SDK is free to integrate; compatible receiver required | Existing mDNS/CastV2 path | Existing mDNS/CastV2 path |
 | UPnP/DLNA | SSDP + SOAP works with multicast permission handling | SSDP/raw multicast is not assumed: Apple's multicast entitlement requires approval and paid developer membership. Manual IP or server-detected devices are the supported fallback | SSDP + SOAP feasible with local-network permission | SSDP + SOAP feasible; Windows firewall and multiple interfaces matter |
 | AirPlay | Not supported | System route picker and system routing only | System route picker/routing only where supported by OS | Not supported |
-| Android Auto | MediaLibraryService and manifest metadata exist; browse root currently returns no children, so tree/search and DHU coverage are outstanding | n/a | n/a | n/a |
+| Android Auto | MediaLibraryService now browses Recent, Playlists, Albums and Artists, drills into tracks and handles search; DHU/device validation remains outstanding | n/a | n/a | n/a |
 | CarPlay | n/a | Real-device CarPlay requires Apple's CarPlay entitlement approval and paid Developer Program membership. A simulator build is possible with a separate scene plist and entitlement; real-device use requires approved entitlement and paid Developer Program membership | n/a | n/a |
 | Local development/distribution | Free SDK, sideload APK; project key can sign releases | Free provisioning can run on a personal device with short provisioning (typically seven days); IPA sideload routes exist. App Store and durable provisioning require paid membership | Ad-hoc build and DMG are possible; Gatekeeper warnings expected. Notarization requires paid Apple account | Portable zip/installer build possible; SmartScreen warnings expected. Open source signing may be available via SignPath Foundation review; not guaranteed |
 | Automatic updates | Free release hosting; user-managed sideload/update clients | SideStore-style refresh, with free provisioning limits | Sparkle is free but secure public updates need signing keys; otherwise notify/link to releases | Electron updater/signing can be self-hosted; verified update artifacts need signing. Otherwise notify/link to releases |
@@ -73,7 +73,7 @@ and tested with VPN and multiple interfaces.
 | Client-local discovery | Feasible on Android, macOS and Windows for requested protocols; feasible on iOS for Bonjour/Cast SDK and OS AirPlay routing. iOS SSDP-only renderers cannot be reliably discovered without Apple's restricted entitlement; use server devices on trusted networks or manual host entry |
 | Securely report devices to server | Feasible with a user-scoped registration/heartbeat API. The server must treat every reported host as display data only, never connect to it, and validate/rate-limit fields. This is a new server capability and needs isolation/SSRF tests |
 | Direct playback to a renderer | Feasible for supported protocols, subject to the renderer reaching the chosen stream URL. A client-local base URL is needed where the public URL hairpins or is unreachable from the device. Short-lived, content-scoped stream URLs are needed because renderers cannot attach user cookies |
-| Android Auto | Feasible without a paid developer account. `PlaybackService` already implements MediaLibraryService and manifest metadata, but its browse root is a stub with no children/search. Implement the tree and voice search, and test with Android Auto DHU. Play Store publication is optional |
+| Android Auto | Feasible without a paid developer account. `PlaybackService` now implements the browse tree and search callbacks; verify on Android Auto DHU and confirm track selection on-device. Play Store publication is optional |
 | CarPlay | A CPTemplate controller, browse logic and scene delegate already exist. Real-device use is not available on a free-signed build without Apple's approved entitlement and paid account. Move its scene and entitlement behind an opt-in build configuration while keeping Bluetooth/USB/steering-wheel playback controls in the default build |
 | Windows/macOS apps | Feasible with the existing Electron wrapper and free builds. Native-quality tray/menu bar, media-key/SMTC integration, deep links, single-instance behavior, safe update strategy and tests remain work. Notarization and Apple Developer distribution are optional paid steps |
 | Four-platform CI/distribution | Feasible using GitHub Actions and free runners where available. macOS runners can build Apple artifacts; no paid account is needed for unsigned/ad-hoc output. iOS device provisioning, CarPlay, notarization and store publication remain explicitly gated |
@@ -94,9 +94,10 @@ and tested with VPN and multiple interfaces.
 4. Add protocol-scoped stream URLs and renderer playback handoff. Preserve
    existing queue/session semantics and cover token scope/expiry and no-SSRF
    behavior with server tests.
-5. Fill Android Auto's empty browse tree and search callbacks; add the DHU
-   procedure and tests. Keep the existing CarPlay templates behind an explicit
-   build flag and separate entitlement file; validate the simulator build.
+5. Verify the Android Auto browse tree and search callbacks with DHU; add
+   automated coverage for browse mapping where practical. Keep existing CarPlay
+   templates behind an explicit build flag and separate entitlement file; validate
+   the simulator build.
 6. Add Electron tray/menu bar, media keys, SSO/share deep links, window state,
    single-instance behavior, update signature verification or release-link
    fallback; add packaging CI and per-platform setup/distribution guides.
@@ -113,6 +114,6 @@ web caching exists; native discovery and car playback remain separate work.
 | VPN and multiple adapters | Correct interface is used; local server/private stream reachability is clear |
 | Background and lock screen | Playback survives screen lock; metadata/artwork and transport controls follow session state |
 | Call, competing audio, headphone removal | Audio focus/interruption policy pauses or resumes intentionally |
-| Bluetooth car, Android Auto DHU | Remote controls work; browse/search are shallow and driver-safe |
+| Bluetooth car, Android Auto DHU | Remote controls work; browse/search stay shallow and driver-safe |
 | iOS with SSDP-only renderer | No false claim of discovery; manual host entry or trusted server device is offered |
 | Desktop media keys and sleep/wake | System controls operate the same queue and connection recovery is visible |
