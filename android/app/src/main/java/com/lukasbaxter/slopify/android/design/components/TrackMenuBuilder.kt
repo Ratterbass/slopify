@@ -25,7 +25,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.content
+import kotlinx.serialization.json.contentOrNull
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -139,7 +139,7 @@ class TrackMenuBuilder(
             CoroutineScope(Dispatchers.Main).launch {
                 try {
                     val result = account.api.call<JsonObject>("POST", "api/shares", buildJsonObject { put("resourceType", kind.wire); put("resourceId", id) })
-                    val url = result["url"]?.jsonPrimitive?.content ?: error("Missing share URL")
+                    val url = result["url"]?.jsonPrimitive?.contentOrNull ?: error("Missing share URL")
                     ShareSheet.present(context, url, TrackMenu.shareTitle(title, by))
                 } catch (_: Exception) { ToastCenter.shared.show(L("Could not create the share")) }
             }
