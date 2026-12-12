@@ -10,6 +10,8 @@ Addresses (`PUBLIC_URL`, `LIDARR_URL`, `SLSKD_URL`, `SOULARR_URL`, `BRAIN_URL`):
 | Env | Default | What it does |
 | --- | --- | --- |
 | `PUID` / `PGID` | `1000` / `1000` | The user the server runs as. The container makes `/data` and `CACHE_DIR` belong to it on start; give it read access to your music (and write access if `SAVE_TO_LIBRARY=1`) |
+| `LASTFM_API_KEY` / `LASTFM_API_SECRET` | (unset) | Enable Last.fm scrobbling. Create API credentials at [Last.fm](https://www.last.fm/api/account/create), then connect each account under Settings → Scrobbling. |
+| `KOITO_LISTENBRAINZ_URL` | (unset) | ListenBrainz-compatible submit-listens endpoint for a Koito instance, including `/apis/listenbrainz/1`; each person adds their Koito API key under Settings → Scrobbling. |
 | `HOST` | `0.0.0.0` | Listen address |
 | `PORT` | `8080` | Listen port |
 | `MUSIC_DIR` | `/music` | The library (may be a NAS mount) |

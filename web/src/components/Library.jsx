@@ -16,6 +16,8 @@ import Downloads from './Downloads.jsx';
 import { AdminSettings } from './AdminSettings.jsx';
 import About from './About.jsx';
 import ShareManagement from './ShareManagement.jsx';
+import LastFmSettings from './LastFmSettings.jsx';
+import KoitoSettings from './KoitoSettings.jsx';
 import { LogsDialog } from './Logs.jsx';
 import SpotifyImport from './SpotifyImport.jsx';
 import FittedTitle from './FittedTitle.jsx';
@@ -80,31 +82,6 @@ const SEARCH_TYPES = [N_('All'), N_('Songs'), N_('Artists'), N_('Albums'), N_('P
 const recentKey = (x) => `${x.kind}:${x.id}`;
 // A translated sentence with {name} slots filled by elements (links, <code>).
 const rich = (s, nodes) => s.split(/(\{\w+\})/).map((part, i) => { const n = /^\{(\w+)\}$/.exec(part); return n && nodes[n[1]] ? <React.Fragment key={i}>{nodes[n[1]]}</React.Fragment> : part; });
-
-function LastFmSettings({ jf }) {
-  const [status, setStatus] = useState(null), [url, setUrl] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  useEffect(() => { let alive = true; jf.lastFmStatus().then((x) => alive && setStatus(x)).catch(() => alive && setError(t('Could not load Last.fm settings.'))); return () => { alive = false; }; }, [jf]);
-  const act = async (fn) => { setBusy(true); setError(''); try { const result = await fn(); if (result?.url) setUrl(result.url); else { setStatus(result); setUrl(''); } } catch (e) { setError(e.message); } finally { setBusy(false); } };
-  return <div className="settings-field" style={{ marginTop: 16 }}><h3>Last.fm</h3>
-    {status && !status.enabled && <p className="settings-hint">{t('Last.fm needs an API key and secret in the server configuration.')}</p>}
-    {status?.enabled && !status.username && !url && <button className="btn-secondary" disabled={busy} onClick={() => act(() => jf.lastFmStart())}>{t('Connect Last.fm')}</button>}
-    {url && <><p className="settings-hint">{t('Approve access on Last.fm, then return here to finish connecting.')}</p><div className="settings-actions"><a href={url} target="_blank" rel="noreferrer">{t('Open Last.fm')}</a><button className="btn-secondary" disabled={busy} onClick={() => act(() => jf.lastFmFinish())}>{t('Finish connecting')}</button><button className="btn-secondary" onClick={() => setUrl('')}>{t('Cancel')}</button></div></>}
-    {status?.username && <div className="settings-actions"><span className="settings-hint">{t('Scrobbling as {user}.', { user: status.username })}</span><button className="btn-secondary" disabled={busy} onClick={() => act(() => jf.lastFmDisconnect())}>{t('Disconnect')}</button></div>}
-    {error && <p className="settings-hint" role="alert">{error}</p>}</div>;
-}
-
-function KoitoSettings({ jf }) {
-  const [status, setStatus] = useState(null), [token, setToken] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  useEffect(() => { let alive = true; jf.koitoStatus().then((x) => alive && setStatus(x)).catch(() => alive && setError(t('Could not load Koito settings.'))); return () => { alive = false; }; }, [jf]);
-  const act = async (fn) => { setBusy(true); setError(''); try { setStatus(await fn()); setToken(''); } catch (e) { setError(e.message); } finally { setBusy(false); } };
-  return <div className="settings-field" style={{ marginTop: 16 }}><h3>Koito</h3>
-    {status && !status.enabled && <p className="settings-hint">{t('Koito is not configured on this server.')}</p>}
-    {status?.enabled && <><p className="settings-hint">{t('Send eligible plays to your Koito server. Get the API key from Koito Settings → API Keys.')}</p>
-      {status.connected && <p className="settings-hint">{t('Koito is connected. Enter a key below to replace it.')}</p>}
-      <label>{t('Koito API key')}</label><input className="settings-input" type="password" value={token} onChange={(e) => setToken(e.target.value)} spellCheck="false" autoCapitalize="none" autoComplete="new-password" />
-      <div className="settings-actions" style={{ marginTop: 8 }}><button className="btn-secondary" disabled={busy || !token.trim()} onClick={() => act(() => jf.koitoSave(token.trim()))}>{t('Save Koito key')}</button>{status.connected && <button className="btn-secondary" disabled={busy} onClick={() => act(() => jf.koitoDisconnect())}>{t('Disconnect')}</button>}</div>
-    </>}{error && <p className="settings-hint" role="alert">{error}</p>}</div>;
-}
 
 function IdentitySettings({ jf }) {
   const [identities, setIdentities] = useState([]), [error, setError] = useState(''), [busy, setBusy] = useState(false), [pair, setPair] = useState(null);

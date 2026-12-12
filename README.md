@@ -119,7 +119,7 @@ and [sharing configuration](docs/configuration.md#sharing-defaults-and-limits).
 | **Soulseek (slskd)** | Upgrade to FLAC ([guide](docs/downloads.md)) |
 | **Lidarr** | Full discographies and requests from inside the app ([guide](docs/downloads.md)) |
 | **Spotify import** | Upload your Spotify data download: playlists, Liked Songs, saved albums and listening history come over. Anything you don't have gets requested |
-| **ListenBrainz** | Scrobbling, per person |
+| **ListenBrainz, Koito, Last.fm** | Scrobbling, per person |
 | **Public shares** | Expiring track, album and playlist links with optional passwords and download controls; see [configuration](docs/configuration.md) and [reverse-proxy](docs/reverse-proxy.md) guidance |
 | **LrcLib, NetEase, Genius** | Lyrics, if you don't have your own `.lrc` files: LrcLib first, NetEase for timed lyrics it doesn't have, Genius for plain ones. Can also sync them on a GPU ([guide](docs/lyric-sync.md)) |
 | **Your GPU** | Optional: the [brain](brain/README.md) learns how your house listens and what each song sounds like, and picks what plays next. Type a vibe and it makes a playlist from your library. NVIDIA, Intel Arc or CPU, one extra container |
