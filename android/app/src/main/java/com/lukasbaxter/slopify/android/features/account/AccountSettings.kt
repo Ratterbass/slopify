@@ -94,6 +94,17 @@ internal fun AccountSettingsScreen() {
         AccountSettingsRow(L("Crossfade"), AccountSettingsLogic.crossfadeLabel(AccountSettingsLogic.crossfade(prefs))) {
             sheet = crossfadeSheet(prefs, ::save)
         }
+        val shuffleSize = AccountSettingsLogic.shuffleAllSize(prefs)
+        AccountSettingsRow(L("Shuffle All size"), shuffleSizeLabel(shuffleSize)) {
+            sheet = AccountSettingsSheet(
+                Icon.Shuffle, L("Shuffle All size"), L("How many songs Shuffle All picks from your library."),
+                (listOf(25, 50, 100, 250, 500, 750) + shuffleSize).distinct().sorted().map { size ->
+                    AccountSettingsOption(shuffleSizeLabel(size), if (size == shuffleSize) AccountSettingsOption.Mark.Check else AccountSettingsOption.Mark.None) {
+                        save(mapOf("shuffleAllSize" to JsonPrimitive(size)))
+                    }
+                },
+            )
+        }
         AccountSettingsRow(L("Gapless playback"), if (AccountSettingsLogic.gaplessOn(prefs)) L("On") else L("Off"), chevron = false) {
             save(AccountSettingsLogic.togglePatch("gapless", prefs))
         }
@@ -159,6 +170,9 @@ private fun qualitySheet(key: AccountSettingsLogic.QualityKey, prefs: Prefs, sav
         },
     )
 }
+
+private fun shuffleSizeLabel(size: Int) =
+    if (size == 1) L("1 song") else L("{n} songs", "n" to size)
 
 private fun crossfadeSheet(prefs: Prefs, save: (Prefs) -> Unit): AccountSettingsSheet {
     val cur = AccountSettingsLogic.crossfade(prefs)

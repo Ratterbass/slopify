@@ -37,6 +37,18 @@ struct SettingsView: View {
             AccountSettingsRow(title: L("Crossfade"), subtitle: AccountSettingsLogic.crossfadeLabel(AccountSettingsLogic.crossfade(prefs))) {
                 sheet = crossfadeSheet(prefs: prefs)
             }
+            let shuffleSize = Int(min(750, max(1, prefs["shuffleAllSize"]?.double ?? 250)))
+            AccountSettingsRow(title: L("Shuffle All size"), subtitle: shuffleSizeLabel(shuffleSize)) {
+                let sizes = Set([25, 50, 100, 250, 500, 750, shuffleSize]).sorted()
+                sheet = AccountSettingsSheet(
+                    icon: .shuffle, title: L("Shuffle All size"),
+                    subtitle: L("How many songs Shuffle All picks from your library."),
+                    options: sizes.map { size in
+                        AccountSettingsOption(label: shuffleSizeLabel(size), mark: size == shuffleSize ? .check : .none) {
+                            save(["shuffleAllSize": .number(Double(size))])
+                        }
+                    })
+            }
             AccountSettingsRow(title: L("Gapless playback"), subtitle: AccountSettingsLogic.gaplessOn(prefs) ? L("On") : L("Off"), chevron: false) {
                 save(AccountSettingsLogic.togglePatch("gapless", prefs: prefs))
             }
@@ -98,6 +110,10 @@ struct SettingsView: View {
             options: AccountSettingsLogic.qualityChoices(key).map { q in
                 AccountSettingsOption(label: L(q.label), mark: q.id == cur.id ? .check : .none) { save([key.rawValue: .string(q.id)]) }
             })
+    }
+
+    private func shuffleSizeLabel(_ size: Int) -> String {
+        size == 1 ? L("1 song") : L("{n} songs", ["n": size])
     }
 
     private func crossfadeSheet(prefs: [String: JSONValue]) -> AccountSettingsSheet {
