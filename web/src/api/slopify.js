@@ -257,6 +257,14 @@ export class Slopify {
     const mime = { 'ogg vorbis': 'audio/ogg; codecs="vorbis"', opus: 'audio/ogg; codecs="opus"' }[codec.toLowerCase()];
     return !!mime && typeof document !== 'undefined' && !!document.createElement('audio').canPlayType(mime);
   }
+  canPlayAlac() {
+    if (typeof document === 'undefined') return false;
+    try { return !!document.createElement('audio').canPlayType('audio/mp4; codecs="alac"'); } catch { return false; }
+  }
+  needsAlacFallback(track) {
+    const format = track?._format || this._knownFormats?.get(track?.Id) || track;
+    return /alac/i.test(`${format?.codec || ''} ${track?.Container || ''}`) && !this.canPlayAlac();
+  }
   streamMode(track) {
     if (this.playsOriginal(track)) return 'file';
     // Android's Chrome and WebView answer yes to HLS now, but their built-in
@@ -267,7 +275,10 @@ export class Slopify {
     const android = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
     const hls = !android && typeof document !== 'undefined' && !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl');
     if (this.playsOriginal(track)) return 'file';
-    if (this.quality === 'original') return hls && this.losslessHls ? 'hls' : 'file';
+    if (this.quality === 'original') {
+      if (hls && this.losslessHls) return 'hls';
+      return this.needsAlacFallback(track) ? 'flac' : 'file';
+    }
     if (!{ high: 320000, normal: 160000, low: 96000, 'lossless-320': 320000 }[this.quality]) return 'file';
     return hls ? 'hls' : 'chunked';
   }
@@ -275,7 +286,7 @@ export class Slopify {
   // for transcoded modes, or the source file for original/preserved audio.
   // The foreground stream can still use HLS or progressive MP3 as before.
   hasWhole(track) { return this.quality === 'original' || this.playsOriginal(track) || this._profile() !== 'alac'; }
-  transcoded(track) { return this.streamMode(track) === 'chunked'; }
+  transcoded(track) { return ['chunked', 'flac'].includes(this.streamMode(track)); }
   _warm = new Map();
   // HLS only. Two things at once: the server transcodes the track (and the
   // playlist comes back complete once it has), and the first segments are
@@ -324,6 +335,7 @@ export class Slopify {
     if (mode === 'file') return CHROMIUM ? this._url(`/api/stream/${itemId}`, { chunk: '1' }) : this.streamUrl(itemId);
     if (mode === 'hls') return this._url(`/api/stream/${itemId}/hls/master.m3u8`,
       { max: this._profile(), ...(this.losslessHls ? { mobile: '1' } : {}), ...(norm ? { norm } : {}) });
+    if (mode === 'flac') return this.transcodeUrl(itemId, { codec: 'flac', startAt, playback: true });
     const bitrate = { 'aac-320': 320000, 'aac-160': 160000, 'aac-96': 96000 }[this._profile()] || 320000;
     return this.transcodeUrl(itemId, { bitrate, startAt, playback: true });
 
@@ -332,8 +344,8 @@ export class Slopify {
   deliveryQuality(itemId, track) {
     const mode = this.streamMode(track);
     const stream = new URL(this.playbackUrl(itemId, { track }), location.href);
-    const query = new URLSearchParams({ mode });
-    for (const key of ['bitrate', 'max', 'mobile']) if (stream.searchParams.has(key)) query.set(key, stream.searchParams.get(key));
+    const query = new URLSearchParams({ mode: mode === 'flac' ? 'chunked' : mode });
+    for (const key of ['bitrate', 'max', 'mobile', 'codec']) if (stream.searchParams.has(key)) query.set(key, stream.searchParams.get(key));
     return this._fetch(`/api/stream/${itemId}/quality?${query}`).then((r) => r?.format || null);
   }
   streamUrl(itemId) { return this._url(`/api/stream/${itemId}`); }
@@ -348,11 +360,12 @@ export class Slopify {
     const profile = this.quality === 'original' || this.playsOriginal(track) ? 'original' : this._profile();
     return `${profile}-${norm || 'none'}`;
   }
-  transcodeUrl(itemId, { bitrate = 320000, startAt = 0, playback = false } = {}) {
+  transcodeUrl(itemId, { codec = 'mp3', bitrate = 320000, startAt = 0, playback = false } = {}) {
     const q = { bitrate: String(bitrate) };
+    if (codec === 'flac') { delete q.bitrate; q.codec = 'flac'; }
     if (playback && this.losslessHls) q.mobile = '1';
     if (startAt > 0) q.startAt = String(Math.round(startAt * 1000) / 1000);
-    return this._url(`/api/stream/${itemId}/mp3`, q);
+    return this._url(`/api/stream/${itemId}/${codec === 'flac' ? 'flac' : 'mp3'}`, q);
   }
   downloadUrl(itemId, fmt = 'original') { return this._url(`/api/download/${itemId}`, { fmt }); }
   playlistZipUrl(playlistId) { return this._url(`/api/playlists/${playlistId}/zip`); }

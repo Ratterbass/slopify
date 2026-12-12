@@ -99,6 +99,17 @@ byte ranges and never sees the ladder at all (that was the Cancun report:
 FLAC at 900-1450 kbps, 20-30 s to start). Set the phone quality to Very high
 to get 96k starts that climb to 320k.
 
+## Browser playback of ALAC sources
+
+Firefox and some Chromium/Electron builds cannot decode ALAC source files. For
+an original-quality ALAC track, the web player checks the browser's advertised
+ALAC support and, when absent, requests a progressive FLAC transcode from
+`/api/stream/:id/flac`. FLAC preserves the decoded audio losslessly. Seeking
+restarts that stream at the requested position. Other browsers continue to use
+the original ALAC file when they report support; mobile HLS playback keeps its
+existing server-selected ALAC path. The player quality badge reports FLAC for
+the fallback because that is what the server serves.
+
 ## Warming ahead
 
 - **Start rung first.** Every warm (session, client, nightly) queues the

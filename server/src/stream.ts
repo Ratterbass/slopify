@@ -423,6 +423,7 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     const mode = String(q.mode || 'file');
     if (mode === 'file') return { format: sourceQuality };
     if (mode === 'chunked') {
+      if (q.codec === 'flac') return { format: { codec: 'FLAC', lossless: true, bitrate: null, sampleRate: source.sample_rate ?? null, bitDepth: source.bit_depth ?? null } };
       const target = q.mobile === '1' ? playbackProfile(req, undefined) : null;
       if (target && (target === LOSSLESS || keepOriginal(req.user!.id, id, target))) return { format: sourceQuality };
       const bitrate = target ? bitrateOf(target) : Math.min(320000, Math.max(64000, Math.round((Number(q.bitrate) || 320000) / 1000) * 1000));
@@ -619,6 +620,23 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     return reply.send(ff.stdout);
   };
   app.get('/api/stream/:id/mp3', auth, mp3);
+  // Browsers without an ALAC decoder (notably Firefox, and some Electron
+  // builds) can still play an original-quality track as lossless FLAC. Seeking
+  // restarts the progressive encode at the requested time, just like /mp3.
+  app.get('/api/stream/:id/flac', auth, async (req, reply) => {
+    const id = (req.params as any).id as string;
+    const src = await srcOf(id);
+    if (!src) return reply.code(404).send({ error: 'no such track' });
+    const startAt = Math.max(0, Number((req.query as any).startAt) || 0);
+    let slot: Slot; try { slot = await acquire('live', 15000); } catch { return reply.code(503).send({ error: 'busy' }); }
+    const ff = spawnFf(startAt ? ['-ss', String(startAt)] : [], src, ['-map', '0:a:0', '-vn', '-c:a', 'flac', '-f', 'flac', 'pipe:1'], 'pipe');
+    ff.stderr!.resume();
+    ff.on('exit', () => slot());
+    ff.on('error', (e) => { slot(); log(`flac ${id}: ffmpeg: ${e.message}`); if (!reply.raw.headersSent) reply.code(503); ff.stdout?.destroy(e); });
+    reply.raw.on('close', () => { try { ff.kill('SIGKILL'); } catch { /* gone */ } slot(); });
+    reply.header('Cache-Control', 'no-store').header('Accept-Ranges', 'none').type('audio/flac');
+    return reply.send(ff.stdout);
+  });
   // The same two streams under a file name, for speakers that choose their
   // decoder from the URL's extension (DLNA renderers, Roku): track.mp3 with
   // a bitrate or startAt (or for a file that is not an mp3) is the
