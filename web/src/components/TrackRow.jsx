@@ -7,6 +7,7 @@ import { useDownloaded } from '../api/offline.js';
 import { useOfflineMode } from '../offline/net.js';
 import { t } from '../i18n.js';
 import { loadSession } from '../api/slopify.js';
+import { formatLabel } from './QualityBadge.jsx';
 
 export const trackTitle = (track, fallback = t('Unknown title')) => track?.Name || track?.name || track?.title || fallback;
 
@@ -320,6 +321,7 @@ export default function TrackRow({
               Spotify; "Go to artist" lives in the ⋯ sheet. */}
           <ArtistLinks artists={artistsOf} fallback={track.AlbumArtist || ''} onOpen={phone ? undefined : onOpenArtist} />
         </small>}
+        {track._format && <span className={`quality-badge library-quality ${track._format.lossless ? 'lossless' : ''}`} title={t('Available quality')}>{formatLabel(track._format)}</span>}
         {/* A lyric match: the line that matched, with the words lit. */}
         {snippet && (
           <small

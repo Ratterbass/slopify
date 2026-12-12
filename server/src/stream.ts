@@ -28,6 +28,7 @@ import { headOf, openBytes } from './heads.js';
 import type { SongCache } from './songcache.js';
 import { config } from './config.js';
 import { registerOffline } from './offline.js';
+import { formatOf } from './library.js';
 import { gainFor, measure, refreshAlbumLoudness, saveTrackLoudness, type GainMode } from './loudness.js';
 
 export const PROFILES: Record<string, { bitrate: string }> = { 'aac-320': { bitrate: '320k' }, 'aac-160': { bitrate: '160k' }, 'aac-96': { bitrate: '96k' } };
@@ -390,7 +391,7 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
   const preferenceRow = db.prepare(`SELECT json_extract(json, '$.phoneQuality') AS phone,
     json_extract(json, '$.preserveLossy') AS preserveLossy FROM prefs WHERE user_id = ? AND json_valid(json)`);
   const preferences = (uid: string) => preferenceRow.get(uid) as { phone?: string; preserveLossy?: number } | undefined;
-  const sourceFormat = db.prepare('SELECT path, codec, bitrate FROM tracks WHERE id = ?');
+  const sourceFormat = db.prepare('SELECT path, codec, bitrate, sample_rate, bit_depth FROM tracks WHERE id = ?');
   const mediaFormat = (id: string) => sourceFormat.get(id) as SourceFormat | undefined;
   const keepOriginal = (uid: string | null, id: string, profile: string) =>
     !isLossless(profile) && (uid === null || preferences(uid)?.preserveLossy !== 0) && keepCompressed(mediaFormat(id), profile);
@@ -410,6 +411,31 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     }
     return knownProfile(requested) ? requested : 'aac-320';
   };
+  // The player asks this endpoint for the format selected by the same rules
+  // as the stream routes. It is intentionally server-reported, not inferred
+  // by measuring bytes at the client.
+  app.get('/api/stream/:id/quality', auth, async (req, reply) => {
+    const id = (req.params as any).id as string;
+    const source = db.prepare('SELECT path, codec, bitrate, sample_rate, bit_depth FROM tracks WHERE id = ?').get(id) as any;
+    if (!source || !(await srcOf(id))) return reply.code(404).send({ error: 'no such track' });
+    const q = req.query as any;
+    const sourceQuality = formatOf({ ...source, sample_rate: source.sample_rate, bit_depth: source.bit_depth });
+    const mode = String(q.mode || 'file');
+    if (mode === 'file') return { format: sourceQuality };
+    if (mode === 'chunked') {
+      const target = q.mobile === '1' ? playbackProfile(req, undefined) : null;
+      if (target && (target === LOSSLESS || keepOriginal(req.user!.id, id, target))) return { format: sourceQuality };
+      const bitrate = target ? bitrateOf(target) : Math.min(320000, Math.max(64000, Math.round((Number(q.bitrate) || 320000) / 1000) * 1000));
+      return { format: { codec: 'MP3', lossless: false, bitrate } };
+    }
+    if (mode === 'hls') {
+      const target = playbackProfile(req, q.max);
+      if (keepOriginal(req.user!.id, id, target)) return { format: sourceQuality };
+      if (target === LOSSLESS) return { format: { codec: 'ALAC', lossless: true, bitrate: null, sampleRate: source.sample_rate ?? null, bitDepth: source.bit_depth ?? null } };
+      return { format: { codec: 'AAC', lossless: false, bitrate: bitrateOf(target) } };
+    }
+    return reply.code(400).send({ error: 'invalid stream mode' });
+  });
   // Every caller is about to play the song (or warm it as next in a queue):
   // the whole file comes from the song cache when it is there, and is fetched
   // into it in the background when it is not.
