@@ -6,10 +6,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -29,9 +34,26 @@ internal fun OfflineMusicScreen() {
     val theme = LocalTheme.current
     val state by app.offline.state.collectAsStateWithLifecycle()
     val collections = app.offline.collections()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var confirmRemoveAll by remember { mutableStateOf(false) }
+    val byteCount = android.text.format.Formatter.formatShortFileSize(context, app.offline.downloadedBytes())
     DetailScaffold(L("Offline music")) {
         item(key = "offline-summary") {
-            Text(L("{n} songs saved on this device", "n" to state.savedTrackIds.size), color = theme.fgSub, modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = 12.dp))
+            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(L("{n} songs saved on this device", "n" to state.savedTrackIds.size), color = theme.fg, fontWeight = FontWeight.SemiBold)
+                Text(L("Using {size}", "size" to byteCount), color = theme.fgSub)
+            }
+        }
+        if (state.downloading != null) item(key = "offline-active") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(L("Downloading {name}", "name" to (collections.firstOrNull { it.id == state.downloading }?.name ?: "")), color = theme.fg, fontWeight = FontWeight.SemiBold)
+                LinearProgressIndicator(
+                    progress = { if (state.total > 0) state.completed.toFloat() / state.total else 0f },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = theme.green,
+                )
+                Text(L("{done} of {total} songs", "done" to state.completed, "total" to state.total), color = theme.fgSub)
+            }
         }
         if (collections.isEmpty()) item(key = "offline-empty") {
             Text(L("Nothing saved for offline listening yet. Open an album, playlist, or track menu and choose Download for offline."), color = theme.fgSub, modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = 20.dp))
@@ -41,11 +63,26 @@ internal fun OfflineMusicScreen() {
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(collection.name, color = theme.fg, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(L("{n} songs", "n" to tracks.size), color = theme.fgSub)
+                    Text(L("{have} of {total} songs downloaded", "have" to tracks.size, "total" to collection.trackIds.size), color = theme.fgSub)
+                    Text(android.text.format.Formatter.formatShortFileSize(context, app.offline.downloadedBytes(collection)), color = theme.fgSub)
                 }
                 TextButton(onClick = { if (tracks.isNotEmpty()) app.player.play(tracks, context = collection.id) }, enabled = tracks.isNotEmpty()) { Text(L("Play")) }
                 TextButton(onClick = { app.offline.removeCollection(collection.id) }) { Text(L("Remove"), color = theme.danger) }
             }
         }
+        if (collections.isNotEmpty()) item(key = "offline-remove-all") {
+            TextButton(onClick = { confirmRemoveAll = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = 8.dp)) {
+                Text(L("Remove all downloads"), color = theme.danger)
+            }
+        }
     }
+    if (confirmRemoveAll) AlertDialog(
+        onDismissRequest = { confirmRemoveAll = false },
+        title = { Text(L("Remove all downloads?")) },
+        text = { Text(L("This removes all saved music from this device.")) },
+        confirmButton = {
+            TextButton(onClick = { app.offline.removeAll(); confirmRemoveAll = false }) { Text(L("Remove all"), color = theme.danger) }
+        },
+        dismissButton = { TextButton(onClick = { confirmRemoveAll = false }) { Text(L("Cancel")) } },
+    )
 }

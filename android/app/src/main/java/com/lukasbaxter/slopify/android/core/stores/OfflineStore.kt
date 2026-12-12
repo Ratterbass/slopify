@@ -31,6 +31,7 @@ class OfflineStore(private val root: File) {
     val state: StateFlow<Snapshot> = mutableState.asStateFlow()
     private var scopeDir: File? = null
     private var index = Index()
+    private var generation = 0L
 
     @Synchronized fun attach(server: String?, userId: String?) {
         scopeDir = if (server != null && userId != null) File(root, "${key(server)}/${key(userId)}").also { it.mkdirs() } else null
@@ -46,6 +47,8 @@ class OfflineStore(private val root: File) {
     @Synchronized fun normalizationBaked(trackId: String): Boolean = index.entries[trackId]?.norm != null
     @Synchronized fun hasCollection(id: String): Boolean = index.collections.any { it.id == id }
     @Synchronized fun collections(): List<Collection> = index.collections.toList()
+    @Synchronized fun downloadedBytes(): Long = index.entries.values.sumOf { it.bytes }
+    @Synchronized fun downloadedBytes(collection: Collection): Long = collection.trackIds.sumOf { index.entries[it]?.bytes ?: 0L }
     @Synchronized fun tracks(collection: Collection): List<Track> = collection.trackIds.mapNotNull { id ->
         val saved = index.entries[id] ?: return@mapNotNull null
         if (File(scopeDir ?: return@mapNotNull null, saved.file).isFile) saved.track else null
@@ -54,6 +57,7 @@ class OfflineStore(private val root: File) {
     suspend fun save(api: ApiClient, id: String, name: String, kind: String, tracks: List<Track>, prefs: Map<String, kotlinx.serialization.json.JsonElement>) {
         require(tracks.size <= MAX_TRACKS) { "A download can contain at most $MAX_TRACKS songs" }
         val dir = scopeDir ?: error("Sign in to save music offline")
+        val jobGeneration = synchronized(this) { generation }
         val deduped = tracks.distinctBy { it.id }
         val qualityRaw = prefs["downloadQuality"].asString() ?: "original"
         val quality = qualityRaw.takeIf { it in setOf("original", "high", "normal", "low") } ?: "original"
@@ -128,6 +132,10 @@ class OfflineStore(private val root: File) {
                     }
                 }
                 synchronized(this) {
+                    if (generation != jobGeneration) {
+                        result.first.delete()
+                        return
+                    }
                     val previous = index.entries[track.id]?.file
                     index = index.copy(entries = index.entries + (track.id to Entry(track, quality, norm, result.first.name, result.second, result.third, null)))
                     persist()
@@ -157,6 +165,15 @@ class OfflineStore(private val root: File) {
         index = index.copy(entries = index.entries - removed.keys, collections = kept)
         persist()
         mutableState.value = Snapshot(index.entries.keys, total = index.entries.size, completed = index.entries.size)
+    }
+
+    @Synchronized fun removeAll() {
+        val dir = scopeDir
+        generation++
+        if (dir != null) index.entries.values.forEach { entry -> if (entry.file.isNotEmpty()) File(dir, entry.file).delete() }
+        index = index.copy(entries = emptyMap(), collections = emptyList())
+        persist()
+        mutableState.value = Snapshot()
     }
 
     @Synchronized fun removeTrack(id: String) {
