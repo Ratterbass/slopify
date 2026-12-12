@@ -220,6 +220,19 @@ struct QueueView: View {
     }
 }
 
+enum QueueSwipeAction {
+    /// Half the row leaves a visible cancel zone while avoiding accidental short swipes.
+    static let commitWidthShare: CGFloat = 0.48
+
+    static func commits(offset: CGFloat, width: CGFloat) -> Bool {
+        width > 0 && abs(offset) >= width * commitWidthShare
+    }
+
+    static func shouldBegin(velocity: CGPoint) -> Bool {
+        abs(velocity.x) > abs(velocity.y) * 1.25
+    }
+}
+
 private struct QueueSwipeActions: ViewModifier {
     let enabled: Bool
     let remove: () -> Void
@@ -246,7 +259,7 @@ private struct QueueSwipeActions: ViewModifier {
                     },
                     ended: {
                         guard enabled else { withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { offset = 0 }; return }
-                        let commit = abs(offset) >= geo.size.width * 0.42
+                        let commit = QueueSwipeAction.commits(offset: offset, width: geo.size.width)
                         let direction = offset
                         withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { offset = 0 }
                         guard commit else { return }
@@ -279,8 +292,7 @@ private struct QueueHorizontalPan: UIGestureRecognizerRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            return abs(velocity.x) > abs(velocity.y) * 1.25
+            return QueueSwipeAction.shouldBegin(velocity: pan.velocity(in: pan.view))
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,

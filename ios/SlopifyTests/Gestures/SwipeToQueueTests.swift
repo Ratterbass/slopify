@@ -67,6 +67,20 @@ final class SwipeToQueueTests: XCTestCase {
     }
 }
 
+final class QueueSwipeActionTests: XCTestCase {
+    func testCommitThresholdLeavesAVisibleCancelZone() {
+        XCTAssertFalse(QueueSwipeAction.commits(offset: 187, width: 400))
+        XCTAssertTrue(QueueSwipeAction.commits(offset: 192, width: 400))
+        XCTAssertTrue(QueueSwipeAction.commits(offset: -200, width: 400))
+        XCTAssertFalse(QueueSwipeAction.commits(offset: 100, width: 0))
+    }
+
+    func testVerticalPanRemainsWithTheScrollView() {
+        XCTAssertTrue(QueueSwipeAction.shouldBegin(velocity: CGPoint(x: 200, y: 80)))
+        XCTAssertFalse(QueueSwipeAction.shouldBegin(velocity: CGPoint(x: 80, y: 200)))
+    }
+}
+
 final class SwipeBackTests: XCTestCase {
     private func input(_ f: (inout SwipeBack.Input) -> Void = { _ in }) -> SwipeBack.Input {
         var i = SwipeBack.Input(isActiveTab: true, stackCount: 2, start: CGPoint(x: 150, y: 200),

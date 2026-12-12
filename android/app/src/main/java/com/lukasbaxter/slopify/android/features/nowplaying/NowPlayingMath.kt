@@ -11,6 +11,11 @@ import kotlin.math.roundToInt
 
 /** Pure rules behind the player screens (UI.md 3.1-3.3; ios NowPlayingMath.swift). Distances in dp. */
 object NowPlayingMath {
+    /** Queue swipe must pass half the full row width on release; this leaves a clear cancel zone. */
+    const val QUEUE_SWIPE_COMMIT_SHARE = 0.48f
+
+    fun queueSwipeCommits(offset: Float, width: Float): Boolean = width > 0 && abs(offset) >= width * QUEUE_SWIPE_COMMIT_SHARE
+
     /** `fmt` (FullScreen.jsx:18): `m:ss`, minutes unbounded, bad input = 0:00. */
     fun time(seconds: Double): String {
         if (!seconds.isFinite() || seconds < 0) return "0:00"

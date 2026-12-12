@@ -32,6 +32,13 @@ internal fun npTrack(id: String, artists: List<String> = listOf("A"), ids: List<
 )
 
 class NowPlayingMathTest {
+    @Test fun queueSwipeLeavesAnEasyCancelZone() {
+        assertFalse(NowPlayingMath.queueSwipeCommits(0.47f * 400, 400f))
+        assertTrue(NowPlayingMath.queueSwipeCommits(0.48f * 400, 400f))
+        assertTrue(NowPlayingMath.queueSwipeCommits(-0.5f * 400, 400f))
+        assertFalse(NowPlayingMath.queueSwipeCommits(100f, 0f))
+    }
+
     @Test fun timeFormat() {
         assertEquals("0:00", NowPlayingMath.time(0.0))
         assertEquals("1:05", NowPlayingMath.time(65.9))

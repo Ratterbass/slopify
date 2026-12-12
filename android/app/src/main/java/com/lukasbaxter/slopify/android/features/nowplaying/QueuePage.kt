@@ -291,7 +291,7 @@ private fun QueueRow(
                             }
                         },
                         onDragEnd = {
-                            if (swipeAllowed && abs(swipeX) >= size.width * 0.42f) onSwipeAction(swipeX < 0)
+                            if (swipeAllowed && NowPlayingMath.queueSwipeCommits(swipeX, size.width.toFloat())) onSwipeAction(swipeX < 0)
                             swipeAllowed = false; swipeDragging = false; swipeX = 0f
                         },
                         onDragCancel = { swipeAllowed = false; swipeDragging = false; swipeX = 0f },
