@@ -3,6 +3,8 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
+import { clientIpOf, isTrustedProxy, normalizeIp } from './proxy.js';
+import { proxyConfig } from './deviceAccess.js';
 import fastifyStatic from '@fastify/static';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,20 +58,27 @@ export type BuildOptions = { dataDir?: string; cacheDir?: string; musicDir?: str
 const maskUrl = (u: string) => u.replace(/([?&](?:token|api_key|key|session|ticket|code|state)=)[^&#]*/gi, '$1***');
 
 export async function buildServer(opts: BuildOptions = {}) {
-  // Behind nginx: rate limits per real client, not one bucket for the proxy.
-  // TRUST_PROXY (default 1 hop = nginx) keeps clients from minting rate-limit
-  // buckets via a forged X-Forwarded-For; Cloudflare-fronted routes still show
-  // CF's edge IP unless nginx passes CF-Connecting-IP (out of scope here).
-  // Fastify 5 fails closed on a numeric trustProxy, so a hop count becomes a
-  // trust function: trust hops 0..N-1, making req.ip the address hop N saw.
-  const tp = config.trustProxy;
-  const trustProxy = typeof tp === 'number' ? (_addr: string, hop: number) => hop < tp : tp;
+  // Trust only explicitly configured proxy peers. The request-aware resolver
+  // below is shared with rate limits, audit records and network policies.
+  const trustProxy = (addr: string, hop: number) => hop < proxyConfig.trustedProxyHops
+    && isTrustedProxy(normalizeIp(addr) || '', proxyConfig.trustedProxies);
   const app = Fastify({
     logger: {
       level: config.logLevel,
-      serializers: { req: (req: any) => ({ method: req.method, url: maskUrl(req.url), remoteAddress: req.ip }) },
+      serializers: { req: (req: any) => ({ method: req.method, url: maskUrl(req.url), remoteAddress: clientIpOf(req, proxyConfig) || normalizeIp(req.socket?.remoteAddress) || 'unknown' }) },
     },
     trustProxy,
+  });
+  if (config.trustedNetworks.length && !config.trustedProxies.length) app.log.warn('TRUSTED_NETWORKS is configured but TRUSTED_PROXIES is empty; forwarded client addresses will be ignored, so requests through a Docker proxy may not match the intended networks.');
+  let proxyAddressSeen = 0, proxyAddressWarned = false;
+  app.addHook('onRequest', async (req) => {
+    const peer = normalizeIp(req.socket?.remoteAddress);
+    if (!peer || !isTrustedProxy(peer, proxyConfig.trustedProxies) || clientIpOf(req, proxyConfig) !== peer) return;
+    proxyAddressSeen += 1;
+    if (proxyAddressSeen >= 20 && !proxyAddressWarned) {
+      proxyAddressWarned = true;
+      app.log.warn('Recent requests resolve to the reverse-proxy address itself. Check NPM forwarding and TRUSTED_PROXY_HEADER; remote users may appear to come from the proxy, which can misclassify network access.');
+    }
   });
   const dataDir = opts.dataDir ?? config.dataDir;
   const cacheDir = opts.cacheDir ?? (opts.dataDir ? opts.dataDir : config.cacheDir);
@@ -83,7 +92,7 @@ export async function buildServer(opts: BuildOptions = {}) {
   // The brain (brain.ts) reads the whole library song by song: with the right
   // key it is not one more visitor to throttle. Behind a router that NATs the
   // house to one address it would otherwise use up everyone's allowance.
-  await app.register(rateLimit, { max: config.rateMax, timeWindow: '1 minute', allowList: (req) => isBrain(String(req.headers['x-brain-key'] || '')) });
+  await app.register(rateLimit, { max: config.rateMax, timeWindow: '1 minute', keyGenerator: (req) => clientIpOf(req, proxyConfig) || normalizeIp(req.socket.remoteAddress) || 'unknown', allowList: (req) => isBrain(String(req.headers['x-brain-key'] || '')) });
   await app.register(websocket, { options: { maxPayload: WS_MAX_PAYLOAD } });
   // Baseline security headers. The SPA and public player still contain inline
   // code, so the CSP allows it for now; scripts are otherwise same-origin.
