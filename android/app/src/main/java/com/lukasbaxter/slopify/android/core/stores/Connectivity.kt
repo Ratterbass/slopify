@@ -1,5 +1,6 @@
 package com.lukasbaxter.slopify.android.core.stores
 
+import com.lukasbaxter.slopify.android.core.attempt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -13,8 +14,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * App-wide "offline" (web offline/net.js): the phone has no network path, or the server could
- * not be reached and a health check confirms it. While offline the health check runs every
- * 15 s; its first answer, or any live API answer, ends it. Screens read [offline].
+ * not be reached and consecutive health checks confirm it. Recovery also needs consecutive
+ * successes; probes back off while offline so flapping links do not churn state or battery.
  */
 class Connectivity(private val scope: CoroutineScope) {
     private val state = MutableStateFlow(false)
@@ -25,15 +26,23 @@ class Connectivity(private val scope: CoroutineScope) {
     /** Called on every change. */
     @Volatile var onChange: ((Boolean) -> Unit)? = null
     var retryInterval: Duration = 15.seconds
+    var maxRetryInterval: Duration = 300.seconds
+    var failureThreshold: Int = 2
+    var successThreshold: Int = 2
     var confirmTimeout: Double = 4.0
 
     private val lock = Any()
     private var confirming: Job? = null
     private var retrying: Job? = null
+    private var failures = 0
+    private var successes = 0
 
     /** From the network monitor: no path is offline at once; a path back is checked first. */
     fun pathChanged(satisfied: Boolean) {
-        if (!satisfied) goOffline() else if (state.value) scope.launch { check(8.0) }
+        if (!satisfied) {
+            synchronized(lock) { failures = failureThreshold; successes = 0 }
+            goOffline()
+        } else if (state.value) scope.launch { check(8.0) }
     }
 
     /**
@@ -41,43 +50,81 @@ class Connectivity(private val scope: CoroutineScope) {
      * failure on a jittery link does not flip the whole app.
      */
     fun note(reachable: Boolean) {
-        if (reachable) goOnline() else confirm()
+        if (reachable) {
+            synchronized(lock) { confirming?.cancel(); confirming = null }
+            observeSuccess()
+        } else confirm()
     }
 
     /** Signed out: nothing to be offline from. */
-    fun reset() = goOnline()
+    fun reset() {
+        synchronized(lock) { failures = 0; successes = 0 }
+        goOnline()
+    }
 
     private fun confirm() {
         synchronized(lock) {
             if (confirming != null || state.value) return
             confirming = scope.launch {
-                val ok = healthCheck?.invoke(confirmTimeout) ?: false
+                val ok = attempt { healthCheck?.invoke(confirmTimeout) } ?: false
                 synchronized(lock) { confirming = null }
-                if (!ok) goOffline()
+                if (ok) observeSuccess() else observeFailure()
             }
         }
     }
 
     private suspend fun check(timeout: Double): Boolean {
-        val ok = healthCheck?.invoke(timeout) ?: false
-        if (ok) goOnline()
+        val ok = attempt { healthCheck?.invoke(timeout) } ?: false
+        if (ok) observeSuccess() else observeFailure()
         return ok
+    }
+
+    private fun observeSuccess() {
+        var changed = false
+        synchronized(lock) {
+            failures = 0
+            if (!state.value) { successes = 0; return }
+            successes++
+            if (successes >= successThreshold.coerceAtLeast(1)) {
+                successes = 0
+                retrying?.cancel(); retrying = null
+                state.value = false
+                changed = true
+            }
+        }
+        if (changed) onChange?.invoke(false)
+    }
+
+    private fun observeFailure() {
+        val shouldGoOffline = synchronized(lock) {
+            successes = 0
+            failures++
+            failures >= failureThreshold.coerceAtLeast(1)
+        }
+        if (shouldGoOffline) goOffline()
     }
 
     private fun goOffline() {
         synchronized(lock) {
-            if (state.value) return
+            if (state.value) { startRetryingLocked(); return }
             state.value = true
-            retrying?.cancel()
-            retrying = scope.launch {
-                while (isActive && state.value) {
-                    delay(retryInterval)
-                    if (!isActive) return@launch
-                    check(8.0)
-                }
-            }
+            successes = 0
+            startRetryingLocked()
         }
         onChange?.invoke(true)
+    }
+
+    private fun startRetryingLocked() {
+        if (retrying?.isActive == true) return
+        retrying = scope.launch {
+            var interval = retryInterval
+            while (isActive && state.value) {
+                delay(interval)
+                if (!isActive) return@launch
+                val ok = check(8.0)
+                interval = if (ok) retryInterval else (interval * 2).coerceAtMost(maxRetryInterval)
+            }
+        }
     }
 
     private fun goOnline() {

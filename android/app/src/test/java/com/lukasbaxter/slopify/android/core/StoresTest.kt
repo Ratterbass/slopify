@@ -93,6 +93,8 @@ class ConnectivityTest {
     @Test fun failureIsConfirmedBeforeGoingOffline() = runTest {
         val c = Connectivity(backgroundScope)
         c.retryInterval = 60.seconds
+        c.failureThreshold = 1
+        c.successThreshold = 1
         var healthy = true
         val changes = mutableListOf<Boolean>()
         c.healthCheck = { healthy }
@@ -112,22 +114,29 @@ class ConnectivityTest {
     @Test fun noPathIsOfflineAtOnceAndRetries() = runTest {
         val c = Connectivity(backgroundScope)
         c.retryInterval = 20.milliseconds
+        c.successThreshold = 1
         var healthy = false
         var checks = 0
         c.healthCheck = { checks++; healthy }
         c.pathChanged(false)
         assertTrue(c.offline.value)
-        advanceTimeBy(50); runCurrent()
+        runCurrent()
+        advanceTimeBy(20); runCurrent()
+        assertEquals(1, checks)
+        advanceTimeBy(35); runCurrent()
+        assertEquals("second delay doubles", 1, checks)
+        advanceTimeBy(10); runCurrent()
         assertTrue(checks >= 2)
         assertTrue(c.offline.value)
         healthy = true
-        advanceTimeBy(25); runCurrent()
+        advanceTimeBy(80); runCurrent()
         assertFalse("the 15 s retry (shortened here) ends it", c.offline.value)
     }
 
     @Test fun pathBackIsCheckedFirst() = runTest {
         val c = Connectivity(backgroundScope)
         c.retryInterval = 60.seconds
+        c.successThreshold = 1
         c.healthCheck = { false }
         c.pathChanged(false)
         c.pathChanged(true)
@@ -139,5 +148,42 @@ class ConnectivityTest {
         assertFalse(c.offline.value)
         c.reset()
         assertFalse(c.offline.value)
+    }
+
+    @Test fun serverFailuresAndRecoveryUseHysteresis() = runTest {
+        val c = Connectivity(backgroundScope)
+        c.failureThreshold = 2
+        c.successThreshold = 2
+        c.retryInterval = 60.seconds
+        c.healthCheck = { false }
+        c.note(false)
+        runCurrent()
+        assertFalse("one failed confirmation does not flip offline", c.offline.value)
+        c.note(false)
+        runCurrent()
+        assertTrue(c.offline.value)
+
+        c.note(true)
+        assertTrue("one good server answer does not flip online", c.offline.value)
+        c.note(true)
+        assertFalse(c.offline.value)
+    }
+
+    @Test fun retriesBackOffToConfiguredMaximum() = runTest {
+        val c = Connectivity(backgroundScope)
+        c.retryInterval = 20.milliseconds
+        c.maxRetryInterval = 40.milliseconds
+        var probes = 0
+        c.healthCheck = { probes++; false }
+        c.pathChanged(false)
+        runCurrent()
+        advanceTimeBy(20); runCurrent()
+        assertEquals(1, probes)
+        advanceTimeBy(30); runCurrent()
+        assertEquals("second delay doubles", 1, probes)
+        advanceTimeBy(10); runCurrent()
+        assertEquals(2, probes)
+        advanceTimeBy(40); runCurrent()
+        assertEquals("delay remains capped", 3, probes)
     }
 }

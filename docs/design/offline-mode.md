@@ -35,7 +35,7 @@ extend it rather than replace it.
 | Local data | `OfflineStore` JSON index under app-private storage, per server and user | `OfflineStore` and `OfflineIndex` JSON in Application Support, with account indexes and background URLSession transfers |
 | Downloads | Explicit album/playlist collection saves, shared track references, quality choice, progress, remove collection/track | Explicit collection saves, shared track references, quality choice, progress/retry, background URLSession and relaunch adoption |
 | Offline library/playback | Downloaded tracks can be played locally; collection subset and download state are represented | Local file takes precedence for a downloaded track; downloaded-only collection/search helpers and offline queue filtering exist |
-| Connectivity | OS network callback plus `/api/healthz`; one confirmed failure switches offline, periodic retry | `NWPathMonitor` plus `/api/healthz`; one confirmed failure switches offline, periodic retry |
+| Connectivity | OS network callback plus `/api/healthz`; two failed confirmations switch offline, two successful checks recover; retries back off from 15 seconds to 5 minutes | `NWPathMonitor` plus `/api/healthz`; same failure/recovery thresholds and capped retry backoff |
 | Play history | A small persisted list of `{trackId, timestamp}` (last 500), sent later to the existing `/api/plays` route | Same minimal deferred event shape and route |
 
 There is no shared Kotlin/Swift library. The PWA has its own IndexedDB and Cache
@@ -56,9 +56,10 @@ start timestamp for offline plays, not listened duration, completion, context,
 or idempotency key. Android now attaches the local offline index before its
 server refresh and performs startup refresh, download resume, and pending play
 upload in a background job. It repeats that sync when connectivity returns.
-iOS already attaches the local index before its startup refresh. Neither app yet
-has a forced-offline state or connectivity hysteresis/backoff. These are among
-the main gaps to address.
+iOS already attaches the local index before its startup refresh. Both apps now
+use connectivity hysteresis and capped exponential health-check backoff, but
+neither app yet has a forced-offline state. Connectivity changes remain an
+automatic mode only.
 
 ## Server audio and metadata
 

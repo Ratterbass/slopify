@@ -212,6 +212,8 @@ final class CoreConnectivityTests: XCTestCase {
     func testFailureIsConfirmedBeforeGoingOffline() async {
         let c = Connectivity()
         c.retryInterval = .seconds(60)
+        c.failureThreshold = 1
+        c.successThreshold = 1
         var healthy = true
         var changes: [Bool] = []
         c.healthCheck = { _ in healthy }
@@ -231,6 +233,7 @@ final class CoreConnectivityTests: XCTestCase {
     func testNoPathIsOfflineAtOnceAndRetries() async {
         let c = Connectivity()
         c.retryInterval = .milliseconds(20)
+        c.successThreshold = 1
         var healthy = false
         c.healthCheck = { _ in healthy }
         c.pathChanged(satisfied: false)
@@ -238,5 +241,41 @@ final class CoreConnectivityTests: XCTestCase {
         healthy = true
         await wait { !c.offline }
         XCTAssertFalse(c.offline, "the 15 s retry (shortened here) ends it")
+    }
+
+    func testServerFailuresAndRecoveryUseHysteresis() async {
+        let c = Connectivity()
+        c.retryInterval = .seconds(60)
+        c.failureThreshold = 2
+        c.successThreshold = 2
+        c.healthCheck = { _ in false }
+        c.note(reachable: false)
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        XCTAssertFalse(c.offline, "one failed confirmation does not flip offline")
+        c.note(reachable: false)
+        await wait { c.offline }
+        XCTAssertTrue(c.offline)
+
+        c.note(reachable: true)
+        XCTAssertTrue(c.offline, "one successful request does not flip online")
+        c.note(reachable: true)
+        XCTAssertFalse(c.offline)
+    }
+
+    func testRetryDelayDoublesAndStopsAtCap() async {
+        let c = Connectivity()
+        c.retryInterval = .milliseconds(20)
+        c.maxRetryInterval = .milliseconds(40)
+        var probes = 0
+        c.healthCheck = { _ in probes += 1; return false }
+        c.pathChanged(satisfied: false)
+        try? await Task.sleep(nanoseconds: 25_000_000)
+        XCTAssertEqual(probes, 1)
+        try? await Task.sleep(nanoseconds: 25_000_000)
+        XCTAssertEqual(probes, 1, "second delay doubles")
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(probes, 2)
+        try? await Task.sleep(nanoseconds: 45_000_000)
+        XCTAssertEqual(probes, 3, "delay remains capped")
     }
 }
