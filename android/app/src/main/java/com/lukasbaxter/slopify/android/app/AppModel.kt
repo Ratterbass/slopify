@@ -29,6 +29,7 @@ import com.lukasbaxter.slopify.android.design.theme.ThemeStore
 import com.lukasbaxter.slopify.android.player.NoopPlayer
 import com.lukasbaxter.slopify.android.player.Player
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -81,9 +82,10 @@ class AppModel(
      */
     val libraryChanged: SharedFlow<Prefs?> = libraryChangedFlow.asSharedFlow()
 
-    private var started = false
+    private var onlineSyncJob: Job? = null
 
     init {
+        connectivity.onChange = { offline -> if (!offline) syncOnline() }
         account.onBaseChanged = { base -> session.move(base) }
         account.onPrefsPatched = { patch -> session.sendPrefs(patch) }
         session.onLike = { id, liked -> likes.remote(id, liked) }
@@ -147,28 +149,38 @@ class AppModel(
     /** Signed in: on launch, after sign-in, and on every foreground. */
     suspend fun start() {
         if (account.state.value != AccountState.SignedIn) return
-        val token = account.api.token ?: return
+        if (account.api.token == null) return
         library.attach(account.api, account.user.value?.id)
-        val base = account.activeBase.value
-        if (!started && base != null) {
-            started = true
-            session.connect(base, token)
-        }
-        account.refreshAfterSignIn()
+        // Attach the on-device index before any server request. A cold start with no network
+        // must still expose downloaded music immediately, even if the cached token has expired.
         offline.attach(account.saved.value?.main, account.user.value?.id)
-        offline.resumeDownloads(account.api, account.prefs.value)
-        offline.flushPlays(account.api)
-        // The user is known for sure once the session is refreshed.
-        library.attach(account.api, account.user.value?.id)
-        Localizer.shared.refreshServerDefault(account.api)
-        likes.refresh()
-        // Menus offer the playlists ("Add to playlist") without waiting for the Library tab.
-        library.refresh()
+        syncOnline()
+    }
+
+    /** Server work never blocks the first offline render; every retry is scoped to the current account and reachability. */
+    private fun syncOnline() {
+        if (connectivity.offline.value || account.state.value != AccountState.SignedIn || onlineSyncJob?.isActive == true) return
+        onlineSyncJob = scope.launch {
+            val token = account.api.token ?: return@launch
+            account.activeBase.value?.let { base ->
+                session.connect(base, token)
+            }
+            account.refreshAfterSignIn()
+            if (connectivity.offline.value || account.state.value != AccountState.SignedIn) return@launch
+            offline.resumeDownloads(account.api, account.prefs.value)
+            if (connectivity.offline.value) return@launch
+            offline.flushPlays(account.api)
+            Localizer.shared.refreshServerDefault(account.api)
+            likes.refresh()
+            // Menus offer playlists without waiting for the Library tab.
+            library.attach(account.api, account.user.value?.id)
+            library.refresh()
+        }
     }
 
     /** Signed out: nothing of the last account stays in memory (App.jsx `signOut`). */
     fun stop() {
-        started = false
+        onlineSyncJob?.cancel(); onlineSyncJob = null
         session.disconnect()
         nav.reset()
         likes.reset()

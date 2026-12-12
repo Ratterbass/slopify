@@ -53,8 +53,12 @@ persist a complete job/ETag/resume state; its transport adopts a finished file
 after relaunch, but does not support Range resume or integrity checking. Both
 use JSON rather than a local relational database. Both retain only track ID and
 start timestamp for offline plays, not listened duration, completion, context,
-or idempotency key. Existing connectivity has no forced-offline state or
-hysteresis/backoff. These are the main gaps to address.
+or idempotency key. Android now attaches the local offline index before its
+server refresh and performs startup refresh, download resume, and pending play
+upload in a background job. It repeats that sync when connectivity returns.
+iOS already attaches the local index before its startup refresh. Neither app yet
+has a forced-offline state or connectivity hysteresis/backoff. These are among
+the main gaps to address.
 
 ## Server audio and metadata
 
