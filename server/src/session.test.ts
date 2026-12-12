@@ -295,7 +295,8 @@ describe('who drives a speaker', () => {
   // first in the roster, and the phone's Node ran through the desktop's window.
   const node = { id: 'bluos:192.168.1.77', kind: 'bluos', name: 'NODE', host: '192.168.1.77', port: 11000 };
   let deviceSettings = JSON.stringify({ defaultPolicy: 'everyone' });
-  const db = { prepare: (sql: string) => ({ get: (...args: any[]) => (sql.includes('FROM tokens t JOIN users') && args[0] === 'tok' ? { id: 'u', name: 'U', role: 'user' } : args[0] === 'device_access_settings' ? { v: deviceSettings } : undefined), all: () => [], run: () => {} }) } as any;
+  let groupSettings = '[]';
+  const db = { prepare: (sql: string) => ({ get: (...args: any[]) => (sql.includes('FROM tokens t JOIN users') && args[0] === 'tok' ? { id: 'u', name: 'U', role: 'user' } : args[0] === 'device_access_settings' ? { v: deviceSettings } : args[0] === 'speaker_groups' ? { v: groupSettings } : undefined), all: () => [], run: (...args: any[]) => { if (args[0] === 'device_access_settings') deviceSettings = args[1]; else if (args[0] === 'speaker_groups') groupSettings = args[1]; } }) } as any;
   let app: any; let port = 0;
   beforeAll(async () => {
     vi.spyOn(Discovery.prototype, 'list').mockReturnValue([node] as any);
@@ -304,6 +305,7 @@ describe('who drives a speaker', () => {
     vi.spyOn(Discovery.prototype, 'stop').mockImplementation(() => {});
     app = Fastify();
     app.decorate('requireUser', (req: any, _reply: any, done: any) => { req.user = { id: 'u', role: 'user', name: 'U' }; done(); });
+    app.decorate('requireAdmin', (req: any, _reply: any, done: any) => { req.user = { id: 'u', role: 'admin', name: 'U' }; done(); });
     await app.register(websocket, { options: { maxPayload: WS_MAX_PAYLOAD } });
     registerSession(app, db, { speakers: true } as any);
     await app.listen({ host: '127.0.0.1', port: 0 });
@@ -344,6 +346,30 @@ describe('who drives a speaker', () => {
     expect(denied.statusCode).toBe(404);
     expect(denied.json()).toEqual(unknown.json());
     expect(denied.json()).toEqual({ error: 'not found' });
+    desk.ws.terminate(); phone.ws.terminate();
+  });
+  it('filters group listings and rejects group controls when any member is hidden', async () => {
+    deviceSettings = JSON.stringify({ defaultPolicy: 'trusted_networks_only', trustedNetworks: [], adminOverride: true });
+    groupSettings = JSON.stringify([[node.id, 'bluos:192.168.1.78']]);
+    const listed = await app.inject({ method: 'GET', url: '/api/speakers/groups' });
+    expect(listed.json()).toEqual({ groups: [] });
+    const join = await app.inject({ method: 'POST', url: '/api/speakers/groups', payload: { leader: node.id, members: ['bluos:192.168.1.78'] } });
+    const clear = await app.inject({ method: 'POST', url: '/api/speakers/groups/clear', payload: {} });
+    const unjoin = await app.inject({ method: 'POST', url: '/api/speakers/groups/unjoin', payload: { speaker: node.id } });
+    expect([join, clear, unjoin].map((r) => [r.statusCode, r.json()])).toEqual([
+      [404, { error: 'not found' }], [404, { error: 'not found' }], [404, { error: 'not found' }],
+    ]);
+    groupSettings = '[]';
+  });
+  it('pushes a filtered roster immediately when an administrator changes policy', async () => {
+    deviceSettings = JSON.stringify({ defaultPolicy: 'everyone' });
+    groupSettings = '[]';
+    const desk = await hello('c_policy_desk');
+    const phone = await hello('c_policy_phone');
+    expect(phone.seen.filter((m) => m.type === 'roster').at(-1)?.lanDevices.some((d: any) => d.name === node.name)).toBe(true);
+    await app.inject({ method: 'PUT', url: '/api/admin/device-access', payload: { defaultPolicy: 'trusted_networks_only', trustedNetworks: '' } });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(phone.seen.filter((m) => m.type === 'roster').at(-1)?.lanDevices.some((d: any) => d.name === node.name)).toBe(false);
     desk.ws.terminate(); phone.ws.terminate();
   });
 });
