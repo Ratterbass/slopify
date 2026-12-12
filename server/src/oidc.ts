@@ -114,7 +114,9 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
     const browser = newToken();
     const body = req.body as any;
     const nativeDevice = intent === 'login' && body?.native === true
-      ? String(body.device || 'Slopify mobile').replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 80) || 'Slopify mobile'
+      ? String(body.device || 'Slopify mobile')
+        // eslint-disable-next-line no-control-regex -- strip non-printable client labels before persistence
+        .replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 80) || 'Slopify mobile'
       : null;
     const returnTo = nativeDevice ? '/__native_oidc__' : safeReturn((req.query as any)?.returnTo ?? body?.returnTo);
     db.prepare('INSERT INTO oidc_transactions (state, nonce, verifier, intent, user_id, return_to, browser_hash, created_at, native_device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(state, nonce, verifier, intent, user?.id ?? null, returnTo, hash(browser), Date.now(), nativeDevice);

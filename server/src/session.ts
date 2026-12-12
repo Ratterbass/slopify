@@ -67,6 +67,7 @@ function sanitizeReportedDevices(value: unknown): any[] {
     if (typeof d.kind !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/i.test(d.kind)) continue;
     if (seen.has(d.id)) continue;
     seen.add(d.id);
+    // eslint-disable-next-line no-control-regex -- strip non-printable client-reported device metadata
     const cleanText = (x: unknown, max: number) => typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : undefined;
     const name = cleanText(d.name, 96);
     const host = safeReportedHost(d.host);

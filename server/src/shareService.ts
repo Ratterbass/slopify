@@ -9,6 +9,13 @@ export type ShareType = 'track' | 'album' | 'playlist';
 export type ShareOptions = { description?: string | null; expiresAt: number; allowDownload?: boolean; allowOriginal?: boolean; password?: string | null; maxPlays?: number | null };
 export type ShareDefaults = { expiryDays: number; allowDownload: boolean; allowOriginal: boolean; showSharedBy: boolean; maxPlays: number | null };
 export const BUILTIN_SHARE_DEFAULTS: ShareDefaults = { expiryDays: 7, allowDownload: false, allowOriginal: false, showSharedBy: true, maxPlays: null };
+const SHARE_EXPIRY_CLOCK_TOLERANCE_MS = 60_000;
+
+export function isShareExpiryAllowed(expiresAt: number, now = Date.now(), maxDays = config.shares.maxLifetimeDays) {
+  return Number.isSafeInteger(expiresAt) && expiresAt > now &&
+    expiresAt <= now + maxDays * 86400000 + SHARE_EXPIRY_CLOCK_TOLERANCE_MS;
+}
+
 export function resolveShareDefaults(user: unknown, instance: Partial<ShareDefaults> = {}, maxDays = config.shares.maxLifetimeDays): ShareDefaults {
   const u = user && typeof user === 'object' ? user as Partial<ShareDefaults> : {};
   const picked = { ...BUILTIN_SHARE_DEFAULTS, ...instance, ...u };
@@ -20,7 +27,7 @@ export function resolveShareDefaults(user: unknown, instance: Partial<ShareDefau
 export type ShareRow = { id: string; owner_user_id: string; token: string; resource_type: ShareType; resource_id: string; description: string | null; expires_at: number; allow_download: number; allow_original: number; password_hash: string | null; max_plays: number | null; play_count: number; view_count: number; last_accessed_at: number | null; created_at: number; updated_at: number; revoked_at: number | null };
 export class ShareUnavailable extends Error {}
 function validateOptions(options: Partial<ShareOptions>) {
-  if (options.expiresAt !== undefined && (!Number.isSafeInteger(options.expiresAt) || options.expiresAt <= Date.now() || options.expiresAt > Date.now() + config.shares.maxLifetimeDays * 86400000)) throw new Error('expiry outside allowed lifetime');
+  if (options.expiresAt !== undefined && !isShareExpiryAllowed(options.expiresAt)) throw new Error('expiry outside allowed lifetime');
   if (options.maxPlays !== undefined && options.maxPlays !== null && (!Number.isSafeInteger(options.maxPlays) || options.maxPlays < 1)) throw new Error('maxPlays must be a positive integer');
   if (options.description != null && (typeof options.description !== 'string' || options.description.length > 500)) throw new Error('description must be 500 characters or fewer');
   if (options.password != null && (typeof options.password !== 'string' || options.password.length > 256)) throw new Error('password must be 256 characters or fewer');
@@ -79,7 +86,7 @@ export function updateShare(db: DB, shareId: string, ownerId: string, admin: boo
   if (!row || !canManageShare(row, ownerId, admin)) throw new ShareUnavailable('unavailable');
   const expires = patch.expiresAt ?? row.expires_at;
   validateOptions(patch);
-  if (expires <= Date.now() || expires > Date.now() + config.shares.maxLifetimeDays * 86400000) throw new Error('expiry outside allowed lifetime');
+  if (!isShareExpiryAllowed(expires)) throw new Error('expiry outside allowed lifetime');
   const desiredHash = patch.password === undefined ? row.password_hash : patch.password ? undefined : null;
   return (async () => {
     const ph = desiredHash === undefined ? await argon2.hash(patch.password!, { type: argon2.argon2id }) : desiredHash;
