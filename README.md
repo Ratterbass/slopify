@@ -12,8 +12,8 @@ finish it on the speakers.
 </p>
 
 <p align="center">
-  <a href="https://github.com/lukasbaxter/slopify/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/lukasbaxter/slopify?style=for-the-badge"></a>
-  <a href="https://github.com/lukasbaxter/slopify/pkgs/container/slopify"><img alt="Container: ghcr.io" src="https://img.shields.io/badge/ghcr.io-amd64_%7C_arm64-2496ED?style=for-the-badge&logo=docker&logoColor=white"></a>
+  <a href="https://github.com/Ratterbass/slopify/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Ratterbass/slopify?style=for-the-badge"></a>
+  <a href="https://github.com/Ratterbass/slopify/pkgs/container/slopify"><img alt="Container: ghcr.io" src="https://img.shields.io/badge/ghcr.io-amd64_%7C_arm64-2496ED?style=for-the-badge&logo=docker&logoColor=white"></a>
   <a href="LICENSE"><img alt="License: AGPL v3" src="https://img.shields.io/github/license/lukasbaxter/slopify?style=for-the-badge"></a>
 </p>
 
@@ -38,7 +38,7 @@ Runs on amd64 and arm64 (Raspberry Pi 4/5 is fine).
 # compose.yml
 services:
   slopify:
-    image: ghcr.io/lukasbaxter/slopify:latest
+    image: ghcr.io/ratterbass/slopify:latest
     container_name: slopify
     restart: unless-stopped
     network_mode: host          # needed to find speakers and TVs on your network
@@ -73,7 +73,7 @@ an invite link.
 | Platform | How |
 |---|---|
 | Web | Any browser, nothing to install |
-| Android | `.apk` from [releases](https://github.com/lukasbaxter/slopify/releases/latest) |
+| Android | `.apk` from [releases](https://github.com/Ratterbass/slopify/releases/latest) |
 | iPhone / iPad | Add to Home Screen from Safari, or the `.ipa` through SideStore ([how](docs/iphone.md)) |
 | iPhone (native, beta) | SwiftUI app, build it from [`ios/`](ios/README.md) with Xcode |
 | Mac | `.dmg` from releases (Apple Silicon) |
@@ -174,7 +174,7 @@ AGPL v3 ([LICENSE](LICENSE)). The Home Assistant integration in
 `custom_components/slopify` is Apache 2.0. Third-party licenses are in
 [NOTICE](docs/NOTICE) and [THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md).
 
-Bugs and ideas: [issues](https://github.com/lukasbaxter/slopify/issues).
+Bugs and ideas: [issues](https://github.com/Ratterbass/slopify/issues).
 Security stuff: [SECURITY.md](.github/SECURITY.md). Contributing:
 [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
