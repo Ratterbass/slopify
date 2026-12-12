@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "npm run dev -w server",
     "build": "npm run build -w server && npm run build -w web",
-    "build:android": "mkdir -p native-artifacts && cd android && ./gradlew :app:assembleRelease --no-daemon && APK=\"$(find app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)\" && test -n \"$APK\" && cp \"$APK\" ../native-artifacts/Slopify.apk",
+    "build:android": "mkdir -p native-artifacts && cd android && ./gradlew :app:assembleDebug --no-daemon && cp app/build/outputs/apk/debug/app-debug.apk ../native-artifacts/Slopify.apk",
     "build:ios": "mkdir -p native-artifacts && mobile/build-ipa.sh && cp mobile/dist/* native-artifacts/",
     "build:native": "npm run build:android && npm run build:ios",
     "test": "npm test -w server",
