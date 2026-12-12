@@ -90,6 +90,21 @@ describe('ws client ids across accounts', () => {
       raw.terminate(); ok.ws.terminate();
     } finally { process.off('uncaughtException', onErr); }
   });
+  it('acknowledges command delivery and reports a missing target', async () => {
+    const source = await hello('tokA', 'c_command_source');
+    const target = await hello('tokA', 'c_command_target');
+    const delivered: any[] = []; const rejected: any[] = [];
+    target.ws.on('message', (d: any) => delivered.push(JSON.parse(String(d))));
+    source.ws.on('message', (d: any) => rejected.push(JSON.parse(String(d))));
+    source.ws.send(JSON.stringify({ type: 'command', to: 'c_command_target', requestId: 'queue-op-1', command: { action: 'queueClear' } }));
+    for (let i = 0; i < 20 && !rejected.some((m) => m.type === 'command-ack'); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(delivered.some((m) => m.type === 'command' && m.command?.action === 'queueClear')).toBe(true);
+    expect(rejected.find((m) => m.type === 'command-ack')).toEqual({ type: 'command-ack', requestId: 'queue-op-1', status: 'accepted' });
+    source.ws.send(JSON.stringify({ type: 'command', to: 'c_missing_target', requestId: 'queue-op-2', command: { action: 'queueClear' } }));
+    for (let i = 0; i < 20 && !rejected.some((m) => m.requestId === 'queue-op-2'); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(rejected.find((m) => m.requestId === 'queue-op-2')).toEqual({ type: 'command-ack', requestId: 'queue-op-2', status: 'unavailable' });
+    source.ws.terminate(); target.ws.terminate();
+  });
   it('sleep timer: every device hears it, it pauses the one playing when it runs out, and it can be turned off', async () => {
     const laptop = await hello('tokA', 'c_sleep_laptop');
     const atLaptop: any[] = []; laptop.ws.on('message', (d: any) => atLaptop.push(JSON.parse(String(d))));
@@ -335,11 +350,12 @@ describe('who drives a speaker', () => {
     deviceSettings = JSON.stringify({ defaultPolicy: 'trusted_networks_only', trustedNetworks: [], adminOverride: true });
     const desk = await hello('c_remote_desk');
     const phone = await hello('c_remote_phone');
-    desk.ws.send(JSON.stringify({ type: 'command', to: 'server:u', command: { action: 'pause', deviceId: node.id } }));
+    desk.ws.send(JSON.stringify({ type: 'command', to: 'server:u', requestId: 'denied-device-1', command: { action: 'pause', deviceId: node.id } }));
     await new Promise((r) => setTimeout(r, 100));
     const rosters = phone.seen.filter((m) => m.type === 'roster');
     expect(rosters.at(-1)?.lanDevices.some((d: any) => d.name === node.name || d.host === node.host || d.id === node.id)).toBe(false);
     expect(desk.seen.some((m) => m.type === 'device-error')).toBe(true);
+    expect(desk.seen.find((m) => m.type === 'command-ack' && m.requestId === 'denied-device-1')).toEqual({ type: 'command-ack', requestId: 'denied-device-1', status: 'denied' });
     expect(JSON.stringify(desk.seen.filter((m) => m.type === 'device-error'))).not.toContain(node.id);
     const denied = await app.inject({ method: 'POST', url: `/api/speakers/${encodeURIComponent(node.id)}/control`, payload: { action: 'pause' } });
     const unknown = await app.inject({ method: 'POST', url: '/api/speakers/bluos%3A192.168.1.99/control', payload: { action: 'pause' } });

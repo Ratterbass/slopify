@@ -32,6 +32,7 @@ final class SessionClient {
 
     /// Commands addressed to this device (from other devices or the server's sleep timer).
     var onCommand: ((Command, _ from: String) -> Void)?
+    var onCommandAck: ((String, String) -> Void)?
     /// A track like changed anywhere on the account.
     var onLike: ((_ itemId: String, _ liked: Bool) -> Void)?
     /// A prefs patch from another device. `_libraryLayout` rev means re-fetch the layout.
@@ -165,7 +166,9 @@ final class SessionClient {
         }
     }
 
-    func send(_ command: Command, to clientId: String) { send(.command(command, to: clientId)) }
+    func send(_ command: Command, to clientId: String) {
+        send(.command(command, to: clientId, requestId: UUID().uuidString.lowercased()))
+    }
     func sendPrefs(_ patch: [String: JSONValue]) { send(.prefs(patch)) }
     func setSleep(minutes: Int?) { send(.sleep(minutes.map { .minutes($0) } ?? .off)) }
     func setSleepEndOfTrack() { send(.sleep(.endOfTrack)) }
@@ -320,6 +323,8 @@ final class SessionClient {
                 reportTask?.cancel(); reportTask = nil
             }
             onCommand?(cmd, from)
+        case let .commandAck(requestId, status):
+            onCommandAck?(requestId, status)
         case let .like(itemId, liked):
             onLike?(itemId, liked)
         case let .prefs(p):

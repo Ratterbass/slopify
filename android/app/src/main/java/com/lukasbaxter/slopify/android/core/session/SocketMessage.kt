@@ -28,6 +28,7 @@ sealed interface SocketMessage {
     data class Queue(val from: String, val queue: List<QueueItem>?) : SocketMessage
     data class Session(val nowPlaying: NowPlaying, val queue: List<QueueItem>, val at: Double) : SocketMessage
     data class CommandFrom(val command: Command, val from: String) : SocketMessage
+    data class CommandAck(val requestId: String, val status: String) : SocketMessage
     data class Like(val itemId: String, val liked: Boolean) : SocketMessage
     data class PrefsPatch(val prefs: Prefs) : SocketMessage
     data class Sleep(val sleep: SleepState?) : SocketMessage
@@ -70,6 +71,7 @@ sealed interface SocketMessage {
                     at = o["at"].asDouble() ?: 0.0,
                 )
                 "command" -> CommandFrom(Command.decode(o["command"].asObject() ?: error("command")), o["from"].asString() ?: "")
+                "command-ack" -> CommandAck(o["requestId"].asString() ?: error("requestId"), o["status"].asString() ?: error("status"))
                 "like" -> Like(o["itemId"].asString() ?: error("itemId"), o["liked"].asBool() ?: error("liked"))
                 "prefs" -> PrefsPatch(o["prefs"].asObject() ?: emptyMap())
                 "sleep" -> Sleep(o["sleep"].decodeOrNull())

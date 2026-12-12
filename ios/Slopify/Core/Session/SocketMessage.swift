@@ -25,6 +25,7 @@ enum SocketMessage: Equatable, Sendable {
     case queue(from: String, queue: [QueueItem]?)
     case session(nowPlaying: NowPlaying, queue: [QueueItem], at: Double)
     case command(Command, from: String)
+    case commandAck(requestId: String, status: String)
     case like(itemId: String, liked: Bool)
     case prefs([String: JSONValue])
     case sleep(Sleep?)
@@ -43,7 +44,7 @@ enum SocketMessage: Equatable, Sendable {
 
         private enum K: String, CodingKey {
             case type, clientId, userId, offsets, now, sleep, t, players, lanDevices, activeClientId
-            case from, queue, nowPlaying, at, command, itemId, liked, prefs, id, offset
+            case from, queue, nowPlaying, at, command, itemId, liked, prefs, id, offset, requestId, status
         }
 
         init(from decoder: Decoder) throws {
@@ -76,6 +77,8 @@ enum SocketMessage: Equatable, Sendable {
             case "command":
                 message = .command(try c.decode(Command.self, forKey: .command),
                                    from: try c.decodeIfPresent(String.self, forKey: .from) ?? "")
+            case "command-ack":
+                message = .commandAck(requestId: try c.decode(String.self, forKey: .requestId), status: try c.decode(String.self, forKey: .status))
             case "like":
                 message = .like(itemId: try c.decode(String.self, forKey: .itemId), liked: try c.decode(Bool.self, forKey: .liked))
             case "prefs":
@@ -121,7 +124,7 @@ enum SocketOutgoing: Sendable {
     case nowPlaying(NowPlaying?)
     case queue([QueueItem])
     case claim(reassertAgo: Double?)
-    case command(Command, to: String)
+    case command(Command, to: String, requestId: String)
     case prefs([String: JSONValue])
     case sleep(Sleep)
     case offset(id: String, offset: Double?)
@@ -140,7 +143,7 @@ enum SocketOutgoing: Sendable {
 
         private enum K: String, CodingKey {
             case type, token, clientId, instance, name, kind, form, canPlay, t, nowPlaying, queue
-            case reassert, ago, to, command, prefs, minutes, endOfTrack, off, done, id, offset
+            case reassert, ago, to, command, prefs, minutes, endOfTrack, off, done, id, offset, requestId
         }
 
         func encode(to encoder: Encoder) throws {
@@ -161,8 +164,8 @@ enum SocketOutgoing: Sendable {
             case let .claim(ago):
                 try c.encode("claim", forKey: .type)
                 if let ago { try c.encode(true, forKey: .reassert); try c.encode(ago.rounded(), forKey: .ago) }
-            case let .command(cmd, to):
-                try c.encode("command", forKey: .type); try c.encode(to, forKey: .to); try c.encode(cmd, forKey: .command)
+            case let .command(cmd, to, requestId):
+                try c.encode("command", forKey: .type); try c.encode(to, forKey: .to); try c.encode(requestId, forKey: .requestId); try c.encode(cmd, forKey: .command)
             case let .prefs(p):
                 try c.encode("prefs", forKey: .type); try c.encode(p, forKey: .prefs)
             case let .sleep(s):

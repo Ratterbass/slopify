@@ -72,6 +72,7 @@ final class SocketMessageTests: XCTestCase {
         XCTAssertEqual(SocketMessage.parse(#"{ "type": "command", "from": "server", "command": { "action": "setPlaying", "playing": false } }"#),
                        .command(.setPlaying(false), from: "server"))
         XCTAssertEqual(SocketMessage.parse(#"{ "type": "command", "from": "c_b", "command": { "action": "yield" } }"#), .command(.yield, from: "c_b"))
+        XCTAssertEqual(SocketMessage.parse(#"{ "type": "command-ack", "requestId": "r1", "status": "unavailable" }"#), .commandAck(requestId: "r1", status: "unavailable"))
         XCTAssertEqual(SocketMessage.parse(#"{ "type": "like", "itemId": "t1", "liked": true, "at": 1 }"#), .like(itemId: "t1", liked: true))
         XCTAssertEqual(SocketMessage.parse(#"{ "type": "prefs", "prefs": { "_libraryLayout": "r7", "theme": { "a": 1 } } }"#),
                        .prefs(["_libraryLayout": .string("r7"), "theme": .object(["a": .number(1)])]))
@@ -103,8 +104,9 @@ final class SocketMessageTests: XCTestCase {
         XCTAssertEqual(try obj(.claim(reassertAgo: nil)).count, 1)
         let re = try obj(.claim(reassertAgo: 1234.4))
         XCTAssertEqual(re["reassert"] as? Bool, true); XCTAssertEqual(re["ago"] as? Double, 1234)
-        let cmd = try obj(.command(.seek(pos: 4), to: "c_b"))
+        let cmd = try obj(.command(.seek(pos: 4), to: "c_b", requestId: "r1"))
         XCTAssertEqual(cmd["to"] as? String, "c_b"); XCTAssertEqual((cmd["command"] as? [String: Any])?["action"] as? String, "seek")
+        XCTAssertEqual(cmd["requestId"] as? String, "r1")
         XCTAssertEqual(try obj(.sleep(.minutes(5000)))["minutes"] as? Int, 1440)
         XCTAssertEqual(try obj(.sleep(.minutes(0)))["minutes"] as? Int, 1)
         XCTAssertEqual(try obj(.sleep(.endOfTrack))["endOfTrack"] as? Bool, true)

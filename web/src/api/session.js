@@ -28,7 +28,7 @@ function clientId() {
 }
 
 export class SessionLink {
-  constructor({ baseUrl, token, name, kind, form = null, canPlay = true, onRoster, onCommand, onQueue, onSession, onPrefs, onLike, onOffsets, onSleep, onDeviceError }) {
+  constructor({ baseUrl, token, name, kind, form = null, canPlay = true, onRoster, onCommand, onCommandAck, onQueue, onSession, onPrefs, onLike, onOffsets, onSleep, onDeviceError }) {
     this.baseUrl = baseUrl;
     this.token = token;
     this.name = name;
@@ -37,6 +37,7 @@ export class SessionLink {
     this.canPlay = canPlay;
     this.onRoster = onRoster || (() => {});
     this.onCommand = onCommand || (() => {});
+    this.onCommandAck = onCommandAck || (() => {});
     this.onQueue = onQueue || (() => {});
     this.onSession = onSession || (() => {});
     this.onPrefs = onPrefs || (() => {});
@@ -116,6 +117,7 @@ export class SessionLink {
         if (this._pending.nowPlaying) this.reportNowPlaying(this._pending.nowPlaying);
         if (this._pending.queue) this.reportQueue(this._pending.queue);
       } else if (m.type === 'queue') this.onQueue(m.from, m.queue || null);
+      else if (m.type === 'command-ack' && typeof m.requestId === 'string') this.onCommandAck(m);
       else if (m.type === 'prefs') this.onPrefs(m.prefs || {});
       else if (m.type === 'like') this.onLike(m);
       else if (m.type === 'offset') this.onOffsets({ [m.id]: m.offset });
@@ -247,7 +249,9 @@ export class SessionLink {
         queued: command.queued?.slice(start, start + 750),
         original: command.original?.filter((id) => kept.has(id)).slice(0, 750) };
     }
-    this._send({ type: 'command', to: toClientId, command });
+    const requestId = globalThis.crypto?.randomUUID?.() || `cmd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+    this._send({ type: 'command', to: toClientId, requestId, command });
+    return requestId;
   }
 
   close() {

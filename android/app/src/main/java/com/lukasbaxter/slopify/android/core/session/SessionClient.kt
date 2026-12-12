@@ -69,6 +69,7 @@ class SessionClient(
 
     /** Commands addressed to this device (from other devices or the server's sleep timer). */
     var onCommand: ((command: Command, from: String) -> Unit)? = null
+    var onCommandAck: ((requestId: String, status: String) -> Unit)? = null
     /** A track like changed anywhere on the account. */
     var onLike: ((itemId: String, liked: Boolean) -> Unit)? = null
     /** A prefs patch from another device. `_libraryLayout` / `_libraryChanged` mean re-fetch the library. */
@@ -350,6 +351,7 @@ class SessionClient(
                 }
                 onCommand?.invoke(m.command, m.from)
             }
+            is SocketMessage.CommandAck -> onCommandAck?.invoke(m.requestId, m.status)
             is SocketMessage.Like -> onLike?.invoke(m.itemId, m.liked)
             is SocketMessage.PrefsPatch -> onPrefs?.invoke(m.prefs)
             is SocketMessage.Sleep -> mutable.update { it.copy(sleep = m.sleep) }

@@ -80,8 +80,10 @@ then shuffled regular upcoming occurrences, with prior entries retained as
 history. Removing, moving, or clearing queued rows updates that saved order, so
 turning shuffle off cannot resurrect removed rows or confuse duplicate tracks.
 
-The web command channel is fire-and-forget today. The active speaker queue
-serializes the edits and publishes a reconciled snapshot, but it does not yet
-acknowledge failed commands to the initiating browser; queue-limit and offline
-errors are therefore logged or shown only after a state reconciliation. A
-request/ack protocol is needed for fully reliable optimistic rollback.
+Command senders include a request ID. The server replies with `accepted` when it
+forwards the command, `unavailable` when the target is missing or disconnected,
+and `denied` when device policy blocks it. `accepted` confirms delivery only;
+the target may still reject or fail while applying the action. Queue clients
+continue to adopt the resulting snapshot as the source of truth. Target-side
+execution acknowledgements and optimistic rollback for queue-limit or execution
+errors remain future work.

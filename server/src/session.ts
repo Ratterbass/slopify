@@ -773,20 +773,27 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
       }
       case 'command': {
         const target = clients.get(String(msg.to));
+        const requestId = typeof msg.requestId === 'string' && /^[\w-]{1,64}$/.test(msg.requestId) ? msg.requestId : null;
+        const acknowledge = (status: 'accepted' | 'unavailable' | 'denied') => {
+          if (requestId) send(me, { type: 'command-ack', requestId, status });
+        };
         if (target && target.uid === me.uid) {
           const a = typeof msg.command?.action === 'string' ? msg.command.action : '?';
           if (a !== 'setVolume' && a !== 'seek') app.log.info(`session: ${me.name} -> ${target.name}: ${a}`);
           if (target.kind === 'server') {
             const rawId = typeof msg.command?.deviceId === 'string' ? msg.command.deviceId : (a === 'transfer' ? '' : loadSession(db, me.uid).device?.id || '');
             const actualId = physicalDeviceId(rawId, me.role === 'admin');
-            if (!actualId || !deviceAllowed(me.uid, me.role, me.ip || null, actualId)) { denyDevice(me, rawId); break; }
+            if (!actualId || !deviceAllowed(me.uid, me.role, me.ip || null, actualId)) { denyDevice(me, rawId); acknowledge('denied'); break; }
             const command = { ...msg.command, deviceId: actualId };
-            if (a === 'transfer') { void transferViaTv(me, target, command); break; }
+            if (a === 'transfer') { void transferViaTv(me, target, command); acknowledge('accepted'); break; }
             send(target, { type: 'command', from: me.id, command });
+            acknowledge('accepted');
             break;
           }
+          if (target.open && !target.open()) { acknowledge('unavailable'); break; }
           send(target, { type: 'command', from: me.id, command: msg.command });
-        }
+          acknowledge('accepted');
+        } else acknowledge('unavailable');
         break;
       }
       case 'like': {

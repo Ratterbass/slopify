@@ -176,6 +176,8 @@ class SocketMessageTest {
         assertEquals(true, re["reassert"]!!.jsonPrimitive.boolean); assertEquals(1234L, re["ago"]!!.jsonPrimitive.long)
         val cmd = obj(SocketOutgoing.CommandTo(Command.Seek(4.0), "c_b"))
         assertEquals("c_b", cmd["to"]!!.jsonPrimitive.content); assertEquals("seek", cmd["command"]!!.jsonObject["action"]!!.jsonPrimitive.content)
+        assertTrue(cmd["requestId"]!!.jsonPrimitive.content.isNotBlank())
+        assertEquals(SocketMessage.CommandAck("r1", "accepted"), SocketMessage.parse("""{"type":"command-ack","requestId":"r1","status":"accepted"}"""))
         assertEquals(1440, obj(SocketOutgoing.Sleep(SocketOutgoing.SleepRequest.Minutes(5000)))["minutes"]!!.jsonPrimitive.int)
         assertEquals(1, obj(SocketOutgoing.Sleep(SocketOutgoing.SleepRequest.Minutes(0)))["minutes"]!!.jsonPrimitive.int)
         assertEquals(true, obj(SocketOutgoing.Sleep(SocketOutgoing.SleepRequest.EndOfTrack))["endOfTrack"]!!.jsonPrimitive.boolean)

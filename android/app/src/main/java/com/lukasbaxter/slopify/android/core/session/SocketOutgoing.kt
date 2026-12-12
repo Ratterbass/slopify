@@ -26,7 +26,7 @@ sealed interface SocketOutgoing {
     data class NowPlayingReport(val nowPlaying: NowPlaying?) : SocketOutgoing
     data class Queue(val queue: List<QueueItem>) : SocketOutgoing
     data class Claim(val reassertAgo: Double?) : SocketOutgoing
-    data class CommandTo(val command: Command, val to: String) : SocketOutgoing
+    data class CommandTo(val command: Command, val to: String, val requestId: String = java.util.UUID.randomUUID().toString()) : SocketOutgoing
     data class PrefsPatch(val prefs: Prefs) : SocketOutgoing
     data class Sleep(val sleep: SleepRequest) : SocketOutgoing
     data class Offset(val id: String, val offset: Double?) : SocketOutgoing
@@ -53,7 +53,7 @@ sealed interface SocketOutgoing {
             put("type", "claim")
             reassertAgo?.let { put("reassert", true); put("ago", it.roundToLong()) }
         }
-        is CommandTo -> buildJsonObject { put("type", "command"); put("to", to); put("command", command.encode()) }
+        is CommandTo -> buildJsonObject { put("type", "command"); put("to", to); put("requestId", requestId); put("command", command.encode()) }
         is PrefsPatch -> buildJsonObject { put("type", "prefs"); put("prefs", JsonObject(prefs)) }
         is Sleep -> buildJsonObject {
             put("type", "sleep")
