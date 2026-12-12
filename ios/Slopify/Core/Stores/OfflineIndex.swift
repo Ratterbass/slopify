@@ -65,7 +65,9 @@ struct OfflineIndex: Codable, Equatable, Sendable {
         var replaced: [String] = []
         for s in songs {
             let was = tracks[s.track.id]
-            let same = was?.file != nil && was?.q == s.q
+            // A normalized AAC file embeds its gain. Reuse it only when both the
+            // encoding profile and gain mode match the requested download.
+            let same = was?.file != nil && was?.q == s.q && was?.norm == s.norm
             if let f = was?.file, !same { replaced.append(f) }
             tracks[s.track.id] = OfflineTrack(track: s.track, q: same ? was!.q : s.q, norm: same ? was!.norm : s.norm,
                                               file: same ? was!.file : nil, bytes: same ? was!.bytes : 0)

@@ -67,7 +67,7 @@ final class OfflineTests: XCTestCase {
         store.isOffline = { [unowned self] in self.offlineFlag }
         store.noteUnreachable = {}
         let api = APIClient(baseURL: URL(string: "https://music.invalid")!, token: "tok", session: s)
-        store.attach(api: api, server: OfflineStore.serverKey("https://music.invalid"), userId: user, prefs: { prefs }, tablet: false)
+        store.attach(api: api, server: OfflineStore.serverKey("https://music.invalid"), userId: user, prefs: { prefs })
         return store
     }
 
@@ -94,7 +94,7 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(ix.summary("p1"), OfflineSummary(have: 1, total: 2))
         // A second collection sharing x: x is not downloaded again.
         let b = OfflineCollection(id: "al1", name: "Two", kind: .album, trackIds: [], added: 2)
-        XCTAssertEqual(ix.upsert(b, songs: ["x", "z"].map { OfflineTrack(track: makeTrack($0), q: "aac-320", norm: "album") }).missing, ["z"])
+        XCTAssertEqual(ix.upsert(b, songs: ["x", "z"].map { OfflineTrack(track: makeTrack($0), q: "aac-320", norm: "track") }).missing, ["z"])
         XCTAssertEqual(ix.collections.map(\.id), ["al1", "p1"], "newest first")
         XCTAssertEqual(ix.summary("al1"), OfflineSummary(have: 1, total: 2))
         // Removing p1 keeps x (held by al1), drops y.
@@ -117,17 +117,29 @@ final class OfflineTests: XCTestCase {
         XCTAssertNil(ix.tracks["x"]?.file)
     }
 
+    func testSavingWithDifferentNormalizationDownloadsAgain() {
+        var ix = OfflineIndex()
+        let c = OfflineCollection(id: "p", name: "P", kind: .playlist, trackIds: [], added: 1)
+        ix.upsert(c, songs: [OfflineTrack(track: makeTrack("x"), q: "aac-320", norm: "track")])
+        ix.tracks["x"]?.file = "x.m4a"
+        let result = ix.upsert(c, songs: [OfflineTrack(track: makeTrack("x"), q: "aac-320", norm: "album")])
+        XCTAssertEqual(result.missing, ["x"])
+        XCTAssertEqual(result.replaced, ["x.m4a"])
+        XCTAssertEqual(ix.tracks["x"]?.norm, "album")
+        XCTAssertNil(ix.tracks["x"]?.file)
+    }
+
     func testPlanFollowsQualityAndKind() {
         var flac = makeTrack("f"); flac.codec = "FLAC"
         var opus = makeTrack("o"); opus.codec = "opus"
         let lossless: [String: JSONValue] = ["phoneQuality": .string("original")]
-        XCTAssertEqual(OfflineRules.plan(flac, kind: .album, prefs: lossless, tablet: false).q, "original")
-        XCTAssertNil(OfflineRules.plan(flac, kind: .album, prefs: lossless, tablet: false).norm)
-        let o = OfflineRules.plan(opus, kind: .album, prefs: lossless, tablet: false)
+        XCTAssertEqual(OfflineRules.plan(flac, kind: .album, prefs: lossless).q, "original")
+        XCTAssertNil(OfflineRules.plan(flac, kind: .album, prefs: lossless).norm)
+        let o = OfflineRules.plan(opus, kind: .album, prefs: lossless)
         XCTAssertEqual(o.q, "aac-320"); XCTAssertEqual(o.norm, "album")
-        let n = OfflineRules.plan(flac, kind: .playlist, prefs: ["phoneQuality": .string("normal")], tablet: false)
+        let n = OfflineRules.plan(flac, kind: .playlist, prefs: ["phoneQuality": .string("normal")])
         XCTAssertEqual(n.q, "aac-160"); XCTAssertEqual(n.norm, "track")
-        XCTAssertNil(OfflineRules.plan(flac, kind: .liked, prefs: ["normalize": .bool(false)], tablet: false).norm)
+        XCTAssertNil(OfflineRules.plan(flac, kind: .liked, prefs: ["normalize": .bool(false)]).norm)
     }
 
     // MARK: glyph state
