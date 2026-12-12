@@ -8,7 +8,8 @@ extension APIClient {
     func oidcConfig() async throws -> OIDCConfig { try await get("api/auth/oidc/config") }
     func startNativeOIDC(device: String) async throws -> URL {
         struct B: Encodable { let native: Bool; let device: String }
-        return try await send("POST", "api/auth/oidc/start", body: B(native: true, device: device)).url
+        let response: OIDCStart = try await send("POST", "api/auth/oidc/start", body: B(native: true, device: device))
+        return response.url
     }
     func exchangeOIDCTicket(_ ticket: String) async throws -> LoginResponse {
         struct B: Encodable { let ticket: String }

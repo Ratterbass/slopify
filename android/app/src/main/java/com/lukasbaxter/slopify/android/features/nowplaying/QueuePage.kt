@@ -311,7 +311,7 @@ private fun QueueRow(
                     detectHorizontalDragGestures(
                         onDragStart = { point -> swipeAllowed = !current && point.x < size.width - with(density) { 56.dp.toPx() } },
                         onHorizontalDrag = { change, amount ->
-                            if (swipeAllowed && dragFrom == null) {
+                            if (swipeAllowed && canMenu) {
                                 change.consume()
                                 swipeX = (swipeX + amount).coerceIn(-size.width * 0.55f, size.width * 0.55f)
                             }
