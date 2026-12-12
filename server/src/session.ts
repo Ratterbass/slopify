@@ -17,7 +17,7 @@ import { z } from 'zod';
 import type { DB } from './db.js';
 import { userByToken } from './auth.js';
 import { token as newToken } from './ids.js';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { Discovery, lanAddress } from './speakers/discovery.js';
 import { airplayConfig, AirPlayPairing, findBinary } from './speakers/airplay.js';
 import { linkedGroups, ServerPlayer } from './speakers/player.js';
@@ -25,6 +25,10 @@ import { boundTransfer } from './libraryShuffle.js';
 import { BluOSTransport } from './speakers/transports.js';
 import { speakerGroups } from './speakers/groups.js';
 import { SpeakerStates } from './speakers/state.js';
+import { auditEvent } from './audit.js';
+import { canAccessServerDeviceAt, clientIsTrustedNetwork, getDeviceAccessSettings, saveDeviceAccessSettings, validateDeviceAccessUpdate } from './deviceAccess.js';
+import { clientIpOf, normalizeIp } from './proxy.js';
+import { config } from './config.js';
 import { playSrc } from './playsrc.js';
 
 export type Device = { id: string; name: string; kind: string } | null;
@@ -37,7 +41,7 @@ export type Session = {
   // What the active client last reported (title, art, volume...), for mirrors; and its queue rows.
   nowPlaying: any; queueItems: any[];
 };
-type Client = { id: string; uid: string; name: string; kind: string; form?: string | null; ip?: string; send: (obj: unknown) => void; close: () => void; net: string; lastSeen: number; canPlay: boolean; devices: any[]; nowPlaying: any; queue: any[] | null; _listen?: { id: string; pos: number; since: number | null; logged: boolean }; _lastWarmFor?: string; _lastDiag?: number; player?: ServerPlayer; instance?: string | null; open?: () => boolean; token?: string; kick?: (code: number, reason: string) => void };
+type Client = { id: string; uid: string; name: string; kind: string; role?: string; form?: string | null; ip?: string | null; auditReq?: FastifyRequest; send: (obj: unknown) => void; close: () => void; net: string; lastSeen: number; canPlay: boolean; devices: any[]; nowPlaying: any; queue: any[] | null; _listen?: { id: string; pos: number; since: number | null; logged: boolean }; _lastWarmFor?: string; _lastDiag?: number; _lastDeviceDenied?: number; player?: ServerPlayer; instance?: string | null; open?: () => boolean; token?: string; kick?: (code: number, reason: string) => void };
 
 export const Event = z.object({
   type: z.enum(['play', 'pause', 'toggle', 'seek', 'next', 'previous', 'queue', 'transfer', 'progress', 'stop']),
@@ -147,15 +151,15 @@ export function applyEvent(s: Session, e: SessionEvent, from: string, now: numbe
   return { changed: true };
 }
 
-const isPrivate = (ip: string) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|fc|fd|::1)/.test(ip);
 // Which network a client is on: 'lan' for the house, else its public address.
 // Speakers found by one client are offered only to clients on the same network.
-const ipOf = (req: FastifyRequest) => String(req.ip || req.socket.remoteAddress || 'unknown').replace(/^::ffff:/, '');
+const ipOf = (req: FastifyRequest) => clientIpOf(req, { trustedProxies: config.trustedProxies, trustedProxyHops: config.trustedProxyHops, trustedProxyHeader: config.trustedProxyHeader });
 function networkOf(req: FastifyRequest) {
-  // req.ip honours TRUST_PROXY (app.ts): a client reaching the server
-  // directly cannot claim the house with a forged X-Forwarded-For.
   const ip = ipOf(req);
-  return isPrivate(ip) ? 'lan' : ip;
+  // Keep the existing same-network rule for client-discovered devices. Server
+  // devices use the explicit trusted-network policy below.
+  const local = ip && (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|fc|fd|::1)/i.test(ip));
+  return local ? 'lan' : ip || `unknown:${Math.random().toString(36).slice(2)}`;
 }
 // A socket that stopped reading must not buffer the whole firehose: past
 // ~4 MiB queued it is skipped (the heartbeat will reap it if it is dead).
@@ -173,7 +177,6 @@ const SpeakerControl = z.object({ action: z.enum(['play', 'pause', 'next', 'prev
 
 export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptions = {}) {
   const log = (m: string) => app.log.error(m);
-  const offsetsAll = () => Object.fromEntries((db.prepare("SELECT k, v FROM kv WHERE k LIKE 'offset:%'").all() as any[]).map((r) => [r.k.slice(7), Number(r.v)]));
   const groups = speakerGroups(db);
   // A server speaker in a group carries the group (itself first) for the apps.
   let states: SpeakerStates | null = null;
@@ -182,20 +185,70 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
     const state = states?.get(String(d.id));
     return { ...d, ...(g.length > 1 ? { group: g } : {}), ...(state ? { state } : {}) };
   };
+  const publicIdKey = (() => {
+    let k = (db.prepare("SELECT v FROM kv WHERE k='speaker_public_id_key'").get() as any)?.v;
+    if (!k) { k = randomBytes(32).toString('hex'); db.prepare('INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO NOTHING').run('speaker_public_id_key', k); k = (db.prepare("SELECT v FROM kv WHERE k='speaker_public_id_key'").get() as any)?.v || k; }
+    return String(k);
+  })();
+  const publicDeviceId = (id: string, admin = false) => admin ? id : `server-device:${createHmac('sha256', publicIdKey).update(id).digest('hex').slice(0, 32)}`;
+  const physicalDeviceId = (id: string, admin = false): string | null => {
+    if (!discovery || !id) return null;
+    if (admin) return discovery.get(id) || id.startsWith('tv:') ? id : null;
+    return discovery.list().find((d) => publicDeviceId(d.id) === id)?.id
+      || [...discovery.agents.values()].map((a) => `tv:${a.host}`).find((x) => publicDeviceId(x) === id)
+      // Older client versions may have cached the previous public physical ID.
+      || (discovery.get(id) ? id : id.startsWith('tv:') && discovery.agentAt(id.slice(3)) ? id : null);
+  };
+  const deviceAllowed = (uid: string, role: string | undefined, ip: string | null, id: string) => {
+    if (!discovery) return false;
+    const d = discovery.get(id);
+    if (!d && !id.startsWith('tv:')) return false;
+    if (!canAccessServerDeviceAt(db, ip, { role }, id)) return false;
+    // A synchronized BluOS group is one control target: never let one visible
+    // member indirectly start or control members hidden by another policy.
+    const members = groups.groupOf(id);
+    return members.every((member) => canAccessServerDeviceAt(db, ip, { role }, member));
+  };
+  const offsetsFor = (self: Client) => Object.fromEntries((db.prepare("SELECT k, v FROM kv WHERE k LIKE 'offset:%'").all() as any[]).flatMap((r) => {
+    const id = String(r.k).slice(7);
+    if (discovery?.get(id)) return deviceAllowed(self.uid, self.role, self.ip || null, id) ? [[publicDeviceId(id, self.role === 'admin'), Number(r.v)]] : [];
+    return [[id, Number(r.v)]]; // client-discovered offsets retain their existing contract
+  }));
+  const denyDevice = (self: Client, id?: string) => {
+    const now = Date.now();
+    if (now - (self._lastDeviceDenied || 0) > 60000) {
+      self._lastDeviceDenied = now;
+      if (self.auditReq) auditEvent(db, self.auditReq, 'device.access.denied', self.uid, self.name, id ? 'server-device' : null, {});
+    }
+    send(self, { type: 'device-error' }); // no names, ids or existence hints
+  };
+  const publicDevice = (d: any, self: Client) => {
+    const admin = self.role === 'admin';
+    const item = withGroup(d);
+    if (admin) return item;
+    const { host: _host, port: _port, avTransport: _av, renderingControl: _rc, connectionManager: _cm, raop: _raop, airplay: _airplay, ...safe } = item;
+    void _host; void _port; void _av; void _rc; void _cm; void _raop; void _airplay;
+    return { ...safe, id: publicDeviceId(String(d.id)), ...(safe.group ? { group: (safe.group as string[]).map((id) => publicDeviceId(id)) } : {}) };
+  };
   const rosterFor = (self: Client, s: Session) => {
     const players: any[] = [], lanDevices: any[] = [];
     // A speaker the server sees itself is the server's to drive. A desktop that
     // connected first used to win the phone's list, and the phone's "Node" then
     // ran through that desktop's window (11-04: its poll and stall restart
     // fought the pause buttons, and it stopped when the desktop did).
-    const servedList = discovery ? discovery.list() : [];
+    const servedList = discovery ? discovery.list().filter((d) => deviceAllowed(self.uid, self.role, self.ip || null, d.id)) : [];
     const served = new Set(servedList.map((d) => String(d.id)));
     // The same box by where it answers: the desktop's own Cast ids differ from
     // the server's (mDNS fqdn, or its address), and its copy was listed again.
     const at = (d: any) => (d?.host ? `${d.kind}@${d.host}:${d.port ?? ''}` : '');
     const servedAt = new Set(servedList.map(at).filter(Boolean));
     for (const c of ofUser(self.uid)) {
-      if (c.id !== self.id) players.push({ id: c.id, name: c.name, kind: c.kind, form: c.form ?? null, canPlay: c.canPlay, nowPlaying: c.nowPlaying || null, sameNetwork: c.kind === 'server' || c.net === self.net });
+      if (c.id !== self.id && (c.kind !== 'server' || servedList.length)) {
+        const np = c.kind === 'server' && c.player?.device && !deviceAllowed(self.uid, self.role, self.ip || null, c.player.device.id)
+          ? { ...(c.nowPlaying || {}), device: { id: 'unavailable', kind: 'unavailable', name: 'Device unavailable' } }
+          : c.nowPlaying || null;
+        players.push({ id: c.id, name: c.name, kind: c.kind, form: c.form ?? null, canPlay: c.canPlay, nowPlaying: np, sameNetwork: c.kind === 'server' || c.net === self.net });
+      }
       // The server's speakers are for everyone; a client's own only for clients on its network.
       // A Cast TV whose Slopify TV app is connected right now is listed once, as that app.
       if (c.kind === 'server' || c.net === self.net) for (const d of c.devices || []) {
@@ -207,17 +260,19 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
         // mDNS name ("bluos:NODE2i-98C1.local") next to its address: one player, twice.
         if (c.kind !== 'server' && d.kind === 'bluos' && !/^bluos:\d+\.\d+\.\d+\.\d+$/.test(String(d.id))) continue;
         if (c.kind !== 'server' && (served.has(String(d.id)) || servedAt.has(at(d)))) continue;
-        lanDevices.push({ ...(c.kind === 'server' ? withGroup(d) : d), viaClient: c.id });
+        lanDevices.push({ ...(c.kind === 'server' ? publicDevice(d, self) : d), viaClient: c.id });
       }
     }
     // An agent TV the server cannot see as a Cast device (some TVs keep the
     // Cast setup port closed) is still offered, as the app it can open.
     if (discovery) for (const a of discovery.agents.values()) {
-      if (!a.app || appOnTv(self.uid, a.host)) continue;
+      if (!a.app || appOnTv(self.uid, a.host) || !deviceAllowed(self.uid, self.role, self.ip || null, `tv:${a.host}`)) continue;
       if (discovery.list().some((d) => d.kind === 'cast' && d.host === a.host)) continue;
-      lanDevices.push({ id: `tv:${a.host}`, kind: 'tv', name: a.name, model: 'Slopify TV', host: a.host, port: a.port, viaClient: `server:${self.uid}` });
+      const d = { id: `tv:${a.host}`, kind: 'tv', name: a.name, model: 'Slopify TV', host: a.host, port: a.port };
+      lanDevices.push({ ...publicDevice(d, self), viaClient: `server:${self.uid}` });
     }
-    return { type: 'roster', players, lanDevices, activeClientId: s.active };
+    const activeHidden = s.active === `server:${self.uid}` && !servedList.some((d) => d.id === s.device?.id);
+    return { type: 'roster', players, lanDevices, activeClientId: activeHidden ? null : s.active };
   };
   const broadcastRoster = (uid: string) => { const s = loadSession(db, uid); for (const c of ofUser(uid)) send(c, rosterFor(c, s)); };
   // A Cast device that is one of the agent TVs, however a client identifies it
@@ -262,7 +317,14 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
     else app.log.info(`session: ${tvName}: TV app did not connect and the TV is not a Cast target here; nothing played`);
   };
   // The remembered session, with the position as it is now.
-  const sessionMsg = (s: Session) => (s.nowPlaying ? { type: 'session', nowPlaying: { ...s.nowPlaying, playing: s.playing, position: positionNow(s) / 1000 }, queue: s.queueItems || [], at: s.updatedAt } : null);
+  const sessionMsg = (s: Session, recipient?: Client) => {
+    if (!s.nowPlaying) return null;
+    const nowPlaying = { ...s.nowPlaying, playing: s.playing, position: positionNow(s) / 1000 };
+    if (recipient && s.active === `server:${recipient.uid}` && s.device?.id && !deviceAllowed(recipient.uid, recipient.role, recipient.ip || null, s.device.id)) {
+      nowPlaying.device = { id: 'unavailable', kind: 'unavailable', name: 'Device unavailable' };
+    }
+    return { type: 'session', nowPlaying, queue: s.queueItems || [], at: s.updatedAt };
+  };
   // The same song logged within a minute is the same listen reported twice
   // (a second device, a reconnect mid-song), unless that log is from before
   // this listen began (listenStart: when it was at 0, from the reported
@@ -367,17 +429,63 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
     try { await run(); return { ok: true }; } catch (e: any) { return reply.code(e.status || 502).send({ error: e.message }); }
   };
   const sid = (req: any) => String((req.params as any).id || '');
+  const denied = new Map<string, number>();
+  const deniedReply = (req: any, reply: any, target = 'server-device') => {
+    const user = req.user, ip = ipOf(req), now = Date.now(), key = `${user?.id || 'unknown'}:${ip || 'unknown'}`;
+    if (now - (denied.get(key) || 0) > 60000) {
+      denied.set(key, now);
+      try { auditEvent(db, req, 'device.access.denied', user?.id || null, user?.name || null, target, {}); } catch { /* audit failure must not change the generic denial */ }
+    }
+    return reply.code(404).send({ error: 'not found' });
+  };
+  const visibleId = (id: string, user: any, ip: string | null) => {
+    const physical = physicalDeviceId(id, user?.role === 'admin');
+    return physical && deviceAllowed(user?.id || '', user?.role, ip, physical) ? physical : null;
+  };
   app.post('/api/speakers/:id/volume', { preHandler: (app as any).requireUser }, async (req, reply) => {
     const b = SpeakerVolume.safeParse(req.body); if (!b.success) return reply.code(400).send({ error: 'level 0-100 required' });
-    return speakerCall(reply, () => states!.setVolume(sid(req), b.data.level));
+    const id = visibleId(sid(req), req.user, ipOf(req)); if (!id) return deniedReply(req, reply);
+    return speakerCall(reply, () => states!.setVolume(id, b.data.level));
   });
   app.post('/api/speakers/:id/input', { preHandler: (app as any).requireUser }, async (req, reply) => {
     const b = SpeakerInput.safeParse(req.body); if (!b.success) return reply.code(400).send({ error: 'input required' });
-    return speakerCall(reply, () => states!.playInput(sid(req), b.data.input));
+    const id = visibleId(sid(req), req.user, ipOf(req)); if (!id) return deniedReply(req, reply);
+    return speakerCall(reply, () => states!.playInput(id, b.data.input));
   });
   app.post('/api/speakers/:id/control', { preHandler: (app as any).requireUser }, async (req, reply) => {
     const b = SpeakerControl.safeParse(req.body); if (!b.success) return reply.code(400).send({ error: 'action must be play, pause, next or previous' });
-    return speakerCall(reply, () => states!.control(sid(req), b.data.action));
+    const id = visibleId(sid(req), req.user, ipOf(req)); if (!id) return deniedReply(req, reply);
+    return speakerCall(reply, () => states!.control(id, b.data.action));
+  });
+
+  // Admin-only policy/configuration is intentionally available from any
+  // network. Playback listings and controls remain independently gated.
+  app.get('/api/admin/device-access', { preHandler: (app as any).requireAdmin }, async (req: any) => {
+    const settings = getDeviceAccessSettings(db), ip = ipOf(req);
+    return { ...settings, envManaged: config.trustedNetworksEnv, currentIp: ip, currentIpTrusted: clientIsTrustedNetwork(ip, settings), notice: !settings.noticeDismissed,
+      devices: (discovery?.list() || []).map((d) => ({ id: d.id, kind: d.kind, name: d.name, model: d.model, host: d.host, port: d.port, online: true, policy: settings.perDevice[d.id] || settings.defaultPolicy,
+        group: groups.groupOf(d.id).length > 1 ? groups.groupOf(d.id) : undefined })) };
+  });
+  app.put('/api/admin/device-access', { preHandler: (app as any).requireAdmin }, async (req: any, reply) => {
+    const current = getDeviceAccessSettings(db);
+    try {
+      const next = validateDeviceAccessUpdate(req.body, current, config.trustedNetworksEnv);
+      saveDeviceAccessSettings(db, next);
+      auditEvent(db, req, 'device.access.policy_changed', req.user.id, req.user.name, null, { defaultPolicy: next.defaultPolicy, adminOverride: next.adminOverride, networkCount: next.trustedNetworks.length, deviceOverrideCount: Object.keys(next.perDevice).length });
+      for (const uid of new Set([...clients.values()].map((c) => c.uid))) broadcastRoster(uid);
+      return { ...next, envManaged: config.trustedNetworksEnv, currentIp: ipOf(req), currentIpTrusted: clientIsTrustedNetwork(ipOf(req), next), notice: !next.noticeDismissed,
+        devices: (discovery?.list() || []).map((d) => ({ id: d.id, kind: d.kind, name: d.name, model: d.model, host: d.host, port: d.port, online: true, policy: next.perDevice[d.id] || next.defaultPolicy })) };
+    } catch (e: any) { return reply.code(400).send({ error: e.message }); }
+  });
+  app.get('/api/admin/connection-check', { preHandler: (app as any).requireAdmin }, async (req: any) => {
+    const peer = normalizeIp(req.socket?.remoteAddress), resolved = ipOf(req), settings = getDeviceAccessSettings(db);
+    const warnings: { code: string; message: string }[] = [];
+    const peerPrivate = !!peer && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|fc|fd|::1)/i.test(peer);
+    if (peerPrivate && !config.trustedProxies.length) warnings.push({ code: 'proxy-not-trusted', message: 'The server sees a private or Docker address and TRUSTED_PROXIES is empty. Forwarded client IPs are ignored, so remote requests may be mistaken for this proxy.' });
+    if (peer && resolved === peer && config.trustedProxies.length) warnings.push({ code: 'proxy-address', message: 'The resolved client IP equals the proxy connection address. Check NPM forwarding and TRUSTED_PROXY_HEADER; requests may all appear to come from the proxy.' });
+    if (resolved && resolved === peer && clientIsTrustedNetwork(resolved, settings)) warnings.push({ code: 'all-local', message: 'This request resolves to a trusted proxy address inside TRUSTED_NETWORKS. If other requests resolve the same way, remote users may appear local.' });
+    if (!settings.trustedNetworks.length) warnings.push({ code: 'no-networks', message: 'TRUSTED_NETWORKS is empty. No ordinary client is considered local; trusted-only devices are available only to admins while the admin override is on.' });
+    return { peer, headers: { 'x-forwarded-for': req.headers['x-forwarded-for'] || null, 'x-real-ip': req.headers['x-real-ip'] || null, 'cf-connecting-ip': req.headers['cf-connecting-ip'] || null }, resolvedClientIp: resolved, trustedNetwork: clientIsTrustedNetwork(resolved, settings), warnings };
   });
 
   // --- AirPlay pairing (Apple TV and other devices that ask for a PIN) -------------
@@ -420,29 +528,39 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
     for (const c of clients.values()) void c.player?.regroup(joining);
   });
   const auth = { preHandler: (app as any).requireUser };
-  app.get('/api/speakers/groups', auth, async () => ({ groups: groups.list() }));
+  const groupsFor = (req: any) => groups.list().filter((g) => g.every((id) => deviceAllowed(req.user.id, req.user.role, ipOf(req), id)))
+    .map((g) => g.map((id) => publicDeviceId(id, req.user.role === 'admin')));
+  app.get('/api/speakers/groups', auth, async (req: any) => ({ groups: groupsFor(req) }));
   app.post('/api/speakers/groups', auth, async (req, reply) => {
     const b = SpeakerJoin.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'leader and members required' });
-    const ids = [b.data.leader, ...b.data.members];
-    for (const id of ids) {
+    const requested = [b.data.leader, ...b.data.members];
+    const ids = requested.map((id) => visibleId(id, req.user, ipOf(req)));
+    if (ids.some((id) => !id)) return deniedReply(req, reply);
+    const physical = ids as string[];
+    for (const id of physical) {
       const d = discovery?.get(id);
-      if (!d) return reply.code(404).send({ error: `no such speaker ${id}` });
+      if (!d) return deniedReply(req, reply);
       if (d.kind !== 'bluos') return reply.code(400).send({ error: `${d.name} cannot be grouped: only BluOS speakers play in sync (group Chromecasts in Google Home)` });
     }
     // Every speaker named in a join is wanted, the one it started from too:
     // Home Assistant's group dialog joins the others to the speaker it is
     // open on, and that one was still skipped as busy.
-    joining = new Set([b.data.leader, ...b.data.members]);
-    try { groups.join(b.data.leader, b.data.members); } finally { joining = new Set(); }
-    return { groups: groups.list() };
+    joining = new Set(physical);
+    try { groups.join(physical[0], physical.slice(1)); } finally { joining = new Set(); }
+    return { groups: groupsFor(req) };
   });
-  app.post('/api/speakers/groups/clear', auth, async () => { groups.clear(); return { groups: [] }; });
+  app.post('/api/speakers/groups/clear', auth, async (req: any, reply) => {
+    if (groups.list().flat().some((id) => !visibleId(id, req.user, ipOf(req)))) return deniedReply(req, reply);
+    groups.clear(); return { groups: [] };
+  });
   app.post('/api/speakers/groups/unjoin', auth, async (req, reply) => {
     const b = SpeakerUnjoin.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'speaker required' });
-    groups.unjoin(b.data.speaker);
-    return { groups: groups.list() };
+    const id = visibleId(b.data.speaker, req.user, ipOf(req));
+    if (!id) return deniedReply(req, reply);
+    groups.unjoin(id);
+    return { groups: groupsFor(req) };
   });
 
   // Groups not made by Slopify are unlinked (BLUOS_GROUPS=slopify).
@@ -564,7 +682,7 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
         // client never disconnects, so this is how it lets go).
         if (!np && s.active === me.id) {
           s.positionMs = positionNow(s); s.anchorAt = now; s.playing = false; s.active = null; s.rev++; s.updatedAt = now; saveSession(db, me.uid, s, log);
-          const sm = sessionMsg(s); if (sm) for (const c of ofUser(me.uid)) if (c.id !== me.id) send(c, sm);
+          for (const c of ofUser(me.uid)) if (c.id !== me.id) { const sm = sessionMsg(s, c); if (sm) send(c, sm); }
         }
         if (np && s.active === me.id) {
           applyEvent(s, { type: 'progress', ts: now, positionMs: Math.max(0, Math.round((Number(np.position) || 0) * 1000)), playing: !!np.playing, trackId: typeof np.itemId === 'string' ? np.itemId : undefined, entryId: typeof np.entryId === 'string' ? np.entryId : undefined, queueIndex: Number.isInteger(np.queueIndex) ? np.queueIndex : undefined }, me.id, now);
@@ -604,7 +722,15 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
         if (target && target.uid === me.uid) {
           const a = typeof msg.command?.action === 'string' ? msg.command.action : '?';
           if (a !== 'setVolume' && a !== 'seek') app.log.info(`session: ${me.name} -> ${target.name}: ${a}`);
-          if (target.kind === 'server' && a === 'transfer') { void transferViaTv(me, target, msg.command); break; }
+          if (target.kind === 'server') {
+            const rawId = typeof msg.command?.deviceId === 'string' ? msg.command.deviceId : (a === 'transfer' ? '' : loadSession(db, me.uid).device?.id || '');
+            const actualId = physicalDeviceId(rawId, me.role === 'admin');
+            if (!actualId || !deviceAllowed(me.uid, me.role, me.ip || null, actualId)) { denyDevice(me, rawId); break; }
+            const command = { ...msg.command, deviceId: actualId };
+            if (a === 'transfer') { void transferViaTv(me, target, command); break; }
+            send(target, { type: 'command', from: me.id, command });
+            break;
+          }
           send(target, { type: 'command', from: me.id, command: msg.command });
         }
         break;
@@ -621,10 +747,16 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
         // reaches everyone on their next hello; the live update only goes
         // to this account's clients. Only ids shaped like our speaker ids
         // are persisted (the kv store is not a free-form dump).
-        if (typeof msg.id !== 'string' || !msg.id || msg.id.length > 128 || !/^(cast|bluos|bridge|upnp|airplay|roku):/.test(msg.id)) break;
+        if (typeof msg.id !== 'string' || !msg.id || msg.id.length > 128 || !/^(cast|bluos|bridge|upnp|airplay|roku|server-device):/.test(msg.id)) break;
+        const physical = physicalDeviceId(msg.id, me.role === 'admin');
+        if (physical && !deviceAllowed(me.uid, me.role, me.ip || null, physical)) { denyDevice(me, msg.id); break; }
+        const storedId = physical || msg.id;
         const offset = Number.isFinite(msg.offset) ? Math.max(-5, Math.min(5, msg.offset)) : null;
-        if (offset == null) db.prepare('DELETE FROM kv WHERE k = ?').run(`offset:${msg.id}`); else db.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(`offset:${msg.id}`, String(offset));
-        for (const c of ofUser(me.uid)) send(c, { type: 'offset', id: msg.id, offset });
+        if (offset == null) db.prepare('DELETE FROM kv WHERE k = ?').run(`offset:${storedId}`); else db.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(`offset:${storedId}`, String(offset));
+        for (const c of ofUser(me.uid)) {
+          if (physical && !deviceAllowed(c.uid, c.role, c.ip || null, physical)) continue;
+          send(c, { type: 'offset', id: physical ? publicDeviceId(physical, c.role === 'admin') : msg.id, offset });
+        }
         break;
       }
       case 'prefs': for (const c of ofUser(me.uid)) if (c.id !== me.id) send(c, { type: 'prefs', prefs: msg.prefs || {} }); break;
@@ -732,14 +864,14 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
         const used = new Set(ofUser(who.id).filter((c) => c.id !== id).map((c) => c.name));
         let name = base; for (let n = 2; used.has(name); n += 1) name = `${base} (${n})`;
         const form = ['desktop', 'laptop', 'phone', 'tablet', 'tv'].includes(msg.form) ? msg.form : null;
-        self = { id, uid: who.id, net, name, kind, form, instance, ip: ipOf(req), token: msg.token, open: () => ws.readyState === 1, canPlay: msg.canPlay !== false, devices: [], nowPlaying: null, queue: null, lastSeen: Date.now(), send: wsSend(ws), close: () => ws.close(4000, 'replaced'), kick: (code, reason) => ws.close(code, reason) };
+        self = { id, uid: who.id, net, name, kind, role: who.role, form, instance, ip: ipOf(req), auditReq: req, token: msg.token, open: () => ws.readyState === 1, canPlay: msg.canPlay !== false, devices: [], nowPlaying: null, queue: null, lastSeen: Date.now(), send: wsSend(ws), close: () => ws.close(4000, 'replaced'), kick: (code, reason) => ws.close(code, reason) };
         clients.set(id, self); sockets.add(self);
         serverClientFor(who.id);
         const s = loadSession(db, who.id);
-        send(self, { type: 'hello-ok', clientId: id, userId: who.id, offsets: offsetsAll(), now: Date.now(), sleep: sleepOut(who.id), web: opts.webBuild || null });
+        send(self, { type: 'hello-ok', clientId: id, userId: who.id, offsets: offsetsFor(self), now: Date.now(), sleep: sleepOut(who.id), web: opts.webBuild || null });
         broadcastRoster(who.id);
         for (const c of ofUser(who.id)) if (c.id !== id && c.queue) send(self, { type: 'queue', from: c.id, queue: c.queue });
-        if (!s.active) { const sm = sessionMsg(s); if (sm) send(self, sm); }
+        if (!s.active) { const sm = sessionMsg(s, self); if (sm) send(self, sm); }
         return;
       }
       if (typeof msg.type !== 'string' || !KNOWN.has(msg.type)) return;
@@ -767,7 +899,7 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
           // The sound stopped with it: freeze the clock and remember where it was.
           app.log.info(`session: ${self.name} disconnected while active; session paused`);
           s.positionMs = positionNow(s); s.anchorAt = Date.now(); s.playing = false; s.active = null; s.rev++; s.updatedAt = Date.now(); saveSession(db, self.uid, s, log);
-          const sm = sessionMsg(s); if (sm) for (const c of ofUser(self.uid)) send(c, sm);
+          for (const c of ofUser(self.uid)) { const sm = sessionMsg(s, c); if (sm) send(c, sm); }
         }
       }
       broadcastRoster(self.uid);
@@ -779,6 +911,8 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
   app.get('/api/session', { preHandler: (app as any).requireUser }, async (req) => {
     const s = loadSession(db, req.user!.id);
     const { queueItems, ...rest } = s; void queueItems;
-    return { session: { ...rest, positionMs: positionNow(s), anchorAt: Date.now() }, clients: ofUser(req.user!.id).filter((c) => c.kind !== 'server').map((c) => ({ id: c.id, name: c.name, kind: c.kind, canPlay: c.canPlay, lastSeen: c.lastSeen })), now: Date.now() };
+    const session: any = { ...rest, positionMs: positionNow(s), anchorAt: Date.now() };
+    if (s.active === `server:${req.user!.id}` && s.device?.id && !deviceAllowed(req.user!.id, req.user!.role, ipOf(req), s.device.id)) session.device = { id: 'unavailable', name: 'Device unavailable', kind: 'unavailable' };
+    return { session, clients: ofUser(req.user!.id).filter((c) => c.kind !== 'server').map((c) => ({ id: c.id, name: c.name, kind: c.kind, canPlay: c.canPlay, lastSeen: c.lastSeen })), now: Date.now() };
   });
 }

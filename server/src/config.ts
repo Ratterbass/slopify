@@ -2,6 +2,7 @@
 // homelab defaults: mount your music at /music, keep state in /data.
 import path from 'node:path';
 import fs from 'node:fs';
+import { validateCidrs } from './proxy.js';
 
 const env = (k: string, d: string) => process.env[k] ?? d;
 if (process.env.PASSWORD_LOGIN_ENABLED !== undefined && !['0', '1'].includes(process.env.PASSWORD_LOGIN_ENABLED)) throw new Error('PASSWORD_LOGIN_ENABLED must be 0 or 1');
@@ -63,13 +64,24 @@ export const config = {
     deleteAfter: env('INGEST_DELETE', '0') === '1',
     deleteSettleMin: Number(env('INGEST_DELETE_SETTLE_MIN', '60')), // nothing written in a folder this long before it is deleted
   },
-  // How many proxy hops to trust for X-Forwarded-For. Default '1': exactly the
-  // nginx in front of this container, so req.ip is the address nginx saw and a
-  // client cannot mint rate-limit buckets by sending its own XFF. 'true' (only
-  // when set explicitly) trusts every hop; 'false' trusts none; an integer is a
-  // hop count. Caveat: routes that come through Cloudflare see CF's edge IP
-  // unless nginx forwards CF-Connecting-IP — out of scope here.
-  trustProxy: ((v: string): boolean | number => v === 'true' ? true : v === 'false' ? false : Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : 1)(env('TRUST_PROXY', '1')),
+  // Forwarded client addresses are honored only when the TCP peer matches one
+  // of these proxy CIDRs. Configure NPM's stable address/network, never the
+  // entire app LAN as a set of trusted proxies.
+  trustedProxies: validateCidrs(env('TRUSTED_PROXIES', '')),
+  trustedProxyHops: (() => {
+    const raw = env('TRUSTED_PROXY_HOPS', '1');
+    const n = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isInteger(n) || n < 1 || n > 16) throw new Error('TRUSTED_PROXY_HOPS must be an integer from 1 to 16');
+    return n;
+  })(),
+  trustedProxyHeader: (() => {
+    const h = env('TRUSTED_PROXY_HEADER', 'x-forwarded-for').toLowerCase();
+    if (!['x-forwarded-for', 'x-real-ip', 'cf-connecting-ip'].includes(h)) throw new Error('TRUSTED_PROXY_HEADER must be x-forwarded-for, x-real-ip, or cf-connecting-ip');
+    if (h === 'cf-connecting-ip' && env('TRUST_CF_CONNECTING_IP', '0') !== '1') throw new Error('Set TRUST_CF_CONNECTING_IP=1 to trust CF-Connecting-IP');
+    return h as 'x-forwarded-for' | 'x-real-ip' | 'cf-connecting-ip';
+  })(),
+  trustedNetworks: validateCidrs(env('TRUSTED_NETWORKS', '')),
+  trustedNetworksEnv: process.env.TRUSTED_NETWORKS !== undefined,
   corsOrigins: env('CORS_ORIGINS', '').split(',').map((x) => x.trim()).filter(Boolean),
   publicUrl: serviceUrl(env('PUBLIC_URL', '')),
   // LAN-reachable address used in URLs fetched directly by speakers. Keep it
