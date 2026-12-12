@@ -39,7 +39,8 @@ queue entries provide **Play now**, **Play next**, and **Remove**. Queue rows
 can also be double-clicked (or double-tapped) to play immediately. On touch
 screens, swipe right on a library track to append it; swipe left on a queue row
 to remove it and right to move it next. Swipe labels appear only while a row is
-actively being swiped. Queue tracks in library lists show a small accent
+actively being swiped. Android and iOS queue rows also support horizontal
+remove/play-next actions while vertical drags scroll the list. Queue tracks in library lists show a small accent
 colored **In queue** badge. The play bar's share control opens a share for the
 currently playing track. Share defaults are configured per user under
 **Settings › Sharing**; see [configuration](configuration.md#sharing-defaults-and-limits).
@@ -61,14 +62,15 @@ browser/native audio queue while that client is offline. Native apps send
 mirrored queue moves using the occurrence ID from the remote queue snapshot and
 the playing position from the remote now-playing report, then adopt the
 reconciled snapshot. They do not use their stale local queue index to decide if
-a remote move is valid. Queue-row swipe actions are web-only for now.
+a remote move is valid. Queue-row swipe actions are available on web, Android
+and iOS.
 
 ## Manual device checks
 
 - iOS Safari and installed PWA: horizontal row actions, left-edge back-swipe,
   vertical scroll, haptics, and the play-bar share button.
-- Android Chrome: swipe thresholds, vibration, drag-handle reorder, and queue
-  state updates from another device.
+- Android Chrome and Android native: swipe thresholds, vibration, vertical queue
+  scrolling, drag-handle reorder, and queue state updates from another device.
 - Desktop: mouse context menus, Enter on a focused queue row, double-click to
   play, and Undo after add/remove.
 

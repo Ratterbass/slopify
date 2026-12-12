@@ -23,13 +23,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,7 +118,6 @@ internal fun QueuePage() {
     var dragFrom by remember { mutableStateOf<Int?>(null) }
     var dragDY by remember { mutableFloatStateOf(0f) }
     var dragTo by remember { mutableStateOf<Int?>(null) }
-    val scroll = rememberScrollState()
 
     fun close() {
         app.nav.setQueueOpen(false)
@@ -135,64 +133,70 @@ internal fun QueuePage() {
     ) {
         Column(Modifier.fillMaxSize().background(theme.page)) {
             QueueHeader(from, ::close, Modifier.statusBarsPadding())
-            Column(
-                Modifier.fillMaxWidth().weight(1f)
-                    .verticalScroll(scroll)
-                    // The list is the whole page: no space kept for a transport (.panel-body 8 16 24).
-                    .padding(top = 8.dp, start = 16.dp, end = 16.dp, bottom = 24.dp)
-                    .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f).navigationBarsPadding(),
+                contentPadding = PaddingValues(top = 8.dp, start = 16.dp, end = 16.dp, bottom = 24.dp),
             ) {
                 val q = p.queue
                 if (q.isEmpty()) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(L("Add to your queue"), style = TextStyles.bodyBold, color = theme.fg)
-                        Text(L("Play an album or playlist, or use “Add to queue” on any song."), style = TextStyles.subLine, color = theme.fgSub, textAlign = TextAlign.Center)
+                    item(key = "empty-queue") {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(L("Add to your queue"), style = TextStyles.bodyBold, color = theme.fg)
+                            Text(L("Play an album or playlist, or use “Add to queue” on any song."), style = TextStyles.subLine, color = theme.fgSub, textAlign = TextAlign.Center)
+                        }
                     }
-                    return@Column
-                }
-                val sections = QueueSections.of(p)
-                @Composable
-                fun row(pos: Int, current: Boolean) = key(pos) {
-                    val lifted = dragFrom == pos
-                    val f = dragFrom
-                    val to = dragTo
-                    val shiftTarget = if (f != null && to != null && !lifted) NowPlayingMath.reorderShift(pos, f, to, QUEUE_ROW_HEIGHT) else 0f
-                    val shift by animateFloatAsState(shiftTarget, if (dragFrom == null) snap() else tween(150), label = "shift")
-                    QueueRow(
-                        q[pos], pos, current,
-                        rec = p.recFlags.getOrNull(pos) == true,
-                        lifted = lifted,
-                        offsetY = if (lifted) dragDY else shift,
-                        canMenu = dragFrom == null,
-                        onSwipeAction = { remove -> if (remove) app.player.removeFromQueue(pos) else app.player.moveToNext(pos) },
-                        onMenu = { openMenu(q[pos], pos, current) },
-                        onDragStart = { dragFrom = pos; dragTo = pos; dragDY = 0f },
-                        onDrag = { dy ->
-                            dragDY = dy
-                            dragTo = NowPlayingMath.reorderTarget(pos, dy, QUEUE_ROW_HEIGHT, app.player.state.value.index, app.player.state.value.queue.size)
-                        },
-                        onDragEnd = {
-                            val a = dragFrom
-                            val b = dragTo
-                            if (a != null && b != null && a != b) app.player.moveInQueue(a, b)
-                            dragFrom = null; dragTo = null; dragDY = 0f
-                        },
-                    )
-                }
-                sections.nowPlaying?.let { idx -> QueueSection(L("Now playing")) { row(idx, current = true) } }
-                if (!sections.queued.isEmpty()) {
-                    QueueSection(L("Next in queue"), L("Clear queue") to { app.player.clearQueued() }) {
-                        for (i in sections.queued) row(i, current = false)
+                } else {
+                    val sections = QueueSections.of(p)
+                    fun addRow(pos: Int, current: Boolean) {
+                        val track = q[pos]
+                        item(key = "queue-$pos-${track.id}") {
+                            val lifted = dragFrom == pos
+                            val f = dragFrom
+                            val to = dragTo
+                            val shiftTarget = if (f != null && to != null && !lifted) NowPlayingMath.reorderShift(pos, f, to, QUEUE_ROW_HEIGHT) else 0f
+                            val shift by animateFloatAsState(shiftTarget, if (dragFrom == null) snap() else tween(150), label = "shift")
+                            QueueRow(
+                                track, pos, current,
+                                rec = p.recFlags.getOrNull(pos) == true,
+                                lifted = lifted,
+                                offsetY = if (lifted) dragDY else shift,
+                                canMenu = dragFrom == null,
+                                onSwipeAction = { remove -> if (remove) app.player.removeFromQueue(pos) else app.player.moveToNext(pos) },
+                                onMenu = { openMenu(track, pos, current) },
+                                onDragStart = { dragFrom = pos; dragTo = pos; dragDY = 0f },
+                                onDrag = { dy ->
+                                    dragDY = dy
+                                    dragTo = NowPlayingMath.reorderTarget(pos, dy, QUEUE_ROW_HEIGHT, app.player.state.value.index, app.player.state.value.queue.size)
+                                },
+                                onDragEnd = {
+                                    val a = dragFrom
+                                    val b = dragTo
+                                    if (a != null && b != null && a != b) app.player.moveInQueue(a, b)
+                                    dragFrom = null; dragTo = null; dragDY = 0f
+                                },
+                            )
+                        }
                     }
-                }
-                if (!sections.context.isEmpty()) {
-                    QueueSection(if (p.context != null) L("Next from: {name}", "name" to from.name) else L("Next up")) {
-                        for (i in sections.context) row(i, current = false)
+
+                    var hasSection = false
+                    fun section(title: String, action: Pair<String, () -> Unit>? = null) {
+                        if (hasSection) item(key = "queue-section-gap-$title") { Spacer(Modifier.height(24.dp)) }
+                        hasSection = true
+                        item(key = "queue-section-$title") { QueueSectionHeader(title, action) }
                     }
-                }
-                if (sections.endOfQueue) {
-                    Text(L("End of the queue."), Modifier.padding(vertical = 12.dp), style = TextStyles.subLine, color = theme.fgSub)
+
+                    sections.nowPlaying?.let { idx -> section(L("Now playing")); addRow(idx, current = true) }
+                    if (!sections.queued.isEmpty()) {
+                        section(L("Next in queue"), L("Clear queue") to { app.player.clearQueued() })
+                        sections.queued.forEach { addRow(it, current = false) }
+                    }
+                    if (!sections.context.isEmpty()) {
+                        section(if (p.context != null) L("Next from: {name}", "name" to from.name) else L("Next up"))
+                        sections.context.forEach { addRow(it, current = false) }
+                    }
+                    if (sections.endOfQueue) {
+                        item(key = "queue-end") { Text(L("End of the queue."), Modifier.padding(vertical = 12.dp), style = TextStyles.subLine, color = theme.fgSub) }
+                    }
                 }
             }
         }
@@ -219,19 +223,16 @@ private fun QueueHeader(from: NowPlayingFrom, close: () -> Unit, modifier: Modif
 }
 
 @Composable
-private fun QueueSection(title: String, action: Pair<String, () -> Unit>? = null, rows: @Composable () -> Unit) {
+private fun QueueSectionHeader(title: String, action: Pair<String, () -> Unit>? = null) {
     val theme = LocalTheme.current
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = TextStyles.bodyBold, color = theme.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            action?.let { (label, run) ->
-                Text(
-                    label, style = TextStyles.subLine.copy(fontWeight = FontWeight.Bold), color = theme.fg,
-                    modifier = Modifier.pressable(PressFeedback.Fade, onTap = run).padding(vertical = 8.dp),
-                )
-            }
+    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = TextStyles.bodyBold, color = theme.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        action?.let { (label, run) ->
+            Text(
+                label, style = TextStyles.subLine.copy(fontWeight = FontWeight.Bold), color = theme.fg,
+                modifier = Modifier.pressable(PressFeedback.Fade, onTap = run).padding(vertical = 8.dp),
+            )
         }
-        rows()
     }
 }
 
