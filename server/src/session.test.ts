@@ -179,14 +179,24 @@ describe('ws client ids across accounts', () => {
     ] }));
     await new Promise((r) => setTimeout(r, 100));
     let rows = seen.filter((m) => m.type === 'roster').at(-1)?.lanDevices.filter((d: any) => d.viaClient === 'c_device_validation');
-    expect(rows).toEqual([expect.objectContaining({ id: 'cast:good', name: 'Living room', host: '192.168.1.25', port: 8009 })]);
+    expect(rows).toEqual([
+      expect.objectContaining({ id: 'cast:good', name: 'Living room', host: '192.168.1.25', port: 8009 }),
+      // An invalid host is stripped; the device may still be usable by its ID.
+      expect.objectContaining({ id: 'cast:bad-host', name: 'Bad' }),
+    ]);
+    expect(rows[1]).not.toHaveProperty('host');
+    expect(rows[1]).not.toHaveProperty('port');
     expect(JSON.stringify(rows)).not.toContain('127.0.0.1');
     seen.length = 0;
     desk.ws.send(JSON.stringify({ type: 'devices', devices: [{ id: 'cast:second', name: 'Second', kind: 'cast' }] }));
     await new Promise((r) => setTimeout(r, 100));
+    expect(seen.filter((m) => m.type === 'roster')).toHaveLength(0); // burst update is dropped
+    await new Promise((r) => setTimeout(r, 200)); // let the roster rate limit expire
+    desk.ws.send(JSON.stringify({ type: 'devices', devices: [{ id: 'cast:second', name: 'Second', kind: 'cast' }] }));
+    await new Promise((r) => setTimeout(r, 100));
     rows = seen.filter((m) => m.type === 'roster').at(-1)?.lanDevices.filter((d: any) => d.viaClient === 'c_device_validation');
     expect(rows).toHaveLength(1);
-    expect(rows[0].id).toBe('cast:good');
+    expect(rows[0].id).toBe('cast:second');
     desk.ws.terminate(); phone.ws.terminate();
   });
   it('a device that closes while holding the session does not pause the one still playing', async () => {
@@ -284,14 +294,16 @@ describe('who drives a speaker', () => {
   // 11-04: the desktop connected before anyone else, its copy of the Node came
   // first in the roster, and the phone's Node ran through the desktop's window.
   const node = { id: 'bluos:192.168.1.77', kind: 'bluos', name: 'NODE', host: '192.168.1.77', port: 11000 };
-  const db = { prepare: (sql: string) => ({ get: (...args: any[]) => (sql.includes('FROM tokens t JOIN users') && args[0] === 'tok' ? { id: 'u', name: 'U', role: 'user' } : undefined), all: () => [], run: () => {} }) } as any;
+  let deviceSettings = JSON.stringify({ defaultPolicy: 'everyone' });
+  const db = { prepare: (sql: string) => ({ get: (...args: any[]) => (sql.includes('FROM tokens t JOIN users') && args[0] === 'tok' ? { id: 'u', name: 'U', role: 'user' } : args[0] === 'device_access_settings' ? { v: deviceSettings } : undefined), all: () => [], run: () => {} }) } as any;
   let app: any; let port = 0;
   beforeAll(async () => {
     vi.spyOn(Discovery.prototype, 'list').mockReturnValue([node] as any);
+    vi.spyOn(Discovery.prototype, 'get').mockImplementation((id) => id === node.id ? node as any : undefined);
     vi.spyOn(Discovery.prototype, 'start').mockImplementation(() => {});
     vi.spyOn(Discovery.prototype, 'stop').mockImplementation(() => {});
     app = Fastify();
-    app.decorate('requireUser', (_req: any, _reply: any, done: any) => done());
+    app.decorate('requireUser', (req: any, _reply: any, done: any) => { req.user = { id: 'u', role: 'user', name: 'U' }; done(); });
     await app.register(websocket, { options: { maxPayload: WS_MAX_PAYLOAD } });
     registerSession(app, db, { speakers: true } as any);
     await app.listen({ host: '127.0.0.1', port: 0 });
@@ -307,13 +319,31 @@ describe('who drives a speaker', () => {
     return { ws, seen };
   };
   it('a speaker the server sees is the server\'s, even with a desktop that connected first', async () => {
+    deviceSettings = JSON.stringify({ defaultPolicy: 'everyone' });
     const desk = await hello('c_first_desk');
     const phone = await hello('c_then_phone');
     desk.ws.send(JSON.stringify({ type: 'devices', devices: [{ id: node.id, name: 'NODE', kind: 'bluos' }, { id: 'bluos:192.168.1.78', name: 'ONLY THE DESK SEES ME', kind: 'bluos' }] }));
     await new Promise((r) => setTimeout(r, 150));
     const lan = phone.seen.filter((m) => m.type === 'roster').at(-1)?.lanDevices ?? [];
-    expect(lan.filter((x: any) => x.id === node.id).map((x: any) => x.viaClient)).toEqual(['server:u']);
+    expect(lan.filter((x: any) => x.name === node.name).map((x: any) => x.viaClient)).toEqual(['server:u']);
     expect(lan.find((x: any) => x.id === 'bluos:192.168.1.78')?.viaClient).toBe('c_first_desk');
+    desk.ws.terminate(); phone.ws.terminate();
+  });
+  it('hides trusted-only server devices and rejects their WebSocket commands by default', async () => {
+    deviceSettings = JSON.stringify({ defaultPolicy: 'trusted_networks_only', trustedNetworks: [], adminOverride: true });
+    const desk = await hello('c_remote_desk');
+    const phone = await hello('c_remote_phone');
+    desk.ws.send(JSON.stringify({ type: 'command', to: 'server:u', command: { action: 'pause', deviceId: node.id } }));
+    await new Promise((r) => setTimeout(r, 100));
+    const rosters = phone.seen.filter((m) => m.type === 'roster');
+    expect(rosters.at(-1)?.lanDevices.some((d: any) => d.name === node.name || d.host === node.host || d.id === node.id)).toBe(false);
+    expect(desk.seen.some((m) => m.type === 'device-error')).toBe(true);
+    expect(JSON.stringify(desk.seen.filter((m) => m.type === 'device-error'))).not.toContain(node.id);
+    const denied = await app.inject({ method: 'POST', url: `/api/speakers/${encodeURIComponent(node.id)}/control`, payload: { action: 'pause' } });
+    const unknown = await app.inject({ method: 'POST', url: '/api/speakers/bluos%3A192.168.1.99/control', payload: { action: 'pause' } });
+    expect(denied.statusCode).toBe(404);
+    expect(denied.json()).toEqual(unknown.json());
+    expect(denied.json()).toEqual({ error: 'not found' });
     desk.ws.terminate(); phone.ws.terminate();
   });
 });
@@ -323,10 +353,11 @@ describe('one box, one entry', () => {
   // when the TXT id is missing); the same box at the same address and port is
   // the server's, once. (Its own account: the session's clients outlive an app.)
   const tv = { id: 'cast:3f2a', kind: 'cast', name: 'Den TV', model: 'Chromecast', host: '192.168.1.80', port: 8009 };
-  const db = { prepare: (sql: string) => ({ get: (...args: any[]) => (sql.includes('FROM tokens t JOIN users') && args[0] === 'tok-box' ? { id: 'u-box', name: 'U', role: 'user' } : undefined), all: () => [], run: () => {} }) } as any;
+  const db = { prepare: (sql: string) => ({ get: (...args: any[]) => (sql.includes('FROM tokens t JOIN users') && args[0] === 'tok-box' ? { id: 'u-box', name: 'U', role: 'user' } : args[0] === 'device_access_settings' ? { v: JSON.stringify({ defaultPolicy: 'everyone' }) } : undefined), all: () => [], run: () => {} }) } as any;
   let app: any; let port = 0;
   beforeAll(async () => {
     vi.spyOn(Discovery.prototype, 'list').mockReturnValue([tv] as any);
+    vi.spyOn(Discovery.prototype, 'get').mockImplementation((id) => id === tv.id ? tv as any : undefined);
     vi.spyOn(Discovery.prototype, 'start').mockImplementation(() => {});
     vi.spyOn(Discovery.prototype, 'stop').mockImplementation(() => {});
     app = Fastify();
@@ -355,7 +386,7 @@ describe('one box, one entry', () => {
     ] }));
     await new Promise((r) => setTimeout(r, 150));
     const lan = phone.seen.filter((m) => m.type === 'roster').at(-1)?.lanDevices ?? [];
-    expect(lan.filter((x: any) => x.name === 'Den TV').map((x: any) => `${x.id} ${x.viaClient}`)).toEqual(['cast:3f2a server:u-box']);
+    expect(lan.filter((x: any) => x.name === 'Den TV').map((x: any) => x.viaClient)).toEqual(['server:u-box']);
     expect(lan.filter((x: any) => x.name === 'Upstairs').map((x: any) => x.viaClient)).toEqual(['c_cast_desk']);
     desk.ws.terminate(); phone.ws.terminate();
   });

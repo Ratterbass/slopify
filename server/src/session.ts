@@ -294,6 +294,10 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
       // The server's speakers are for everyone; a client's own only for clients on its network.
       // A Cast TV whose Slopify TV app is connected right now is listed once, as that app.
       if (c.kind === 'server' || c.net === self.net) for (const d of c.devices || []) {
+        // The server client carries the unfiltered discovery snapshot; never
+        // emit it directly because denied devices must be absent, including
+        // their names, ids and counts, from every recipient's roster.
+        if (c.kind === 'server' && !served.has(String(d.id))) continue;
         if (c.kind === 'server' && d.kind === 'cast' && appOnTv(self.uid, d.host)) continue;
         // A client's own copy of such a TV (the desktop finds Cast devices itself) would be
         // played by that client as plain Cast: the server's copy is the one offered.

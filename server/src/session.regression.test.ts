@@ -44,7 +44,8 @@ describe('plays and play events of a song played again', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slopify-sessreg-'));
   const db = openDb(dir);
   let app: App; let port = 0; let user: { token: string; uid: string };
-  let clock = 2e12;
+  // Keep the synthetic playback clock within the auth token's validity window.
+  let clock = Date.now();
   let track = '';
   beforeAll(async () => {
     await scanLibrary(db, { musicDir: MUSIC, dataDir: dir });
