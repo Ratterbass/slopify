@@ -1,0 +1,81 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildServer } from './app.js';
+import { scanLibrary } from './scanner.js';
+
+const MUSIC = path.resolve(process.env.MUSIC_DIR || path.join(process.cwd(), '..', 'fixtures', 'music'));
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'slopify-native-offline-'));
+let app: Awaited<ReturnType<typeof buildServer>>;
+let token = '';
+const request = (method: string, url: string, payload?: unknown): Promise<any> => (app as any).inject({
+  method, url, payload, headers: { authorization: `Bearer ${token}` },
+});
+
+beforeAll(async () => {
+  app = await buildServer({ dataDir: DATA, musicDir: MUSIC });
+  await scanLibrary((app as any).db, { musicDir: MUSIC, dataDir: DATA });
+  token = (await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'admin' } })).json().token;
+  await app.inject({ method: 'POST', url: '/api/auth/password', payload: { password: 'offline test password' }, headers: { authorization: `Bearer ${token}` } });
+}, 120000);
+
+afterAll(async () => { if (app) await app.close(); fs.rmSync(DATA, { recursive: true, force: true }); });
+
+describe('native offline API', () => {
+  it('requires authentication and returns a small reachability/status contract', async () => {
+    expect((await app.inject({ url: '/api/offline/status' })).statusCode).toBe(401);
+    const r = await request('GET', '/api/offline/status');
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ ok: true, tokenValid: true, downloadsEnabled: true });
+  });
+
+  it('returns a stable track manifest and collection-ordered manifest', async () => {
+    const album = (await request('GET', '/api/albums?limit=1')).json().items[0];
+    const trackId = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0].id;
+    const one = await request('GET', `/api/offline/manifest/tracks/${trackId}`);
+    expect(one.statusCode).toBe(200);
+    expect(one.headers.etag).toBe(one.json().item.etag);
+    expect(one.json().item).toMatchObject({ id: trackId, durationMs: expect.any(Number), fileSize: expect.any(Number), version: expect.any(String), lyrics: expect.any(Object) });
+    expect((await (app as any).inject({ url: `/api/offline/manifest/tracks/${trackId}`, headers: { authorization: `Bearer ${token}`, 'if-none-match': one.headers.etag } })).statusCode).toBe(304);
+    const collection = await request('GET', `/api/offline/manifest/collections/album/${album.id}`);
+    expect(collection.statusCode).toBe(200);
+    expect(collection.json().collection.version).toBeTruthy();
+    expect(collection.json().items[0].id).toBe(trackId);
+    expect((await app.inject({ url: `/api/offline/manifest/tracks/${trackId}` })).statusCode).toBe(401);
+  });
+
+  it('redirects approved quality downloads and preserves range support', async () => {
+    const album = (await request('GET', '/api/albums?limit=1')).json().items[0];
+    const trackId = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0].id;
+    const r = await request('GET', `/api/offline/tracks/${trackId}/download?quality=original`);
+    expect(r.statusCode).toBe(307);
+    expect(r.headers.location).toBe(`/api/download/${trackId}?fmt=original`);
+    const file = await request('GET', r.headers.location!);
+    expect(file.statusCode).toBe(200);
+    expect(file.headers.etag).toMatch(/^"/);
+    const partial = await app.inject({ method: 'GET', url: r.headers.location!, headers: { authorization: `Bearer ${token}`, range: 'bytes=0-63' } });
+    expect(partial.statusCode).toBe(206);
+    expect(partial.headers['content-length']).toBe('64');
+    expect(partial.headers['accept-ranges']).toBe('bytes');
+    expect((await request('GET', `/api/offline/tracks/${trackId}/download?quality=bad`)).statusCode).toBe(403);
+  });
+
+  it('stores backdated play events once and computes scrobble eligibility on the server', async () => {
+    const album = (await request('GET', '/api/albums?limit=1')).json().items[0];
+    const track = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0];
+    const event = {
+      clientEventId: 'aa5db276-d5c2-48e8-a3a6-c56d7e5dfc72', trackId: track.id, contextId: album.id,
+      startedAt: Date.now() - 3 * 86400000, listenedMs: Math.min(240000, Math.floor(track.durationMs / 2)),
+      durationMs: track.durationMs, endMs: Math.min(track.durationMs, 240000), completed: true, source: 'offline',
+    };
+    const first = await request('POST', '/api/offline/play-events/v1', { events: [event] });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().results[0].status).toBe('accepted');
+    const again = await request('POST', '/api/offline/play-events/v1', { events: [event] });
+    expect(again.json().results).toEqual([{ clientEventId: event.clientEventId, status: 'duplicate' }]);
+    const saved = (app as any).db.prepare('SELECT at, received_at, client_event_id, scrobble_eligible FROM play_events WHERE client_event_id=?').get(event.clientEventId);
+    expect(saved).toMatchObject({ at: event.startedAt, client_event_id: event.clientEventId, scrobble_eligible: 1 });
+    expect(saved.received_at).toBeGreaterThan(event.startedAt);
+  });
+});

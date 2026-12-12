@@ -162,6 +162,10 @@ class ApiClient(
     fun downloadUrl(trackId: String, fmt: String = "original"): HttpUrl =
         url("api/download/$trackId", mapOf("fmt" to fmt, "token" to token))
 
+    /** Progressive, resumable endpoint for native offline downloads. Credentials stay in the header. */
+    fun offlineDownloadUrl(trackId: String, quality: String, norm: String?): HttpUrl =
+        url("api/offline/tracks/$trackId/download", mapOf("quality" to quality, "norm" to norm))
+
     fun avatarUrl(userId: String): HttpUrl = url("api/users/$userId/avatar")
 
     /** `ws(s)://<base>/api/ws`. The token goes in `hello`, never in the URL. */

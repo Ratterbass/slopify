@@ -54,6 +54,14 @@ class PlayQueueTest {
         assertEquals(listOf("a", "n", "b", "x"), ids(q))
     }
 
+    @Test fun insertNextPreservesSuppliedOccurrenceIds() {
+        val q = PlayQueue()
+        q.start(playerTracks("a"), 0, null, rng)
+        q.insertNext(playerTracks("n", "n"), listOf("next-1", "next-2"))
+        assertEquals(listOf("next-1", "next-2"), q.entries.drop(1).map { it.entryId })
+        assertEquals(listOf(true, true), q.entries.drop(1).map { it.playNext })
+    }
+
     @Test fun moveToNextPrecedesOrdinaryQueuedEntriesAndStacksPlayNext() {
         val q = PlayQueue()
         q.start(playerTracks("a", "b", "c", "d"), 0, null, rng)
@@ -224,13 +232,13 @@ class PlayQueueTest {
         q.start(playerTracks("a", "b", "c"), 1, "pl_1", rng)
         q.add(playerTracks("x"))
         val t = q.transfer(12.0, playing = true, deviceId = "local")
-        assertEquals(listOf("a", "b", "x", "c"), t.trackIds)
-        assertEquals(listOf(false, false, true, false), t.queued)
+        assertEquals(listOf("a", "b", "c", "x"), t.trackIds)
+        assertEquals(listOf(false, false, false, true), t.queued)
         assertEquals(1, t.index)
         assertEquals("pl_1", t.ctx)
         assertNull(t.original)
         q.setShuffle(ShuffleMode.On, rng)
-        assertEquals(listOf("a", "b", "x", "c"), q.transfer(0.0, false, "local").original)
+        assertEquals(listOf("a", "b", "c", "x"), q.transfer(0.0, false, "local").original)
     }
 
     @Test fun markedCarriesFlagsOverSkippedIds() {

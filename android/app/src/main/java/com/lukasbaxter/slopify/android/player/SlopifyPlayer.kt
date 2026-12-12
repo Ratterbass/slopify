@@ -275,8 +275,11 @@ class SlopifyPlayer(
 
     override fun playNext(tracks: List<Track>) {
         if (tracks.isEmpty()) return
-        // The protocol has no "play next": the closest command is enqueue.
-        mirrorTarget?.let { link?.send(Command.Enqueue(tracks.map { t -> t.id }), it); return }
+        mirrorTarget?.let {
+            val ids = tracks.map { java.util.UUID.randomUUID().toString() }
+            link?.send(Command.PlayNext(tracks.map { t -> t.id }, ids), it)
+            return
+        }
         mutate { it.insertNext(tracks) }
         afterQueueEdit()
     }
@@ -359,7 +362,7 @@ class SlopifyPlayer(
     override fun moveToNext(index: Int) {
         mirrorTarget?.let { target ->
             val current = mutable.value.index
-            if (index > current && index != current + 1) link?.send(Command.QueueMove(index, current + 1), target)
+            if (index > current && index != current + 1) link?.send(Command.QueuePlayNext(index, mirrorRQ?.getOrNull(index)?.entryId), target)
             return
         }
         mutate { it.moveToNext(index) }
@@ -525,7 +528,7 @@ class SlopifyPlayer(
             if (!model.isEmpty && loadedId != null) return
             if (!model.isEmpty && savedAt >= at) return
         }
-        var rows = items.map { QueueEntry(trackCache[it.id] ?: it.toTrack(), queued = it.queued ?: false) }
+        var rows = items.map { QueueEntry(trackCache[it.id] ?: it.toTrack(), queued = it.queued ?: false, entryId = it.entryId ?: java.util.UUID.randomUUID().toString()) }
         var i = SessionReports.queueIndex(np, items) ?: items.indexOfFirst { it.id == np.itemId }
         if (i < 0) { rows = listOf(QueueEntry(np.toTrack())); i = 0 }
         mutate { q ->
@@ -593,7 +596,7 @@ class SlopifyPlayer(
         if (np == null) { leaveMirror(); return }
         val t = SessionReports.takeOver(np, rq)
         val rows = if (t.ids.size == rq.size && rq.isNotEmpty()) {
-            rq.map { QueueEntry(trackCache[it.id] ?: it.toTrack(), queued = it.queued ?: false) }
+            rq.map { QueueEntry(trackCache[it.id] ?: it.toTrack(), queued = it.queued ?: false, entryId = it.entryId ?: java.util.UUID.randomUUID().toString()) }
         } else {
             listOf(QueueEntry(trackCache[np.itemId] ?: np.toTrack()))
         }
@@ -634,8 +637,19 @@ class SlopifyPlayer(
                 val tracks = fetch(command.trackIds)
                 if (tracks.isNotEmpty()) localAdd(tracks)
             }
+            is Command.PlayNext -> lastTask = scope.launch {
+                val tracks = fetch(command.trackIds)
+                if (tracks.isNotEmpty()) {
+                    mutate { it.insertNext(tracks, command.entryIds) }
+                    afterQueueEdit()
+                }
+            }
             is Command.QueueRemove -> if (mutate { it.remove(command.index) }) afterQueueEdit()
             is Command.QueueMove -> if (mutate { it.move(command.from, command.to) }) afterQueueEdit()
+            is Command.QueuePlayNext -> {
+                val from = if (command.entryId != null) model.entries.indexOfFirst { it.entryId == command.entryId } else command.index
+                if (from >= 0 && mutate { it.moveToNext(from) }) afterQueueEdit()
+            }
             Command.QueueClear -> { mutate { it.clearQueued() }; afterQueueEdit() }
             is Command.SkipTo -> skipLocal(command.index, debounce = true)
             Command.Toggle -> localSetPlaying(!isPlaying)
@@ -1120,7 +1134,7 @@ class SlopifyPlayer(
         val link = link ?: return
         if (!isReporter() || publishedVersion == modelVersion) return
         publishedVersion = modelVersion
-        link.publishQueue(model.entries.map { QueueItem.of(it.track, queued = it.queued, liked = liked(it.track.id)) })
+        link.publishQueue(model.entries.map { QueueItem.of(it.track, queued = it.queued, liked = liked(it.track.id), entryId = it.entryId) })
     }
 
     private fun newListen(id: String) {

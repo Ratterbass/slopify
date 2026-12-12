@@ -209,6 +209,16 @@ export class ServerPlayer {
           this.queue.splice(at, 0, entry); this.keepOriginal(); this.d.reportQueue(this.queue); await this.armNext();
         }
       }
+      else if (a === 'queuePlayNext') {
+        const from = typeof cmd.entryId === 'string'
+          ? this.queue.findIndex((r) => r._entryId === cmd.entryId)
+          : Number(cmd.index);
+        if (Number.isInteger(from) && from > this.index && from < this.queue.length && from !== this.index + 1) {
+          const [entry] = this.queue.splice(from, 1); entry._queued = true; entry._origin = 'play_next';
+          let at = this.index + 1; while (at < this.queue.length && this.queue[at]?._origin === 'play_next') at += 1;
+          this.queue.splice(at, 0, entry); this.keepOriginal(); this.d.reportQueue(this.queue); await this.armNext();
+        }
+      }
       else if (a === 'moveEntry' && typeof cmd.entryId === 'string') {
         const from = this.queue.findIndex((r) => r._entryId === cmd.entryId), to = Number(cmd.index);
         if (from > this.index && Number.isInteger(to) && to > this.index && from !== to) {

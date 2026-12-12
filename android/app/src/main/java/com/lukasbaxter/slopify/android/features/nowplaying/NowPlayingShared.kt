@@ -133,11 +133,11 @@ internal fun nowPlayingArtistParts(t: Track): List<Pair<String, String?>> {
 
 /** `NowPlayingArtistLinks`: each artist its own tappable name, ", " between, one line. */
 @Composable
-internal fun NowPlayingArtistLinks(track: Track, style: TextStyle, color: Color, modifier: Modifier = Modifier, onArtist: (String) -> Unit) {
+internal fun NowPlayingArtistLinks(track: Track, style: TextStyle, color: Color, modifier: Modifier = Modifier, onArtist: ((String) -> Unit)?) {
     val parts = nowPlayingArtistParts(track)
     val text = buildAnnotatedString {
         parts.forEachIndexed { i, (name, id) ->
-            if (id != null) withLink(LinkAnnotation.Clickable("artist:$i") { onArtist(id) }) { append(name) } else append(name)
+            if (id != null && onArtist != null) withLink(LinkAnnotation.Clickable("artist:$i") { onArtist(id) }) { append(name) } else append(name)
             if (i < parts.size - 1) append(", ")
         }
     }

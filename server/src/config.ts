@@ -42,6 +42,15 @@ export const config = {
   // Foreground (someone pressed play) HLS transcodes running at once; excess
   // requests wait their turn. Warms have their own, lower cap.
   transcodeConcurrency: Math.max(1, Number(env('TRANSCODE_CONCURRENCY', '4')) || 4),
+  offlineDownloadsEnabled: env('OFFLINE_DOWNLOADS_ENABLED', '1') === '1',
+  // 0 means no instance-wide cap. Per-user preferences may set a lower cap.
+  offlineMaxDownloadBytes: Math.max(0, Number(env('OFFLINE_MAX_DOWNLOAD_BYTES', '0')) || 0),
+  offlineDownloadQualities: (() => {
+    const allowed = new Set(['original', 'aac-320', 'aac-160', 'aac-96']);
+    const raw = env('OFFLINE_DOWNLOAD_QUALITIES', 'original,aac-320,aac-160,aac-96').split(',').map((x) => x.trim()).filter(Boolean);
+    if (!raw.length || raw.some((x) => !allowed.has(x))) throw new Error('OFFLINE_DOWNLOAD_QUALITIES must be a comma-separated subset of original,aac-320,aac-160,aac-96');
+    return [...new Set(raw)];
+  })(),
   // Fetched extras live in the library too: lyrics as .lrc sidecars, artist
   // pictures as <artist>/artist.jpg, found covers as <album>/cover.jpg - so
   // nothing external is ever fetched twice. Off by default: the library is

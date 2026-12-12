@@ -47,6 +47,14 @@ final class PlayQueueTests: XCTestCase {
         XCTAssertEqual(ids(q), ["a", "n", "b", "x"])
     }
 
+    func testInsertNextPreservesSuppliedOccurrenceIds() {
+        var q = PlayQueue()
+        q.start(tracks("a"), at: 0, context: nil, using: &rng)
+        q.insertNext(tracks("n", "n"), entryIds: ["next-1", "next-2"])
+        XCTAssertEqual(Array(q.entries.dropFirst().map(\.entryId)), ["next-1", "next-2"])
+        XCTAssertEqual(q.entries.dropFirst().map(\.playNext), [true, true])
+    }
+
     func testMoveToNextPrecedesOrdinaryQueuedEntriesAndStacksPlayNext() {
         var q = PlayQueue()
         q.start(tracks("a", "b", "c", "d"), at: 0, context: nil, using: &rng)

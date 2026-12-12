@@ -436,7 +436,7 @@ export default function Player({ player, jf, devices, onOpenAlbum, onOpenArtist,
               kind: 'track', id: shareTrackId, title: nowPlaying?.title || current?.Name || '', by: nowPlaying?.artist || current?.AlbumArtist || '',
             } }))}
           >
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M11.5 10a2.5 2.5 0 0 0-2.27 1.45L6.2 9.91a2.5 2.5 0 0 0 0-3.82l3.03-1.54A2.5 2.5 0 1 0 8.5 3c0 .13.01.26.03.39L5.5 4.93a2.5 2.5 0 1 0 0 6.14l3.03 1.54A2.5 2.5 0 1 0 11.5 10z"/></svg>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z" /></svg>
           </button>
           <button
             className={`icon-btn ${panel === 'queue' ? 'on' : ''}`}

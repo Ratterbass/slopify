@@ -11,7 +11,13 @@ import kotlin.random.Random
  * shuffle pick mixed in (web `_rec`), never part of the remembered original order.
  */
 @Serializable
-data class QueueEntry(val track: Track, val queued: Boolean = false, val rec: Boolean = false, val playNext: Boolean = false)
+data class QueueEntry(
+    val track: Track,
+    val queued: Boolean = false,
+    val rec: Boolean = false,
+    val playNext: Boolean = false,
+    val entryId: String = java.util.UUID.randomUUID().toString(),
+)
 
 /** What happens when a song ends (`auto`) or next is pressed (web `advance`). */
 sealed interface Advance {
@@ -95,10 +101,10 @@ data class PlayQueue(
     }
 
     /** "Play next": stacks after earlier play-next entries, before ordinary queued entries. */
-    fun insertNext(list: List<Track>): Boolean {
+    fun insertNext(list: List<Track>, entryIds: List<String>? = null): Boolean {
         if (list.isEmpty()) return false
         if (entries.isEmpty()) return add(list)
-        val flagged = list.map { QueueEntry(it, queued = true, playNext = true) }
+        val flagged = list.mapIndexed { i, track -> QueueEntry(track, queued = true, playNext = true, entryId = entryIds?.getOrNull(i) ?: java.util.UUID.randomUUID().toString()) }
         var at = minOf(index + 1, entries.size)
         while (at < entries.size && entries[at].playNext) at++
         entries = entries.take(at) + flagged + entries.drop(at)

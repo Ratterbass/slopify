@@ -980,20 +980,20 @@ export function usePlayer(jf) {
 
   // Explicit “Play next” entries stack in selection order ahead of ordinary
   // queued items and shuffled context.
-  const playNext = useCallback((tracks) => {
+  const playNext = useCallback((tracks, entryIds = null) => {
     if (!tracks?.length) return;
     const q = queueRef.current;
     if (q.length + tracks.length > MAX_QUEUE_ENTRIES) { queueLimitToast(); return []; }
     const act = activePlayerRef.current;
     if (act && relayRef.current) {
-      const entries = queueEntries(tracks);
+      const entries = tracks.map((track, i) => queueEntry({ ...track, _entryId: entryIds?.[i] || track?._entryId }, 'play_next'));
       relayRef.current.command(act, { action: 'playNext', trackIds: entries.map((t) => t.Id), entryIds: entries.map((t) => t._entryId) });
       return entries.map((entry) => entry._entryId);
     }
     if (!q.length) return addToQueue(tracks);
     let at = Math.max(0, indexRef.current + 1);
     while (at < q.length && q[at]?._origin === 'play_next') at += 1;
-    const flagged = newQueueEntries(tracks, 'play_next');
+    const flagged = tracks.map((track, i) => queueEntry({ ...track, _entryId: entryIds?.[i] || undefined, _queued: true }, 'play_next'));
     const next = [...q.slice(0, at), ...flagged, ...q.slice(at)];
     setQueue(next); queueRef.current = next;
     originalQueueRef.current = originalInsert(originalQueueRef.current, q[indexRef.current]?._entryId, flagged, 'play_next');
@@ -2868,9 +2868,15 @@ export function usePlayer(jf) {
     } else if (cmd.action === 'playNext' && jf && Array.isArray(cmd.trackIds) && cmd.trackIds.length) {
       (async () => {
         const tracks = await fetchByIds(jf, cmd.trackIds, 'ArtistItems,AlbumArtists,UserData');
-        if (tracks.length) playNextRef.current(tracks);
+        if (tracks.length) playNextRef.current(tracks, Array.isArray(cmd.entryIds) ? cmd.entryIds : null);
       })().catch(() => {});
     } else if (cmd.action === 'moveToNext' && typeof cmd.entryId === 'string') { moveToNextRef.current(cmd.entryId); }
+    else if (cmd.action === 'queuePlayNext') {
+      const entry = typeof cmd.entryId === 'string'
+        ? queueRef.current.find((item) => item?._entryId === cmd.entryId)
+        : queueRef.current[cmd.index | 0];
+      if (entry?._entryId) moveToNextRef.current(entry._entryId);
+    }
     else if (cmd.action === 'moveEntry' && typeof cmd.entryId === 'string') { moveEntryToRef.current(cmd.entryId, cmd.index, cmd.origin); }
     else if (cmd.action === 'playEntry' && typeof cmd.entryId === 'string') { playEntryRef.current(cmd.entryId); }
     else if (cmd.action === 'removeEntry' && typeof cmd.entryId === 'string') { removeEntryRef.current(cmd.entryId); }

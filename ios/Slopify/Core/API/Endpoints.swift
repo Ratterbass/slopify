@@ -3,6 +3,15 @@ import Foundation
 /// Typed wrappers for the endpoints the app uses (docs/API.md section in each comment).
 extension APIClient {
     struct PublicShareLink: Decodable { let url: String }
+    struct PublicShareOptions: Encodable {
+        let resourceType: String
+        let resourceId: String
+        let expiresAt: Int64
+        let allowDownload: Bool
+        let allowOriginal: Bool
+        let password: String?
+        let maxPlays: Int?
+    }
     struct OIDCConfig: Decodable { let enabled: Bool; let providerName: String?; let passwordLoginEnabled: Bool }
     struct OIDCStart: Decodable { let url: URL }
     func oidcConfig() async throws -> OIDCConfig { try await get("api/auth/oidc/config") }
@@ -18,6 +27,12 @@ extension APIClient {
     func createPublicShare(type: String, resourceId: String) async throws -> PublicShareLink {
         struct B: Encodable { let resourceType: String; let resourceId: String }
         return try await send("POST", "api/shares", body: B(resourceType: type, resourceId: resourceId))
+    }
+    func createPublicShare(type: String, resourceId: String, expiresAt: Int64, allowDownload: Bool,
+                           allowOriginal: Bool, password: String?, maxPlays: Int?) async throws -> PublicShareLink {
+        try await send("POST", "api/shares", body: PublicShareOptions(resourceType: type, resourceId: resourceId,
+            expiresAt: expiresAt, allowDownload: allowDownload, allowOriginal: allowOriginal,
+            password: password?.isEmpty == true ? nil : password, maxPlays: maxPlays))
     }
     // §3 auth
     func login(username: String, password: String, device: String) async throws -> LoginResponse {

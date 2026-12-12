@@ -137,6 +137,11 @@ final class APIClient {
         url("api/download/\(trackId)", ["fmt": fmt, "token": token])
     }
 
+    /// Progressive native offline download. Auth is sent in URLRequest's header by the transport.
+    func offlineDownloadURL(trackId: String, quality: String, norm: String?) -> URL {
+        url("api/offline/tracks/\(trackId)/download", ["quality": quality, "norm": norm])
+    }
+
     func avatarURL(userId: String) -> URL { url("api/users/\(userId)/avatar") }
 
     var webSocketURL: URL {

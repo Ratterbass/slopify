@@ -39,7 +39,6 @@ struct QueueView: View {
                     .padding(.bottom, 24)
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 }
-                .scrollDisabled(dragFrom != nil)
             }
             .frame(width: g.size.width, height: g.size.height)
             .background(theme.page.ignoresSafeArea())
@@ -159,20 +158,15 @@ struct QueueView: View {
             return NowPlayingMath.reorderShift(row: pos, from: f, to: to, rowHeight: rowHeight)
         }()
         return HStack(spacing: 12) {
-            Button { player.skip(to: pos) } label: {
-                CoverImage(NowPlayingCover.source(t), size: 48, shape: .rounded(Radius.art), placeholder: .cardHover)
-                    .frame(width: 48, height: 48)
-            }
-            .buttonStyle(.pressPlain)
-            .accessibilityLabel(L("Play"))
+            CoverImage(NowPlayingCover.source(t), size: 48, shape: .rounded(Radius.art), placeholder: .cardHover)
+                .frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     if isRec(pos) { IconView(.smartPick, size: 12).foregroundStyle(theme.accentInk) }
                     Text(t.title).font(.system(size: 16)).foregroundStyle(current ? theme.accentInk : theme.fg).lineLimit(1)
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { if !t.albumId.isEmpty { nav.open(.album(id: t.albumId)) } }
-                NowPlayingArtistLinks(track: t) { id in nav.open(.artist(id: id)) }
+                NowPlayingArtistLinks(track: t, interactive: false) { _ in }
                     .font(.system(size: 13)).foregroundStyle(theme.fgSub)
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -197,19 +191,23 @@ struct QueueView: View {
         .offset(y: lifted ? dragDY : shift)
         .animation(lifted ? nil : .easeOut(duration: 0.15), value: shift)
         .zIndex(lifted ? 3 : 0)
-        .pressable(.row, onLongPress: dragFrom == nil ? { openMenu(t, pos: pos, current: current) } : nil)
+        .onLongPressMenu { if dragFrom == nil { openMenu(t, pos: pos, current: current) } }
+        .onTapGesture(count: 2) { if dragFrom == nil { player.skip(to: pos) } }
         .modifier(QueueSwipeActions(enabled: !current && dragFrom == nil, remove: { player.removeFromQueue(at: pos) }, playNext: { player.moveToNext(at: pos) }))
     }
 
     private func reorderGesture(_ pos: Int) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { v in
+                guard abs(v.translation.height) > abs(v.translation.width) else { return }
                 if dragFrom == nil { dragFrom = pos; dragTo = pos }
+                guard dragFrom == pos else { return }
                 dragDY = v.translation.height
                 dragTo = NowPlayingMath.reorderTarget(from: pos, dy: v.translation.height, rowHeight: rowHeight,
                                                      current: player.index, count: player.queue.count)
             }
             .onEnded { _ in
+                guard dragFrom == pos else { return }
                 if let f = dragFrom, let to = dragTo, f != to { player.moveInQueue(from: f, to: to) }
                 var t = Transaction(); t.disablesAnimations = true
                 withTransaction(t) { dragFrom = nil; dragTo = nil; dragDY = 0 }
@@ -241,22 +239,22 @@ private struct QueueSwipeActions: ViewModifier {
                 }
                 .offset(x: offset)
                 .contentShape(Rectangle())
-                .simultaneousGesture(DragGesture(minimumDistance: 10)
-                    .onChanged { v in
-                        guard enabled, v.startLocation.x < geo.size.width - 56,
-                              abs(v.translation.width) > abs(v.translation.height) * 1.25 else { return }
-                        offset = min(geo.size.width * 0.55, max(-geo.size.width * 0.55, v.translation.width))
-                    }
-                    .onEnded { v in
-                        guard enabled, v.startLocation.x < geo.size.width - 56 else { withAnimation(.easeOut(duration: 0.16)) { offset = 0 }; return }
-                        let dx = v.predictedEndTranslation.width
-                        let commit = abs(offset) >= geo.size.width * 0.38 || abs(dx) >= geo.size.width * 0.55
-                        let direction = offset == 0 ? dx : offset
-                        withAnimation(.easeOut(duration: 0.16)) { offset = 0 }
+                .gesture(QueueHorizontalPan(
+                    changed: { dx in
+                        guard enabled else { return }
+                        offset = min(geo.size.width * 0.55, max(-geo.size.width * 0.55, dx))
+                    },
+                    ended: {
+                        guard enabled else { withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { offset = 0 }; return }
+                        let commit = abs(offset) >= geo.size.width * 0.42
+                        let direction = offset
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { offset = 0 }
                         guard commit else { return }
                         if direction < 0 { remove() } else { playNext() }
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    })
+                    },
+                    cancelled: { withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { offset = 0 } }
+                ))
         }
         .frame(minHeight: 64)
     }
@@ -268,5 +266,42 @@ private struct QueueSwipeActions: ViewModifier {
         }
         .foregroundStyle(tint)
         .padding(.horizontal, 14)
+    }
+}
+
+/// A swipe recognizer that declines vertical pans before recognition so the enclosing ScrollView
+/// owns them. Simultaneous recognition preserves taps, long presses and scroll view arbitration.
+private struct QueueHorizontalPan: UIGestureRecognizerRepresentable {
+    var changed: (CGFloat) -> Void
+    var ended: () -> Void
+    var cancelled: () -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y) * 1.25
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        switch pan.state {
+        case .began, .changed: changed(pan.translation(in: pan.view).x)
+        case .ended: ended()
+        case .cancelled, .failed: cancelled()
+        default: break
+        }
     }
 }

@@ -20,7 +20,7 @@ const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 // Spotify's 24pt line glyphs for the phone's bottom row and the ⋯ sheet.
 const G = {
   dots: <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M4.5 13.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm7.5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm7.5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z" /></svg>,
-  share: <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 2.25 7.47 6.78l1.06 1.06 2.72-2.72V15h1.5V5.12l2.72 2.72 1.06-1.06L12 2.25z" /><path d="M4.5 10.5h4V12h-2.5v8.25h12V12h-2.5v-1.5h4v11.25h-15V10.5z" /></svg>,
+  share: <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z" /></svg>,
   queue: <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M22.5 21.75h-21v-1.5h21v1.5zm0-6.75h-21v-1.5h21V15zM1.5 5.25A3 3 0 0 1 4.5 2.25h15a3 3 0 0 1 0 6h-15a3 3 0 0 1-3-3zm3-1.5a1.5 1.5 0 0 0 0 3h15a1.5 1.5 0 0 0 0-3h-15z" /></svg>,
   lyrics: <LyricsGlyph />,
   viz: <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M3 12h1.5M6.5 8v8M10 4.5v15M13.5 8v8M17 6v12M20.5 10v4" /></svg>,
@@ -32,7 +32,7 @@ const G16 = {
   moon: <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M14 9.8A6 6 0 0 1 6.2 2 6 6 0 1 0 14 9.8z" /></svg>,
   queue: <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M15 15H1v-1.5h14V15zm0-4.5H1V9h14v1.5zm-14-7A2.5 2.5 0 0 1 3.5 1h9a2.5 2.5 0 0 1 0 5h-9A2.5 2.5 0 0 1 1 3.5zm2.5-1a1 1 0 0 0 0 2h9a1 1 0 1 0 0-2h-9z" /></svg>,
   radio: <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z" /><path d="M3.05 3.05a7 7 0 0 0 0 9.9l1.06-1.06a5.5 5.5 0 0 1 0-7.78L3.05 3.05zm9.9 0-1.06 1.06a5.5 5.5 0 0 1 0 7.78l1.06 1.06a7 7 0 0 0 0-9.9z" /></svg>,
-  share: <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M8 1.5 5 4.5l1.06 1.06L7.25 4.37V10h1.5V4.37l1.19 1.19L11 4.5 8 1.5z" /><path d="M3 7h3v1.5H4.5v5h7v-5H10V7h3v8H3V7z" /></svg>,
+  share: <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z" /></svg>,
 };
 const HeartPath = ({ on }) => (on
   ? <path d="M15.724 4.22A4.313 4.313 0 0 0 12.192.814a4.269 4.269 0 0 0-3.622 1.13.837.837 0 0 1-1.14 0 4.272 4.272 0 0 0-6.21 5.855l5.916 7.05a1.128 1.128 0 0 0 1.727 0l5.916-7.05a4.228 4.228 0 0 0 .945-3.577z" />

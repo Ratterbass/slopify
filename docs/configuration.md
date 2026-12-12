@@ -24,6 +24,9 @@ Addresses (`PUBLIC_URL`, `LIDARR_URL`, `SLSKD_URL`, `SOULARR_URL`, `BRAIN_URL`):
 | `TRANSCODE_CACHE_GB` | `60` | HLS transcode cache cap; nightly trim drops oldest-used |
 | `SAVE_TO_LIBRARY` | `0` | `1` writes found lyrics and artwork into `MUSIC_DIR` (`.lrc` sidecars, `<album>/cover.jpg`, `<artist>/artist.jpg`) so they travel with your files. Needs the library writable by `PUID`; if it is not, the server says so and keeps them to itself |
 | `SONG_CACHE_GB` | `0` | Whole songs copied to cache before playing; `0` = off |
+| `OFFLINE_DOWNLOADS_ENABLED` | `1` | Allow authenticated clients to request the native offline download API. This is an instance-wide gate; it does not yet enforce a device's aggregate offline storage quota. |
+| `OFFLINE_MAX_DOWNLOAD_BYTES` | `0` | Maximum size of one original source track accepted by the offline download endpoint; `0` means no per-track size cap. This does not yet track aggregate device usage. |
+| `OFFLINE_DOWNLOAD_QUALITIES` | `original,aac-320,aac-160,aac-96` | Comma-separated allowed offline download qualities. User preferences may further restrict these qualities. |
 | `SCAN_ON_BOOT` | `1` | Full library walk at boot |
 | `SCAN_PAUSE_MS` | `0` | Pause between files during a scan (gentle on a NAS) |
 | `INCOMING_DIR` | (unset) | Ingest: new music lands here (SSD) and is moved to `NAS_DIR` |

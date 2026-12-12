@@ -100,13 +100,7 @@ struct TrackMenuBuilder {
             guard let main = account.saved?.main, let url = TrackMenu.shareURL(main: main, kind: kind, id: id) else { ToastCenter.shared.show(L("Could not copy the link")); return }
             ShareSheet.present(url: url, title: TrackMenu.shareTitle(title, by: by)); return
         }
-        Task {
-            do {
-                let result = try await account.api.createPublicShare(type: kind.rawValue, resourceId: id)
-                guard let url = URL(string: result.url) else { throw URLError(.badURL) }
-                ShareSheet.present(url: url, title: TrackMenu.shareTitle(title, by: by))
-            } catch { ToastCenter.shared.show(L("Could not create the share")) }
-        }
+        ShareOptionsPresenter.present(kind: kind.rawValue, id: id, title: title, by: by, account: account)
     }
 
     /// The shared playlists store, pointed at this account; library changes reach other devices.

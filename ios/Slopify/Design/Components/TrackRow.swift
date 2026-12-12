@@ -67,13 +67,21 @@ struct TrackRow: View {
                         .foregroundStyle(isCurrent ? theme.accentInk : theme.fg)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if let format = track.format, let label = DeliveredFormat.label(format) {
+                        QualityBadge(format: format, small: true)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(format.lossless == true ? theme.accent.opacity(0.12) : theme.fg.opacity(0.05), in: Capsule())
+                            .overlay(Capsule().stroke(format.lossless == true ? theme.accent.opacity(0.35) : theme.fgSub.opacity(0.35), lineWidth: 1))
+                            .accessibilityLabel("\(label), \(L("Available quality"))")
+                    }
                     if !isCurrent && player?.queue.contains(where: { $0.id == track.id }) == true {
                         Text(L("In queue"))
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(theme.fgSub)
+                            .foregroundStyle(theme.accentInk)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 4)
-                            .background(theme.fg(0.08), in: Capsule())
+                            .background(theme.accent.opacity(0.12), in: Capsule())
+                            .overlay(Capsule().stroke(theme.accent.opacity(0.35), lineWidth: 1))
                             .accessibilityLabel(L("In queue"))
                     }
                 }

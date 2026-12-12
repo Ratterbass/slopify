@@ -416,6 +416,14 @@ export const MIGRATIONS: string[] = [
   `,
   // 44: allow native OIDC callbacks without a browser cookie jar.
   `ALTER TABLE oidc_transactions ADD COLUMN native_device TEXT;`,
+  // 45: offline clients can upload idempotent, backdated play sessions. Keep
+  // the existing event rows and history API intact for older clients.
+  `ALTER TABLE play_events ADD COLUMN client_event_id TEXT;
+   ALTER TABLE play_events ADD COLUMN received_at INTEGER;
+   ALTER TABLE play_events ADD COLUMN scrobble_eligible INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE play_events ADD COLUMN metadata_json TEXT;
+   ALTER TABLE play_events ADD COLUMN context_id TEXT;
+   CREATE UNIQUE INDEX play_events_client_id ON play_events(user_id, client_event_id) WHERE client_event_id IS NOT NULL;`,
 ];
 
 export type DB = Database.Database;

@@ -17,6 +17,7 @@
 // set (likes, playlists, recent plays), and the cache is trimmed by age
 // above a size cap.
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -28,6 +29,7 @@ import { headOf, openBytes } from './heads.js';
 import type { SongCache } from './songcache.js';
 import { config } from './config.js';
 import { registerOffline } from './offline.js';
+import { registerNativeOffline } from './nativeOffline.js';
 import { formatOf } from './library.js';
 import { gainFor, measure, refreshAlbumLoudness, saveTrackLoudness, type GainMode } from './loudness.js';
 
@@ -338,11 +340,14 @@ const chunkOf = (q: any) => { const n = Number(q?.chunk) || 0; return n <= 0 ? 0
 
 // A file with byte ranges: speakers seek in originals, and a phone resumes a
 // whole-song download where a dead zone cut it off.
-function sendRanged(req: FastifyRequest, reply: FastifyReply, file: string, type: string, cache = 'private, max-age=3600', src?: Src, chunk = 0) {
+function sendRanged(req: FastifyRequest, reply: FastifyReply, file: string, type: string, cache = 'private, max-age=3600', src?: Src, chunk = 0, etag?: string) {
   const st = src ? { size: src.size } : fs.statSync(file);
   const open = (start: number, end: number) => (src ? openBytes(src.file, src.head, start, end, src.alt) : fs.createReadStream(file, { start, end }));
   reply.header('Accept-Ranges', 'bytes').header('Cache-Control', cache).type(type);
-  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (etag) reply.header('ETag', etag);
+  if (etag && req.headers['if-none-match'] === etag && !req.headers.range) return reply.code(304).send();
+  const range = (!req.headers['if-range'] || !etag || req.headers['if-range'] === etag)
+    ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '') : null;
   if (range) {
     let start = range[1] ? Number(range[1]) : 0, end = range[2] ? Number(range[2]) : st.size - 1;
     // Suffix longer than the file (bytes=-N, N > size): RFC 9110 says the
@@ -677,8 +682,10 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     const disposition = (name: string) => `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
     if (fmt === 'original' || !Object.hasOwn(DL, fmt)) {
       const ext = path.extname(t.path).toLowerCase();
-      reply.header('Content-Disposition', disposition(`${base}${ext}`)).header('Content-Length', src.size).type(MIME[ext] || 'application/octet-stream');
-      return reply.send(openBytes(src.file, src.head, 0, src.size - 1, src.alt));
+      let stamp = 0; try { stamp = fs.statSync(src.file).mtimeMs; } catch { /* use source metadata */ }
+      const etag = `"${crypto.createHash('sha256').update(`${id}|${t.path}|${stamp}|${src.size}`).digest('hex')}"`;
+      reply.header('Content-Disposition', disposition(`${base}${ext}`));
+      return sendRanged(req, reply, src.file, MIME[ext] || 'application/octet-stream', 'private, no-cache', src, 0, etag);
     }
     const d = DL[fmt];
     let slot: Slot; try { slot = await acquire('live', 15000); } catch { return reply.code(503).send({ error: 'busy' }); }
@@ -692,6 +699,7 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
   });
 
   registerOffline(app, db, cacheDir, srcOf);
+  registerNativeOffline(app, db, srcOf);
 
   // A phone pulls 40-60 segments per track in a burst: keep the HLS routes out
   // of the per-IP rate limit (which, behind nginx, is one bucket for everyone).
@@ -725,7 +733,13 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     if (profile === 'original') {
       const src = await srcOf(id);
       if (!src) return reply.code(404).send({ error: 'no such track' });
-      return sendRanged(req, reply, src.file, MIME[path.extname(src.name).toLowerCase()] || 'application/octet-stream', 'private, max-age=3600', src);
+      const meta = db.prepare('SELECT path, title, artist FROM tracks WHERE id=?').get(id) as any;
+      const ext = path.extname(src.name).toLowerCase();
+      const safe = (x: string) => String(x || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
+      let stamp = 0; try { stamp = fs.statSync(src.file).mtimeMs; } catch { /* fallback */ }
+      const etag = `"${crypto.createHash('sha256').update(`${id}|${meta?.path}|${stamp}|${src.size}`).digest('hex')}"`;
+      reply.header('Content-Disposition', `attachment; filename="${safe(`${meta?.artist} - ${meta?.title}`)}${ext}"`);
+      return sendRanged(req, reply, src.file, MIME[ext] || 'application/octet-stream', 'private, no-cache', src, 0, etag);
     }
     const norm = normOf(req.query);
     if (norm && PROFILES[profile]) profile = variantFor(id, profile, norm);
@@ -745,7 +759,11 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
         out = await joinSegments(dir);
       } catch (e: any) { log(`whole ${id}:${profile}: ${e.message}`); return reply.code(503).send({ error: e instanceof Busy ? 'busy' : 'transcode failed' }); }
     }
-    return sendRanged(req, reply, out, 'audio/mp4', 'private, max-age=86400, immutable');
+    const meta = db.prepare('SELECT title, artist FROM tracks WHERE id=?').get(id) as any;
+    const safe = (x: string) => String(x || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const st = fs.statSync(out), etag = `"${crypto.createHash('sha256').update(`${id}|${profile}|${String((req.query as any).norm || '')}|${st.mtimeMs}|${st.size}`).digest('hex')}"`;
+    reply.header('Content-Disposition', `attachment; filename="${safe(`${meta?.artist} - ${meta?.title}`)}.m4a"`);
+    return sendRanged(req, reply, out, 'audio/mp4', 'private, no-cache', undefined, 0, etag);
   });
 
   // Public share playback uses the same AAC transcode/cache as signed-in

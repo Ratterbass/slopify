@@ -17,6 +17,7 @@ final class CommandCodecTests: XCTestCase {
             (.play(trackIds: ["a", "b"], index: 1, ctx: nil, startAt: nil), "play"),
             (.transfer(transfer), "transfer"),
             (.enqueue(trackIds: ["x"]), "enqueue"),
+            (.playNext(trackIds: ["x", "y"], entryIds: ["entry-1", "entry-2"]), "playNext"),
             (.queueRemove(index: 4), "queueRemove"),
             (.queueMove(from: 1, to: 3), "queueMove"),
             (.queueClear, "queueClear"),

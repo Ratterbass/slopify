@@ -56,14 +56,15 @@ struct QueueItem: Codable, Hashable, Sendable {
     var AlbumArtists: [NameId]?
     var UserData: Favorite?
     var _queued: Bool?
+    var _entryId: String?
     var _gain: Gain?
 
-    init(_ t: Track, queued: Bool = false, liked: Bool = false) {
+    init(_ t: Track, queued: Bool = false, liked: Bool = false, entryId: String? = nil) {
         Id = t.id; Name = t.title; Artists = t.artists; AlbumArtist = t.albumArtist; Album = t.album
         AlbumId = t.albumId; RunTimeTicks = Int64(t.durationMs) * 10_000
         ArtistItems = t.artistCredits.map { NameId(Id: $0.id, Name: $0.name) }
         AlbumArtists = [NameId(Id: t.artistIds.first, Name: t.albumArtist)]
-        UserData = Favorite(IsFavorite: liked); _queued = queued; _gain = t.gain
+        UserData = Favorite(IsFavorite: liked); _queued = queued; _entryId = entryId; _gain = t.gain
     }
 }
 
@@ -100,8 +101,10 @@ enum Command: Hashable, Sendable {
     case play(trackIds: [String], index: Int, ctx: String?, startAt: Double?)
     case transfer(Transfer)
     case enqueue(trackIds: [String])
+    case playNext(trackIds: [String], entryIds: [String]? = nil)
     case queueRemove(index: Int)
     case queueMove(from: Int, to: Int)
+    case queuePlayNext(index: Int, entryId: String? = nil)
     case queueClear
     case skipTo(index: Int)
     case toggle
@@ -129,7 +132,7 @@ enum Command: Hashable, Sendable {
 }
 
 extension Command: Codable {
-    private enum K: String, CodingKey { case action, trackIds, index, ctx, startAt, from, to, playing, pos, level, step, mode, itemId, liked }
+    private enum K: String, CodingKey { case action, trackIds, entryIds, index, entryId, ctx, startAt, from, to, playing, pos, level, step, mode, itemId, liked }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
@@ -139,8 +142,10 @@ extension Command: Codable {
                                   ctx: try c.decodeIfPresent(String.self, forKey: .ctx), startAt: try c.decodeIfPresent(Double.self, forKey: .startAt))
         case "transfer": self = .transfer(try Transfer(from: decoder))
         case "enqueue": self = .enqueue(trackIds: try c.decode([String].self, forKey: .trackIds))
+        case "playNext": self = .playNext(trackIds: try c.decode([String].self, forKey: .trackIds), entryIds: try c.decodeIfPresent([String].self, forKey: .entryIds))
         case "queueRemove": self = .queueRemove(index: try c.decode(Int.self, forKey: .index))
         case "queueMove": self = .queueMove(from: try c.decode(Int.self, forKey: .from), to: try c.decode(Int.self, forKey: .to))
+        case "queuePlayNext": self = .queuePlayNext(index: try c.decode(Int.self, forKey: .index), entryId: try c.decodeIfPresent(String.self, forKey: .entryId))
         case "queueClear": self = .queueClear
         case "skipTo": self = .skipTo(index: try c.decode(Int.self, forKey: .index))
         case "toggle": self = .toggle
@@ -166,8 +171,10 @@ extension Command: Codable {
             try c.encodeIfPresent(ctx, forKey: .ctx); try c.encodeIfPresent(s, forKey: .startAt)
         case let .transfer(t): try t.encode(to: encoder); try c.encode("transfer", forKey: .action)
         case let .enqueue(ids): try c.encode("enqueue", forKey: .action); try c.encode(ids, forKey: .trackIds)
+        case let .playNext(ids, entryIds): try c.encode("playNext", forKey: .action); try c.encode(ids, forKey: .trackIds); try c.encodeIfPresent(entryIds, forKey: .entryIds)
         case let .queueRemove(i): try c.encode("queueRemove", forKey: .action); try c.encode(i, forKey: .index)
         case let .queueMove(f, t): try c.encode("queueMove", forKey: .action); try c.encode(f, forKey: .from); try c.encode(t, forKey: .to)
+        case let .queuePlayNext(i, entryId): try c.encode("queuePlayNext", forKey: .action); try c.encode(i, forKey: .index); try c.encodeIfPresent(entryId, forKey: .entryId)
         case .queueClear: try c.encode("queueClear", forKey: .action)
         case let .skipTo(i): try c.encode("skipTo", forKey: .action); try c.encode(i, forKey: .index)
         case .toggle: try c.encode("toggle", forKey: .action)

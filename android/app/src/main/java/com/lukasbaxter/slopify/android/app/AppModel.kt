@@ -156,6 +156,7 @@ class AppModel(
         }
         account.refreshAfterSignIn()
         offline.attach(account.saved.value?.main, account.user.value?.id)
+        offline.resumeDownloads(account.api, account.prefs.value)
         offline.flushPlays(account.api)
         // The user is known for sure once the session is refreshed.
         library.attach(account.api, account.user.value?.id)

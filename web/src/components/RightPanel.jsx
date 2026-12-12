@@ -49,9 +49,9 @@ function QueueRow({ track, jf, active, onPlay, onSwipeAction, onOpenArtist, onOp
   // it at once, so closes in the first half second are ignored.
   const openedAt = useRef(0);
   const swipe = useRef(null), rowRef = useRef(null), blockClick = useRef(false);
-  const swipeStart = (e) => { if (!phone || e.pointerType !== 'touch' || e.clientX < 20 || e.target.closest?.('.qrow-handle,button,.ctxmenu')) return; swipe.current = { x: e.clientX, y: e.clientY, at: performance.now(), axis: null }; };
+  const swipeStart = (e) => { if (!phone || e.pointerType !== 'touch' || e.clientX < 20 || e.target.closest?.('.qrow-handle,.qrow-more,.ctxmenu')) return; swipe.current = { x: e.clientX, y: e.clientY, at: performance.now(), axis: null }; };
   const swipeMove = (e) => { const s = swipe.current, row = rowRef.current; if (!s || !row) return; const dx = e.clientX - s.x, dy = e.clientY - s.y; if (!s.axis && Math.max(Math.abs(dx), Math.abs(dy)) > 8) s.axis = Math.abs(dx) > Math.abs(dy) * 1.25 ? 'x' : 'y'; if (s.axis !== 'x') { if (s.axis === 'y') swipe.current = null; return; } try { row.setPointerCapture(e.pointerId); } catch {} row.style.setProperty('--swipe-x', `${Math.max(-row.clientWidth * .55, Math.min(row.clientWidth * .55, dx))}px`); row.dataset.swipeAction = dx < 0 ? 'remove' : 'play-next'; row.dataset.swiping = 'true'; };
-  const swipeEnd = (e) => { const s = swipe.current, row = rowRef.current; swipe.current = null; if (!s || !row || s.axis !== 'x') return; const dx = e.clientX - s.x, dt = Math.max(1, performance.now() - s.at); const action = dx < 0 ? 'remove' : 'play_next'; const commit = Math.abs(dx) >= row.clientWidth * .38 || (Math.abs(dx) > 48 && Math.abs(dx) / dt > .65); row.dataset.swiping = 'false'; delete row.dataset.swipeAction; row.style.removeProperty('--swipe-x'); if (commit) { blockClick.current = true; setTimeout(() => { blockClick.current = false; }, 350); if (navigator.vibrate) navigator.vibrate(12); onSwipeAction?.(action, track); } };
+  const swipeEnd = (e) => { const s = swipe.current, row = rowRef.current; swipe.current = null; if (!s || !row || s.axis !== 'x') return; const dx = e.clientX - s.x; const action = dx < 0 ? 'remove' : 'play_next'; const commit = Math.abs(dx) >= row.clientWidth * .42; row.dataset.swiping = 'false'; delete row.dataset.swipeAction; row.style.removeProperty('--swipe-x'); if (commit) { blockClick.current = true; setTimeout(() => { blockClick.current = false; }, 350); if (navigator.vibrate) navigator.vibrate(12); onSwipeAction?.(action, track); } };
   const closeMenu = () => { if (Date.now() - openedAt.current < 500) return; slideOut('.ctxmenu-fixed', () => setMenu(null)); };
   const openMenu = (at) => { openedAt.current = Date.now(); setMenu(at); };
   const header = { image: art, title: track.Name, sub: artists.map((a) => a.Name).join(', ') || track.AlbumArtist || '' };
@@ -66,13 +66,13 @@ function QueueRow({ track, jf, active, onPlay, onSwipeAction, onOpenArtist, onOp
       draggable={draggable}
       onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd}
       onContextMenu={menuItems ? (e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); } : undefined}
-      onDoubleClick={onPlay}
+      onDoubleClick={phone ? undefined : onPlay}
       tabIndex={0}
       role="group"
       aria-label={track.Name}
       onKeyDown={(e) => { if (e.key === 'Enter' && !e.target.closest?.('button,[role="button"]')) { e.preventDefault(); onPlay?.(); } }}
       onClick={(e) => {
-        if (!phone || blockClick.current || e.target.closest?.('button,[role="button"],.ctxmenu')) return;
+        if (!phone || blockClick.current || e.target.closest?.('.qrow-handle,.qrow-more,.ctxmenu')) return;
         const now = performance.now(), previous = rowRef.current?._lastTapAt || 0;
         rowRef.current._lastTapAt = now;
         if (now - previous < 320) { rowRef.current._lastTapAt = 0; onPlay?.(); }
@@ -81,13 +81,13 @@ function QueueRow({ track, jf, active, onPlay, onSwipeAction, onOpenArtist, onOp
       onClickCapture={(e) => { if (blockClick.current) { e.preventDefault(); e.stopPropagation(); } }}
     >
       {phone && <><span className="qrow-swipe-reveal qrow-swipe-remove" aria-hidden="true"><b>×</b><small>{t('Remove')}</small></span><span className="qrow-swipe-reveal qrow-swipe-next" aria-hidden="true"><b>▶</b><small>{t('Play next')}</small></span></>}
-      <button className="qrow-art" onClick={onPlay} title={t('Play')}>
+      <button className="qrow-art" onClick={phone ? undefined : onPlay} title={t('Play')}>
         {art ? <img src={art} alt="" loading="lazy" draggable={false} /> : <div className="ph" />}
         <span className="qrow-play"><PlayGlyph size={14} /></span>
       </button>
       <span className="qrow-text">
-        <span className="qrow-title" role="button" onClick={() => track.AlbumId && onOpenAlbum?.(track.AlbumId)}>{track._rec && <svg className="qrow-rec" viewBox="0 0 16 16" width="12" height="12" aria-label={t('Smart shuffle')}><path fill="currentColor" d="M8 0l1.6 4.8L14.4 6.4 9.6 8 8 12.8 6.4 8 1.6 6.4l4.8-1.6zM13 10l.8 2.2L16 13l-2.2.8L13 16l-.8-2.2L10 13l2.2-.8z" /></svg>}{track.Name}</span>
-        <span className="qrow-sub"><ArtistLinks artists={artists} fallback={track.AlbumArtist || ''} onOpen={onOpenArtist} className="rowlink" /></span>
+        <span className="qrow-title" role={phone ? undefined : 'button'} onClick={phone ? undefined : () => track.AlbumId && onOpenAlbum?.(track.AlbumId)}>{track._rec && <svg className="qrow-rec" viewBox="0 0 16 16" width="12" height="12" aria-label={t('Smart shuffle')}><path fill="currentColor" d="M8 0l1.6 4.8L14.4 6.4 9.6 8 8 12.8 6.4 8 1.6 6.4l4.8-1.6zM13 10l.8 2.2L16 13l-2.2.8L13 16l-.8-2.2L10 13l2.2-.8z" /></svg>}{track.Name}</span>
+        <span className="qrow-sub"><ArtistLinks artists={artists} fallback={track.AlbumArtist || ''} onOpen={phone ? undefined : onOpenArtist} className="rowlink" /></span>
       </span>
       {/* Phone rows open their sheet on a long-press (Spotify); the ⋯ is desktop only. */}
       {menuItems && !phone && (

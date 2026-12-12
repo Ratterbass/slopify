@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// A finished song download: where the file landed and its size.
 struct OfflineFetched: Sendable, Equatable {
@@ -14,7 +15,7 @@ enum OfflineFetchError: Error, Equatable {
 /// Fetches one file to `base` + the extension the server names (`.flac`, `.m4a`...). The
 /// store does not care how; the app uses a background URLSession, tests a stubbed one.
 protocol OfflineTransport: AnyObject {
-    @MainActor func fetch(_ url: URL, to base: URL) async throws -> OfflineFetched
+    @MainActor func fetch(_ url: URL, to base: URL, token: String?) async throws -> OfflineFetched
     @MainActor func cancelAll()
 }
 
@@ -49,7 +50,9 @@ enum OfflineFileNaming {
         try fm.createDirectory(at: base.deletingLastPathComponent(), withIntermediateDirectories: true)
         removeAll(base: base)
         try fm.moveItem(at: tmp, to: dest)
+        try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: dest.path)
         let size = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.int64Value ?? 0
+        if let hash = sha256(dest) { try? Data(hash.utf8).write(to: base.appendingPathExtension("sha256"), options: .atomic) }
         return OfflineFetched(file: dest, bytes: size)
     }
 
@@ -63,6 +66,14 @@ enum OfflineFileNaming {
     static func removeAll(base: URL) {
         for u in existing(base: base) { try? FileManager.default.removeItem(at: u) }
     }
+
+    private static func sha256(_ file: URL) -> String? {
+        guard let input = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? input.close() }
+        var hasher = SHA256()
+        while let data = try? input.read(upToCount: 1024 * 1024), !data.isEmpty { hasher.update(data: data) }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 /// Plain URLSession downloads (tests, and anything that does not need the background).
@@ -72,10 +83,12 @@ final class OfflineSessionTransport: OfflineTransport {
 
     init(session: URLSession) { self.session = session }
 
-    @MainActor func fetch(_ url: URL, to base: URL) async throws -> OfflineFetched {
+    @MainActor func fetch(_ url: URL, to base: URL, token: String?) async throws -> OfflineFetched {
         let session = session
         let task = Task.detached { () throws -> OfflineFetched in
-            let (tmp, resp) = try await session.download(for: URLRequest(url: url))
+            var request = URLRequest(url: url)
+            if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            let (tmp, resp) = try await session.download(for: request)
             return try OfflineFileNaming.place(tmp, base: base, response: resp)
         }
         tasks.append(task)
@@ -110,7 +123,7 @@ final class OfflineBackgroundTransport: NSObject, OfflineTransport, URLSessionDo
         return s
     }
 
-    @MainActor func fetch(_ url: URL, to base: URL) async throws -> OfflineFetched {
+    @MainActor func fetch(_ url: URL, to base: URL, token: String?) async throws -> OfflineFetched {
         let key = base.path
         let session = session
         let running = await session.allTasks.first { $0.taskDescription == key && $0.state == .running }
@@ -121,7 +134,9 @@ final class OfflineBackgroundTransport: NSObject, OfflineTransport, URLSessionDo
                 waiting[key] = c
                 lock.unlock()
                 if running == nil {
-                    let t = session.downloadTask(with: url)
+                    var request = URLRequest(url: url)
+                    if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                    let t = session.downloadTask(with: request)
                     t.taskDescription = key
                     t.resume()
                 }

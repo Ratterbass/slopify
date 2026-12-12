@@ -15,11 +15,12 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 import java.security.MessageDigest
 
 /** Account-scoped offline audio. Network playback is deliberately not retained implicitly. */
 class OfflineStore(private val root: File) {
-    @Serializable data class Entry(val track: Track, val quality: String, val norm: String?, val file: String)
+    @Serializable data class Entry(val track: Track, val quality: String, val norm: String?, val file: String, val bytes: Long = 0, val sha256: String? = null, val etag: String? = null)
     @Serializable data class Collection(val id: String, val name: String, val kind: String, val trackIds: List<String>)
     @Serializable data class Play(val id: String, val at: Double)
     @Serializable data class Index(val entries: Map<String, Entry> = emptyMap(), val collections: List<Collection> = emptyList(), val plays: List<Play> = emptyList())
@@ -59,6 +60,14 @@ class OfflineStore(private val root: File) {
         val profile = mapOf("high" to "aac-320", "normal" to "aac-160", "low" to "aac-96")[quality]
         val normalize = prefs["normalize"].asBool() != false
         val norm = if (profile != null && normalize) if (kind == "album") "album" else "track" else null
+        synchronized(this) {
+            val savedCollection = Collection(id, name, kind, deduped.map { it.id })
+            index = index.copy(
+                collections = listOf(savedCollection) + index.collections.filterNot { it.id == id },
+                entries = index.entries + deduped.associate { track -> track.id to (index.entries[track.id]?.takeIf { old -> old.quality == quality && old.norm == norm && old.file.isNotEmpty() && File(dir, old.file).isFile } ?: Entry(track, quality, norm, "")) },
+            )
+            persist()
+        }
         mutableState.value = Snapshot(index.entries.keys, id, 0, deduped.size)
         try {
             for ((n, track) in deduped.withIndex()) {
@@ -67,31 +76,76 @@ class OfflineStore(private val root: File) {
                     mutableState.value = Snapshot(index.entries.keys, id, n + 1, deduped.size)
                     continue
                 }
-                val target = File(dir, "${key(track.id)}.${if (profile == null) "audio" else "m4a"}")
-                val temp = File(dir, target.name + ".part")
-                val url = if (profile == null) api.downloadUrl(track.id) else api.wholeFileUrl(track.id, profile, norm)
-                withContext(Dispatchers.IO) {
-                    val request = okhttp3.Request.Builder().url(url).header("Accept", "*/*").build()
+                val base = key("${track.id}|$quality|${norm ?: "none"}")
+                val temp = File(dir, "$base.part")
+                val url = api.offlineDownloadUrl(track.id, profile ?: "original", norm)
+                val result = withContext(Dispatchers.IO) {
+                    val offset = temp.length()
+                    val builder = okhttp3.Request.Builder().url(url).header("Accept", "*/*")
+                    api.token?.let { builder.header("Authorization", "Bearer $it") }
+                    if (offset > 0) {
+                        builder.header("Range", "bytes=$offset-")
+                        temp.resolveSibling(temp.name + ".etag").takeIf { it.isFile }?.readText()?.takeIf { it.isNotBlank() }?.let { builder.header("If-Range", it) }
+                    }
+                    val request = builder.build()
                     api.http.newCall(request).execute().use { response ->
+                        if (response.code == 416) { temp.delete(); error("Resume range is no longer valid") }
                         if (!response.isSuccessful) error("Download failed (${response.code})")
                         val body = response.body ?: error("Empty download")
-                        temp.outputStream().use { out -> body.byteStream().copyTo(out) }
+                        if (offset > 0 && response.code == 200) temp.delete()
+                        val append = offset > 0 && response.code == 206
+                        val outFile = temp
+                        response.header("ETag")?.let { outFile.resolveSibling(outFile.name + ".etag").writeText(it) }
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        if (append) outFile.inputStream().use { prior ->
+                            val priorBytes = ByteArray(64 * 1024)
+                            while (true) { val n = prior.read(priorBytes); if (n < 0) break; digest.update(priorBytes, 0, n) }
+                        }
+                        var count = if (append) offset else 0L
+                        body.byteStream().use { input -> FileOutputStream(outFile, append).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                output.write(buffer, 0, n); digest.update(buffer, 0, n); count += n
+                            }
+                        } }
+                        val expected = response.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: body.contentLength().takeIf { it >= 0 }?.let { it + if (append) offset else 0L }
+                        if (expected != null && count != expected) error("Incomplete download")
+                        val ext = when (response.header("Content-Type")?.substringBefore(';')?.lowercase()) {
+                            "audio/flac", "audio/x-flac" -> "flac"
+                            "audio/mpeg", "audio/mp3" -> "mp3"
+                            "audio/wav", "audio/x-wav", "audio/wave" -> "wav"
+                            "audio/aiff", "audio/x-aiff" -> "aiff"
+                            "audio/aac", "audio/aacp" -> "aac"
+                            else -> if (profile == null) "m4a" else "m4a"
+                        }
+                        val target = File(dir, "$base.$ext")
+                        if (target.exists()) target.delete()
+                        if (!temp.renameTo(target)) error("Could not save downloaded song")
+                        target.resolveSibling(target.name + ".etag").delete()
+                        Triple(target, count, digest.digest().joinToString("") { "%02x".format(it) })
                     }
-                    if (!temp.renameTo(target)) error("Could not save downloaded song")
                 }
                 synchronized(this) {
-                    index = index.copy(entries = index.entries + (track.id to Entry(track, quality, norm, target.name)))
+                    val previous = index.entries[track.id]?.file
+                    index = index.copy(entries = index.entries + (track.id to Entry(track, quality, norm, result.first.name, result.second, result.third, null)))
                     persist()
+                    if (!previous.isNullOrEmpty() && previous != result.first.name) File(dir, previous).delete()
                 }
                 mutableState.value = Snapshot(index.entries.keys, id, n + 1, deduped.size)
             }
-            synchronized(this) {
-                val old = index.collections.filterNot { it.id == id }
-                index = index.copy(collections = listOf(Collection(id, name, kind, deduped.map { it.id })) + old)
-                persist()
-            }
+            synchronized(this) { persist() }
         } finally {
             mutableState.value = Snapshot(index.entries.keys, total = index.entries.size, completed = index.entries.size)
+        }
+    }
+
+    suspend fun resumeDownloads(api: ApiClient, prefs: Map<String, kotlinx.serialization.json.JsonElement>) {
+        val pending = synchronized(this) { index.collections.filter { c -> c.trackIds.any { index.entries[it]?.file.isNullOrEmpty() } } }
+        for (collection in pending) {
+            val tracks = synchronized(this) { collection.trackIds.mapNotNull { index.entries[it]?.track } }
+            if (tracks.isNotEmpty()) runCatching { save(api, collection.id, collection.name, collection.kind, tracks, prefs) }
         }
     }
 
@@ -99,14 +153,14 @@ class OfflineStore(private val root: File) {
         val kept = index.collections.filterNot { it.id == id }
         val retainedIds = kept.flatMap { it.trackIds }.toSet()
         val removed = index.entries.filterKeys { it !in retainedIds }
-        removed.values.forEach { File(scopeDir ?: return, it.file).delete() }
+        removed.values.forEach { if (it.file.isNotEmpty()) File(scopeDir ?: return, it.file).delete() }
         index = index.copy(entries = index.entries - removed.keys, collections = kept)
         persist()
         mutableState.value = Snapshot(index.entries.keys, total = index.entries.size, completed = index.entries.size)
     }
 
     @Synchronized fun removeTrack(id: String) {
-        index.entries[id]?.let { File(scopeDir ?: return, it.file).delete() }
+        index.entries[id]?.takeIf { it.file.isNotEmpty() }?.let { File(scopeDir ?: return, it.file).delete() }
         index = index.copy(entries = index.entries - id, collections = index.collections.map { it.copy(trackIds = it.trackIds - id) })
         persist()
         mutableState.value = Snapshot(index.entries.keys, total = index.entries.size, completed = index.entries.size)
@@ -131,7 +185,18 @@ class OfflineStore(private val root: File) {
     }
 
     private fun load(): Index = try { File(scopeDir, "index.json").takeIf { it.isFile }?.readText()?.let { json.decodeFromString<Index>(it) } ?: Index() } catch (_: Exception) { Index() }
-    private fun persist() { scopeDir?.let { File(it, "index.json").writeText(json.encodeToString(index)) } }
+    private fun persist() {
+        scopeDir?.let { dir ->
+            val target = File(dir, "index.json")
+            val temp = File(dir, "index.json.tmp")
+            temp.writeText(json.encodeToString(index))
+            try {
+                java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: Exception) {
+                java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
     private fun key(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
     companion object { const val MAX_TRACKS = 2_000 }

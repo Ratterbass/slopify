@@ -215,8 +215,10 @@ final class Player {
 
     func playNext(_ tracks: [Track]) {
         guard !tracks.isEmpty else { return }
-        // The protocol has no "play next": the closest command is enqueue.
-        if let target = mirrorTarget { link?.send(.enqueue(trackIds: tracks.map(\.id)), to: target); return }
+        if let target = mirrorTarget {
+            link?.send(.playNext(trackIds: tracks.map(\.id), entryIds: tracks.map { _ in UUID().uuidString }), to: target)
+            return
+        }
         mutate { _ = $0.insertNext(tracks) }
         afterQueueEdit()
     }
@@ -295,7 +297,7 @@ final class Player {
         if let target = mirrorTarget {
             let current = model.index
             guard index > current, index != current + 1 else { return }
-            link?.send(.queueMove(from: index, to: current + 1), to: target)
+            link?.send(.queuePlayNext(index: index, entryId: mirrorRQ?.indices.contains(index) == true ? mirrorRQ?[index]._entryId : nil), to: target)
             return
         }
         if mutate({ $0.moveToNext(at: index) }) { afterQueueEdit() }
@@ -470,7 +472,7 @@ final class Player {
             if !model.isEmpty, loadedId != nil { return }
             if !model.isEmpty, savedAt >= at { return }
         }
-        var rows = items.map { QueueEntry(track: trackCache[$0.Id] ?? Track(item: $0), queued: $0._queued ?? false) }
+        var rows = items.map { QueueEntry(track: trackCache[$0.Id] ?? Track(item: $0), queued: $0._queued ?? false, entryId: $0._entryId ?? UUID().uuidString) }
         var i = SessionReports.queueIndex(np, in: items) ?? items.firstIndex { $0.Id == np.itemId } ?? -1
         if i < 0 { rows = [QueueEntry(track: Track(nowPlaying: np))]; i = 0 }
         mutate { q in
@@ -536,7 +538,7 @@ final class Player {
         guard let np else { leaveMirror(); return }
         let t = SessionReports.takeOver(np, queue: rq)
         let rows: [QueueEntry] = t.ids.count == rq.count && !rq.isEmpty
-            ? rq.map { QueueEntry(track: trackCache[$0.Id] ?? Track(item: $0), queued: $0._queued ?? false) }
+            ? rq.map { QueueEntry(track: trackCache[$0.Id] ?? Track(item: $0), queued: $0._queued ?? false, entryId: $0._entryId ?? UUID().uuidString) }
             : [QueueEntry(track: trackCache[np.itemId] ?? Track(nowPlaying: np))]
         let from = link.playhead(np)
         leaveMirror()
@@ -576,8 +578,19 @@ final class Player {
                 let tracks = await self.fetch(ids)
                 if !tracks.isEmpty { self.localAdd(tracks) }
             }
+        case let .playNext(ids, entryIds):
+            lastTask = Task { [weak self] in
+                guard let self else { return }
+                let tracks = await self.fetch(ids)
+                guard !tracks.isEmpty else { return }
+                self.mutate { _ = $0.insertNext(tracks, entryIds: entryIds) }
+                self.afterQueueEdit()
+            }
         case let .queueRemove(i): if mutate({ $0.remove(at: i) }) { afterQueueEdit() }
         case let .queueMove(f, t): if mutate({ $0.move(from: f, to: t) }) { afterQueueEdit() }
+        case let .queuePlayNext(i, entryId):
+            let from = entryId.flatMap { id in model.entries.firstIndex { $0.entryId == id } } ?? (entryId == nil ? i : -1)
+            if from >= 0, mutate({ $0.moveToNext(at: from) }) { afterQueueEdit() }
         case .queueClear: mutate { $0.clearQueued() }; afterQueueEdit()
         case let .skipTo(i): skipLocal(i, debounce: true)
         case .toggle: localSetPlaying(!isPlaying)
@@ -1045,7 +1058,7 @@ final class Player {
     private func publishQueueIfNeeded() {
         guard let link, isReporter(), publishedVersion != modelVersion else { return }
         publishedVersion = modelVersion
-        link.publishQueue(model.entries.map { QueueItem($0.track, queued: $0.queued, liked: liked($0.track.id)) })
+        link.publishQueue(model.entries.map { QueueItem($0.track, queued: $0.queued, liked: liked($0.track.id), entryId: $0.entryId) })
     }
 
     private func newListen(_ id: String) {

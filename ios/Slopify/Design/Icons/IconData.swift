@@ -133,9 +133,8 @@ extension Icon {
                 IconElement(d: "M3.25 6.5a.75.75 0 0 1 .75.75 4 4 0 0 0 8 0 .75.75 0 0 1 1.5 0 5.5 5.5 0 0 1-4.75 5.45V14.5h-1.5v-1.8A5.5 5.5 0 0 1 2.5 7.25a.75.75 0 0 1 .75-.75z", fill: .current),
             ])
         case .share: // menu, 16
-            return IconSpec(viewBox: 16, elements: [
-                IconElement(d: "M1 5.75A.75.75 0 0 1 1.75 5H4v1.5H2.5v8h11v-8H12V5h2.25a.75.75 0 0 1 .75.75v9.5a.75.75 0 0 1-.75.75H1.75a.75.75 0 0 1-.75-.75v-9.5z", fill: .current),
-                IconElement(d: "M8 9.013a.75.75 0 0 1-.75-.75V2.812L5.23 4.83a.75.75 0 1 1-1.06-1.06L8 .94l3.83 2.83a.75.75 0 1 1-1.06 1.06L8.75 2.812v5.451a.75.75 0 0 1-.75.75z", fill: .current),
+            return IconSpec(viewBox: 24, elements: [
+                IconElement(d: "M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z", fill: .current),
             ])
         case .follow: // menu
             return IconSpec(viewBox: 16, elements: [
@@ -185,8 +184,7 @@ extension Icon {
             ])
         case .share24: // now playing
             return IconSpec(viewBox: 24, elements: [
-                IconElement(d: "M12 2.25 7.47 6.78l1.06 1.06 2.72-2.72V15h1.5V5.12l2.72 2.72 1.06-1.06L12 2.25z", fill: .current),
-                IconElement(d: "M4.5 10.5h4V12h-2.5v8.25h12V12h-2.5v-1.5h4v11.25h-15V10.5z", fill: .current),
+                IconElement(d: "M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z", fill: .current),
             ])
         case .queue24: // now playing bottom row
             return IconSpec(viewBox: 24, elements: [
@@ -206,9 +204,8 @@ extension Icon {
                 IconElement(d: "M14 9.8A6 6 0 0 1 6.2 2 6 6 0 1 0 14 9.8z", fill: nil, stroke: .current, lineWidth: 1.5, join: .round),
             ])
         case .share16: // now playing ⋯ sheet share (G16.share)
-            return IconSpec(viewBox: 16, elements: [
-                IconElement(d: "M8 1.5 5 4.5l1.06 1.06L7.25 4.37V10h1.5V4.37l1.19 1.19L11 4.5 8 1.5z", fill: .current),
-                IconElement(d: "M3 7h3v1.5H4.5v5h7v-5H10V7h3v8H3V7z", fill: .current),
+            return IconSpec(viewBox: 24, elements: [
+                IconElement(d: "M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z", fill: .current),
             ])
         case .modeAlbum: // now playing mode
             return IconSpec(viewBox: 24, elements: [

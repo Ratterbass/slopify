@@ -30,10 +30,10 @@ export function registerKoito(app: FastifyInstance, db: DB, fetcher: typeof fetc
     save.run(uid(req), token); return status(uid(req));
   });
   app.delete('/api/koito', auth, async (req: any) => { remove.run(uid(req)); return status(uid(req)); });
-  async function submit(userId: string, track: Track, listenedAt: number) {
+  async function submit(userId: string, track: Track, listenedAt: number, imported = false) {
     const token = tokenFor(userId);
     if (!endpoint || !token || !track.artist || !track.title || track.durationMs <= 30000) return;
-    const body = { listen_type: 'single', payload: [{ listened_at: Math.floor(listenedAt / 1000), track_metadata: {
+    const body = { listen_type: imported ? 'import' : 'single', payload: [{ listened_at: Math.floor(listenedAt / 1000), track_metadata: {
       artist_name: track.artist, track_name: track.title, ...(track.album ? { release_name: track.album } : {}),
       additional_info: { duration_ms: track.durationMs, media_player: 'Slopify', submission_client: 'Slopify' },
     } }] };

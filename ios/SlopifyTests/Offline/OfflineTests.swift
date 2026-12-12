@@ -7,6 +7,7 @@ final class OfflineStubProtocol: URLProtocol {
     nonisolated(unsafe) static var failing: Set<String> = []
     nonisolated(unsafe) static var unreachable: Set<String> = []
     nonisolated(unsafe) static var requests: [String] = []
+    nonisolated(unsafe) static var bearerRequests = 0
     private static let lock = NSLock()
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -14,8 +15,8 @@ final class OfflineStubProtocol: URLProtocol {
     override func startLoading() {
         let url = request.url!
         let parts = url.path.split(separator: "/").map(String.init)   // api, stream|download, id, ...
-        let id = parts.count > 2 ? parts[2] : ""
-        Self.lock.lock(); Self.requests.append(url.path + "?" + (url.query ?? "")); let fail = Self.failing.contains(id); let down = Self.unreachable.contains(id); Self.lock.unlock()
+        let id = parts.count > 4 && parts[1] == "offline" ? parts[3] : parts.count > 2 ? parts[2] : ""
+        Self.lock.lock(); Self.requests.append(url.path + "?" + (url.query ?? "")); if request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer ") == true { Self.bearerRequests += 1 }; let fail = Self.failing.contains(id); let down = Self.unreachable.contains(id); Self.lock.unlock()
         if down { client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)); return }
         if url.path == "/api/plays" {
             let r = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
@@ -24,7 +25,7 @@ final class OfflineStubProtocol: URLProtocol {
             client?.urlProtocolDidFinishLoading(self)
             return
         }
-        let original = parts.count > 1 && parts[1] == "download"
+        let original = (parts.count > 1 && parts[1] == "download") || url.path.hasPrefix("/api/offline/tracks/") && url.path.hasSuffix("/download") && (url.query ?? "").contains("quality=original")
         let headers = fail ? ["Content-Type": "application/json"]
             : original ? ["Content-Type": "audio/flac", "Content-Disposition": "attachment; filename=\"A - \(id).flac\""]
             : ["Content-Type": "audio/mp4"]
@@ -35,7 +36,7 @@ final class OfflineStubProtocol: URLProtocol {
     }
     override func stopLoading() {}
 
-    static func reset() { lock.lock(); failing = []; unreachable = []; requests = []; lock.unlock() }
+    static func reset() { lock.lock(); failing = []; unreachable = []; requests = []; bearerRequests = 0; lock.unlock() }
     static var seen: [String] { lock.lock(); defer { lock.unlock() }; return requests }
 }
 
@@ -167,7 +168,8 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(finished, OfflineProgress(id: "p1", name: "Mix", done: 3, total: 3, failed: 0))
         XCTAssertEqual(store.downloaded, ["a", "b", "c"])
         XCTAssertEqual(store.glyph("p1", pageTotal: 3), .done)
-        XCTAssertTrue(OfflineStubProtocol.seen.contains { $0.hasPrefix("/api/stream/a/whole/aac-320?") && $0.contains("norm=track") && $0.contains("token=tok") })
+        XCTAssertTrue(OfflineStubProtocol.seen.contains { $0.hasPrefix("/api/offline/tracks/a/download?") && $0.contains("quality=aac-320") && $0.contains("norm=track") })
+        XCTAssertGreaterThan(OfflineStubProtocol.bearerRequests, 0, "offline downloads authenticate in the header, not their URL")
         XCTAssertEqual(try String(contentsOf: filesDir().appendingPathComponent("a.m4a"), encoding: .utf8), "audio-a")
 
         // A new run (relaunch) reads the same index from disk.
@@ -184,7 +186,7 @@ final class OfflineTests: XCTestCase {
         try store.save(id: "al", name: "A", kind: .album, tracks: [t])
         await settle(store)
         XCTAssertEqual(store.localFile("f")?.lastPathComponent, "f.flac")
-        XCTAssertTrue(OfflineStubProtocol.seen.contains { $0.hasPrefix("/api/download/f?") && $0.contains("fmt=original") })
+        XCTAssertTrue(OfflineStubProtocol.seen.contains { $0.hasPrefix("/api/offline/tracks/f/download?") && $0.contains("quality=original") })
     }
 
     func testFailuresCountAndUpdateRetries() async throws {
@@ -196,7 +198,7 @@ final class OfflineTests: XCTestCase {
         await settle(store)
         XCTAssertEqual(finished?.failed, 1)
         XCTAssertEqual(finished?.done, 1)
-        XCTAssertEqual(OfflineStubProtocol.seen.filter { $0.hasPrefix("/api/stream/b/") }.count, 3, "3 tries")
+        XCTAssertEqual(OfflineStubProtocol.seen.filter { $0.hasPrefix("/api/offline/tracks/b/download") }.count, 3, "3 tries")
         XCTAssertEqual(store.glyph("p", pageTotal: 2), .part)
         OfflineStubProtocol.failing = []
         finished = nil

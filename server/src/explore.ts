@@ -155,11 +155,11 @@ export async function slskdWait(opts: ExploreOptions, files: SlskdFile[], ms: nu
 // --- scrobbling ------------------------------------------------------------------
 // A play counts as a listen once half of it (or 4 minutes) has gone by with
 // the track still on, or a later play started that much later.
-export function submitListen(db: DB, opts: ExploreOptions, uid: string, trackId: string, startedAt: number) {
+export function submitListen(db: DB, opts: ExploreOptions, uid: string, trackId: string, startedAt: number, imported = false) {
   const creds = lbCreds(db, uid); if (!creds) return;
   const t = tracksByIds(db, [trackId])[0]; if (!t) return;
   const f = opts.fetcher ?? fetch;
-  const body = { listen_type: 'single', payload: [{ listened_at: Math.floor(startedAt / 1000), track_metadata: { artist_name: t.artist, track_name: t.title, release_name: t.album || undefined, additional_info: { duration_ms: t.durationMs, media_player: 'Slopify', submission_client: 'Slopify' } } }] };
+  const body = { listen_type: imported ? 'import' : 'single', payload: [{ listened_at: Math.floor(startedAt / 1000), track_metadata: { artist_name: t.artist, track_name: t.title, release_name: t.album || undefined, additional_info: { duration_ms: t.durationMs, media_player: 'Slopify', submission_client: 'Slopify' } } }] };
   f(`${LB}/submit-listens`, { method: 'POST', headers: { Authorization: `Token ${creds.token}`, 'Content-Type': 'application/json', 'User-Agent': UA }, body: JSON.stringify(body) })
     .then(async (r) => { if (!r.ok) (opts.log ?? (() => {}))(`listenbrainz submit ${r.status}: ${(await r.text()).slice(0, 120)}`); })
     .catch((e) => (opts.log ?? (() => {}))(`listenbrainz submit: ${e.message}`));
@@ -169,6 +169,16 @@ export function registerScrobbling(app: FastifyInstance, db: DB, opts: ExploreOp
   const o = { ...opts, log: (m: string) => app.log.info(m) };
   const lastFm = registerLastFm(app, db, opts.fetcher);
   const koito = registerKoito(app, db, opts.fetcher);
+  // Offline play events have already crossed the listening threshold on the
+  // client. Forward them as historical listens without sending stale "now
+  // playing" notifications. Provider failures cannot undo accepted history.
+  app.decorate('scrobbleHistorical', (uid: string, trackId: string, at: number) => {
+    const t = tracksByIds(db, [trackId])[0]; if (!t || t.durationMs <= 30000) return;
+    const listenBrainz = !!lbCreds(db, uid), lastFmAccount = lastFm.account(uid), koitoToken = koito.tokenFor(uid);
+    if (listenBrainz) submitListen(db, o, uid, trackId, at, true);
+    if (lastFmAccount) void lastFm.scrobble(uid, lastFmAccount, t, at);
+    if (koitoToken) void koito.submit(uid, t, at, true);
+  });
   // Scrobble: the session tells us a play started; we confirm it after half the track.
   const pending = new Map<string, NodeJS.Timeout>();
   app.decorate('scrobbleStart', (uid: string, trackId: string, at: number) => {

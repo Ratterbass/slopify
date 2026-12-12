@@ -268,12 +268,12 @@ final class OfflineStore {
 
     private func download(_ tid: String) async -> Outcome {
         guard let t = index.tracks[tid], let api, let dir = filesDir else { return .failed }
-        let url = t.q == "original" ? api.downloadURL(trackId: tid) : api.wholeFileURL(trackId: tid, profile: t.q, norm: t.norm)
+        let url = api.offlineDownloadURL(trackId: tid, quality: t.q, norm: t.norm)
         let base = dir.appendingPathComponent(Self.safe(tid))
         for attempt in 0..<3 {
             if Task.isCancelled { return .paused }
             do {
-                let got = try await transport.fetch(url, to: base)
+                let got = try await transport.fetch(url, to: base, token: api.token)
                 guard index.tracks[tid] != nil else {
                     // Its collection went while it downloaded.
                     deleteUnheld([got.file.lastPathComponent]); return .failed
@@ -350,7 +350,11 @@ final class OfflineStore {
     private func deleteUnheld(_ names: [String]) {
         guard !names.isEmpty, let dir = filesDir else { return }
         let held = index.files.union(heldByOthers())
-        for n in Set(names) where !held.contains(n) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(n)) }
+        for n in Set(names) where !held.contains(n) {
+            let file = dir.appendingPathComponent(n)
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: file.deletingPathExtension().appendingPathExtension("sha256"))
+        }
     }
 
     private func heldByOthers() -> Set<String> {

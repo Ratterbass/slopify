@@ -21,8 +21,10 @@ sealed interface Command {
     data class Play(val trackIds: List<String>, val index: Int = 0, val ctx: String? = null, val startAt: Double? = null) : Command
     data class Transfer(val transfer: TransferPayload) : Command
     data class Enqueue(val trackIds: List<String>) : Command
+    data class PlayNext(val trackIds: List<String>, val entryIds: List<String>? = null) : Command
     data class QueueRemove(val index: Int) : Command
     data class QueueMove(val from: Int, val to: Int) : Command
+    data class QueuePlayNext(val index: Int, val entryId: String? = null) : Command
     data object QueueClear : Command
     data class SkipTo(val index: Int) : Command
     data object Toggle : Command
@@ -63,8 +65,10 @@ sealed interface Command {
                 "play" -> Play(ids(), o["index"].asInt() ?: 0, o["ctx"].asString(), o["startAt"].asDouble())
                 "transfer" -> Transfer(SlopifyJson.decodeFromJsonElement(o))
                 "enqueue" -> Enqueue(ids())
+                "playNext" -> PlayNext(ids(), o["entryIds"]?.jsonArray?.map { it.asString() ?: error("entryIds") })
                 "queueRemove" -> QueueRemove(int("index"))
                 "queueMove" -> QueueMove(int("from"), int("to"))
+                "queuePlayNext" -> QueuePlayNext(int("index"), o["entryId"].asString())
                 "queueClear" -> QueueClear
                 "skipTo" -> SkipTo(int("index"))
                 "toggle" -> Toggle
@@ -93,8 +97,13 @@ fun Command.encode(): JsonObject = when (this) {
     }
     is Command.Transfer -> JsonObject(SlopifyJson.encodeToJsonElement(transfer).jsonObject + ("action" to JsonPrimitive("transfer")))
     is Command.Enqueue -> buildJsonObject { put("action", "enqueue"); put("trackIds", SlopifyJson.encodeToJsonElement(trackIds)) }
+    is Command.PlayNext -> buildJsonObject {
+        put("action", "playNext"); put("trackIds", SlopifyJson.encodeToJsonElement(trackIds))
+        entryIds?.let { put("entryIds", SlopifyJson.encodeToJsonElement(it)) }
+    }
     is Command.QueueRemove -> buildJsonObject { put("action", "queueRemove"); put("index", index) }
     is Command.QueueMove -> buildJsonObject { put("action", "queueMove"); put("from", from); put("to", to) }
+    is Command.QueuePlayNext -> buildJsonObject { put("action", "queuePlayNext"); put("index", index); entryId?.let { put("entryId", it) } }
     Command.QueueClear -> action("queueClear")
     is Command.SkipTo -> buildJsonObject { put("action", "skipTo"); put("index", index) }
     Command.Toggle -> action("toggle")

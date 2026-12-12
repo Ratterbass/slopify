@@ -35,6 +35,7 @@ class CommandCodecTest {
             Command.Play(listOf("a", "b"), 1, null, null) to "play",
             Command.Transfer(transfer) to "transfer",
             Command.Enqueue(listOf("x")) to "enqueue",
+            Command.PlayNext(listOf("x", "y"), listOf("entry-1", "entry-2")) to "playNext",
             Command.QueueRemove(4) to "queueRemove",
             Command.QueueMove(1, 3) to "queueMove",
             Command.QueueClear to "queueClear",

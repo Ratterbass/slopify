@@ -18,14 +18,8 @@ import com.lukasbaxter.slopify.android.design.sheets.MenuHeader
 import com.lukasbaxter.slopify.android.design.sheets.MenuItem
 import com.lukasbaxter.slopify.android.design.sheets.MenuSheet
 import com.lukasbaxter.slopify.android.design.sheets.NameDialog
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.contentOrNull
+import kotlinx.coroutines.CoroutineScope
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -126,7 +120,7 @@ class TrackMenuBuilder(
         }
     }
 
-    /** Ask the server for a tokenized public share; older clients keep opening legacy deep links. */
+    /** Opens the native share options, matching the web share dialog. */
     fun share(kind: TrackMenu.ShareKind, id: String, title: String, by: String?) = share(context, app.account, kind, id, title, by)
 
     companion object {
@@ -136,13 +130,7 @@ class TrackMenuBuilder(
                 if (old == null) ToastCenter.shared.show(L("Could not copy the link")) else ShareSheet.present(context, old, TrackMenu.shareTitle(title, by))
                 return
             }
-            CoroutineScope(Dispatchers.Main).launch {
-                try {
-                    val result = account.api.call<JsonObject>("POST", "api/shares", buildJsonObject { put("resourceType", kind.wire); put("resourceId", id) })
-                    val url = result["url"]?.jsonPrimitive?.contentOrNull ?: error("Missing share URL")
-                    ShareSheet.present(context, url, TrackMenu.shareTitle(title, by))
-                } catch (_: Exception) { ToastCenter.shared.show(L("Could not create the share")) }
-            }
+            ShareOptionsDialog.present(context, account, kind.wire, id, title, by)
         }
     }
 }

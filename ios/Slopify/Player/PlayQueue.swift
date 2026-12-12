@@ -7,11 +7,12 @@ struct QueueEntry: Codable, Hashable, Sendable {
     var queued = false
     var rec = false
     var playNext = false
+    var entryId = UUID().uuidString
 
-    private enum CodingKeys: String, CodingKey { case track, queued, rec, playNext }
+    private enum CodingKeys: String, CodingKey { case track, queued, rec, playNext, entryId }
 
-    init(track: Track, queued: Bool = false, rec: Bool = false, playNext: Bool = false) {
-        self.track = track; self.queued = queued; self.rec = rec; self.playNext = playNext
+    init(track: Track, queued: Bool = false, rec: Bool = false, playNext: Bool = false, entryId: String = UUID().uuidString) {
+        self.track = track; self.queued = queued; self.rec = rec; self.playNext = playNext; self.entryId = entryId
     }
 
     init(from decoder: Decoder) throws {
@@ -20,6 +21,7 @@ struct QueueEntry: Codable, Hashable, Sendable {
         queued = try c.decodeIfPresent(Bool.self, forKey: .queued) ?? false
         rec = try c.decodeIfPresent(Bool.self, forKey: .rec) ?? false
         playNext = try c.decodeIfPresent(Bool.self, forKey: .playNext) ?? false
+        entryId = try c.decodeIfPresent(String.self, forKey: .entryId) ?? UUID().uuidString
     }
 }
 
@@ -102,10 +104,10 @@ struct PlayQueue: Codable, Equatable, Sendable {
 
     /// "Play next": stacks after earlier play-next entries, before ordinary queued entries.
     @discardableResult
-    mutating func insertNext(_ list: [Track]) -> Bool {
+    mutating func insertNext(_ list: [Track], entryIds: [String]? = nil) -> Bool {
         guard !list.isEmpty else { return false }
         if entries.isEmpty { return add(list) }
-        let flagged = list.map { QueueEntry(track: $0, queued: true, playNext: true) }
+        let flagged = list.enumerated().map { QueueEntry(track: $0.element, queued: true, playNext: true, entryId: entryIds?.indices.contains($0.offset) == true ? entryIds![$0.offset] : UUID().uuidString) }
         var at = min(index + 1, entries.count)
         while at < entries.count, entries[at].playNext { at += 1 }
         entries.insert(contentsOf: flagged, at: at)

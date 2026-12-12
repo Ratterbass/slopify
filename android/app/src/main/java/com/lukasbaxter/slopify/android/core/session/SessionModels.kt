@@ -71,18 +71,19 @@ data class QueueItem(
     @SerialName("AlbumArtists") val albumArtists: List<NameId>? = null,
     @SerialName("UserData") val userData: Favorite? = null,
     @SerialName("_queued") val queued: Boolean? = null,
+    @SerialName("_entryId") val entryId: String? = null,
     @SerialName("_gain") val gain: Gain? = null,
 ) {
     @Serializable
     data class Favorite(@SerialName("IsFavorite") val isFavorite: Boolean? = null)
 
     companion object {
-        fun of(t: Track, queued: Boolean = false, liked: Boolean = false) = QueueItem(
+        fun of(t: Track, queued: Boolean = false, liked: Boolean = false, entryId: String? = null) = QueueItem(
             id = t.id, name = t.title, artists = t.artists, albumArtist = t.albumArtist, album = t.album,
             albumId = t.albumId, runTimeTicks = t.durationMs.toLong() * 10_000L,
             artistItems = t.artistCredits.map { NameId(it.id, it.name) },
             albumArtists = listOf(NameId(t.artistIds.firstOrNull(), t.albumArtist)),
-            userData = Favorite(liked), queued = queued, gain = t.gain,
+            userData = Favorite(liked), queued = queued, entryId = entryId, gain = t.gain,
         )
     }
 }

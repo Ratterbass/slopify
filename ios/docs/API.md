@@ -1465,6 +1465,7 @@ All positions in **seconds**.
 | `enqueue` | `trackIds: [id]` | Add to queue (after current and other queued items), marked `_queued` |
 | `queueRemove` | `index` | Remove queue entry (not the current one) |
 | `queueMove` | `from`, `to` | Move queue entry |
+| `queuePlayNext` | `index`, optional `entryId` | Move the existing occurrence to Play next. `entryId` identifies the occurrence across queue mirrors; `index` remains the fallback for older clients. |
 | `queueClear` | - | Remove all `_queued` items after current |
 | `skipTo` | `index` | Jump to queue index |
 | `toggle` | - | Play/pause flip |

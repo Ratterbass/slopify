@@ -70,19 +70,28 @@ extension Player.Repeat {
 /// `NowPlayingArtistLinks` (TrackRow.jsx:82-103): each artist its own tappable name, ", " between.
 struct NowPlayingArtistLinks: View {
     let track: Track
+    var interactive = true
     var onArtist: (String) -> Void
 
     var body: some View {
         let credits = track.artistCredits
         if credits.isEmpty || credits.allSatisfy({ $0.id == nil }) {
             let fallback = track.artist.isEmpty ? track.albumArtist : track.artist
-            Text(fallback).lineLimit(1)
-                .onTapGesture { if let id = track.artistIds.first { onArtist(id) } }
+            if interactive {
+                Text(fallback).lineLimit(1)
+                    .onTapGesture { if let id = track.artistIds.first { onArtist(id) } }
+            } else {
+                Text(fallback).lineLimit(1)
+            }
         } else {
             HStack(spacing: 0) {
                 ForEach(Array(credits.enumerated()), id: \.offset) { i, c in
-                    Text(c.name).lineLimit(1)
-                        .onTapGesture { if let id = c.id { onArtist(id) } }
+                    if interactive {
+                        Text(c.name).lineLimit(1)
+                            .onTapGesture { if let id = c.id { onArtist(id) } }
+                    } else {
+                        Text(c.name).lineLimit(1)
+                    }
                     if i < credits.count - 1 { Text(verbatim: ", ") }
                 }
             }
