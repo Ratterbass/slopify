@@ -60,14 +60,27 @@ enum OfflineFileNaming {
     static func existing(base: URL) -> [URL] {
         let dir = base.deletingLastPathComponent(), stem = base.lastPathComponent
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        return names.filter { ($0 as NSString).deletingPathExtension == stem }.map { dir.appendingPathComponent($0) }
+        return names.filter { name in
+            let file = dir.appendingPathComponent(name)
+            return (name as NSString).deletingPathExtension == stem && file.pathExtension != "sha256"
+        }.map { dir.appendingPathComponent($0) }
     }
 
     static func removeAll(base: URL) {
         for u in existing(base: base) { try? FileManager.default.removeItem(at: u) }
+        try? FileManager.default.removeItem(at: base.appendingPathExtension("sha256"))
     }
 
-    private static func sha256(_ file: URL) -> String? {
+    static func isValid(_ file: URL, base: URL, expectedBytes: Int64? = nil) -> Bool {
+        guard FileManager.default.fileExists(atPath: file.path),
+              let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value,
+              expectedBytes == nil || size == expectedBytes,
+              let expected = try? String(contentsOf: base.appendingPathExtension("sha256"), encoding: .utf8),
+              let actual = sha256(file) else { return false }
+        return expected.trimmingCharacters(in: .whitespacesAndNewlines) == actual
+    }
+
+    static func sha256(_ file: URL) -> String? {
         guard let input = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? input.close() }
         var hasher = SHA256()

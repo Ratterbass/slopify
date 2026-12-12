@@ -154,6 +154,7 @@ class AppModel(
         // Attach the on-device index before any server request. A cold start with no network
         // must still expose downloaded music immediately, even if the cached token has expired.
         offline.attach(account.saved.value?.main, account.user.value?.id)
+        offline.repairFiles()
         syncOnline()
     }
 
@@ -167,6 +168,7 @@ class AppModel(
             }
             account.refreshAfterSignIn()
             if (connectivity.offline.value || account.state.value != AccountState.SignedIn) return@launch
+            offline.repairFiles()
             offline.resumeDownloads(account.api, account.prefs.value)
             if (connectivity.offline.value) return@launch
             offline.flushPlays(account.api)

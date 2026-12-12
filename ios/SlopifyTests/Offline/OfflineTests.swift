@@ -249,11 +249,32 @@ final class OfflineTests: XCTestCase {
         XCTAssertTrue(OfflineStubProtocol.seen.isEmpty, "offline: only remembered")
         // A background download finished while the app was gone.
         try FileManager.default.createDirectory(at: filesDir(), withIntermediateDirectories: true)
-        try Data("bg".utf8).write(to: filesDir().appendingPathComponent("a.m4a"))
+        let placed = filesDir().appendingPathComponent("a.m4a")
+        try Data("bg".utf8).write(to: placed)
+        try Data(OfflineFileNaming.sha256(placed)!.utf8).write(to: filesDir().appendingPathComponent("a.sha256"))
         offlineFlag = false
         store.resume()
         XCTAssertTrue(store.has("a"))
         XCTAssertEqual(store.summary("p"), OfflineSummary(have: 1, total: 1))
+    }
+
+    func testRepairRedownloadsCorruptCopyAndIgnoresHashSidecarAsAudio() async throws {
+        let store = makeStore()
+        try store.save(id: "p", name: "P", kind: .playlist, tracks: tracks("a"))
+        await settle(store)
+        let file = try XCTUnwrap(store.localFile("a"))
+        try Data("damaged".utf8).write(to: file)
+
+        await store.repairFiles()
+
+        XCTAssertFalse(store.has("a"))
+        XCTAssertEqual(store.summary("p"), OfflineSummary(have: 0, total: 1))
+        XCTAssertFalse(OfflineFileNaming.existing(base: filesDir().appendingPathComponent("a")).contains { $0.pathExtension == "sha256" })
+
+        store.resume()
+        await settle(store)
+        XCTAssertTrue(store.has("a"))
+        XCTAssertEqual(try String(contentsOf: XCTUnwrap(store.localFile("a")), encoding: .utf8), "audio-a")
     }
 
     func testRemovalKeepsWhatOthersHold() async throws {

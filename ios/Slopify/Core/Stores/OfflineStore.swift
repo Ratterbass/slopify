@@ -108,6 +108,39 @@ final class OfflineStore {
         return FileManager.default.fileExists(atPath: u.path) ? u : nil
     }
 
+    /// Validate stored copies and make corrupt or missing tracks eligible for a later download.
+    func repairFiles() async {
+        guard let dir = filesDir else { return }
+        let candidates = index.tracks.compactMap { id, track -> (String, URL, URL, Int64)? in
+            guard let name = track.file else { return nil }
+            let file = dir.appendingPathComponent(name)
+            return (id, file, dir.appendingPathComponent(Self.safe(id)), track.bytes)
+        }
+        var invalid = Set<String>()
+        let concurrency = max(1, parallel)
+        for start in stride(from: 0, to: candidates.count, by: concurrency) {
+            let batch = Array(candidates[start..<min(start + concurrency, candidates.count)])
+            let bad = await withTaskGroup(of: String?.self, returning: [String].self) { group in
+                for (id, file, base, bytes) in batch {
+                    group.addTask { OfflineFileNaming.isValid(file, base: base, expectedBytes: bytes) ? nil : id }
+                }
+                var ids: [String] = []
+                for await id in group { if let id { ids.append(id) } }
+                return ids
+            }
+            invalid.formUnion(bad)
+        }
+        guard !invalid.isEmpty else { return }
+        let oldFiles = invalid.compactMap { index.tracks[$0]?.file }
+        for id in invalid {
+            index.tracks[id]?.file = nil
+            index.tracks[id]?.bytes = 0
+        }
+        persist()
+        deleteUnheld(oldFiles)
+        refreshDownloaded()
+    }
+
     /// Whether this offline copy already has the selected normalization baked in.
     func normalizationBaked(_ trackId: String) -> Bool {
         guard let saved = index.tracks[trackId], saved.file != nil else { return false }
@@ -319,7 +352,9 @@ final class OfflineStore {
         guard let dir = filesDir else { return }
         var changed = false
         for (id, t) in index.tracks where t.file == nil {
-            guard let f = OfflineFileNaming.existing(base: dir.appendingPathComponent(Self.safe(id))).first else { continue }
+            let base = dir.appendingPathComponent(Self.safe(id))
+            guard let f = OfflineFileNaming.existing(base: base).first,
+                  OfflineFileNaming.isValid(f, base: base) else { continue }
             index.tracks[id]?.file = f.lastPathComponent
             index.tracks[id]?.bytes = (try? FileManager.default.attributesOfItem(atPath: f.path)[.size] as? NSNumber)?.int64Value ?? 0
             changed = true
@@ -381,7 +416,7 @@ final class OfflineStore {
     }
 
     private func refreshDownloaded() {
-        let now = index.downloadedIds
+        let now = Set(index.downloadedIds.filter { localFile($0) != nil })
         if now != downloaded { downloaded = now }
     }
 

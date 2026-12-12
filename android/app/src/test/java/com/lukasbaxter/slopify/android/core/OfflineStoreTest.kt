@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -44,6 +45,42 @@ class OfflineStoreTest {
             assertTrue(store.collections().isEmpty())
             assertEquals(0L, store.downloadedBytes())
             assertTrue(store.state.value.savedTrackIds.isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun repairMarksCorruptAndMissingFilesAsPending() = runBlocking {
+        val root = Files.createTempDirectory("slopify-offline-repair").toFile()
+        try {
+            val server = "https://music.example"
+            val user = "user-1"
+            val dir = File(root, "${key(server)}/${key(user)}").also { it.mkdirs() }
+            val corrupt = File(dir, "corrupt.m4a").apply { writeBytes(byteArrayOf(9, 8, 7)) }
+            val track = Track(
+                id = "track-1", title = "Song", artist = "Artist", artists = listOf("Artist"), artistIds = listOf("artist-1"),
+                albumId = "album-1", album = "Album", albumArtist = "Artist", durationMs = 180_000,
+            )
+            val goodHash = MessageDigest.getInstance("SHA-256").digest(byteArrayOf(1, 2, 3)).joinToString("") { "%02x".format(it) }
+            val index = OfflineStore.Index(
+                entries = mapOf(
+                    track.id to OfflineStore.Entry(track, "original", null, corrupt.name, 3, goodHash),
+                    "missing" to OfflineStore.Entry(track.copy(id = "missing"), "original", null, "gone.m4a", 3, goodHash),
+                ),
+                collections = listOf(OfflineStore.Collection("album-1", "Album", "album", listOf(track.id, "missing"))),
+            )
+            File(dir, "index.json").writeText(json.encodeToString(index))
+
+            val store = OfflineStore(root)
+            store.attach(server, user)
+            store.repairFiles()
+
+            assertFalse(corrupt.exists())
+            assertTrue(store.state.value.savedTrackIds.isEmpty())
+            assertEquals(2, store.state.value.total)
+            assertEquals(0, store.state.value.completed)
+            assertEquals("", store.file("track-1")?.name ?: "")
+            assertTrue(store.collections().single().trackIds.containsAll(listOf("track-1", "missing")))
         } finally {
             root.deleteRecursively()
         }

@@ -36,12 +36,45 @@ class OfflineStore(private val root: File) {
     @Synchronized fun attach(server: String?, userId: String?) {
         scopeDir = if (server != null && userId != null) File(root, "${key(server)}/${key(userId)}").also { it.mkdirs() } else null
         index = load()
-        mutableState.value = Snapshot(index.entries.keys, total = index.entries.size, completed = index.entries.size)
+        mutableState.value = Snapshot(downloadedIds(), total = index.entries.size, completed = downloadedIds().size)
     }
 
     @Synchronized fun file(trackId: String): File? {
         val saved = index.entries[trackId] ?: return null
         return File(scopeDir ?: return null, saved.file).takeIf { it.isFile }
+    }
+
+    /** Verify completed files before resuming the download queue; damaged copies become pending. */
+    suspend fun repairFiles() = withContext(Dispatchers.IO) {
+        val (dir, savedEntries) = synchronized(this@OfflineStore) { scopeDir to index.entries.toMap() }
+        dir ?: return@withContext
+        val invalid = savedEntries.filter { (_, entry) ->
+            if (entry.file.isEmpty()) return@filter false
+            val file = File(dir, entry.file)
+            val validName = file.parentFile == dir && file.name == entry.file
+            !(validName && file.isFile && file.length() == entry.bytes &&
+                !entry.sha256.isNullOrBlank() && sha256(file) == entry.sha256)
+        }
+        if (invalid.isEmpty()) return@withContext
+        synchronized(this@OfflineStore) {
+            if (scopeDir != dir) return@synchronized
+            val entries = index.entries.toMutableMap()
+            var changed = false
+            for ((id, observed) in invalid) {
+                val entry = entries[id] ?: continue
+                if (entry.file == observed.file && entry.sha256 == observed.sha256) {
+                    val file = File(dir, entry.file)
+                    if (file.parentFile == dir) file.delete()
+                    entries[id] = entry.copy(file = "", bytes = 0, sha256 = null, etag = null)
+                    changed = true
+                }
+            }
+            if (changed) {
+                index = index.copy(entries = entries)
+                persist()
+                mutableState.value = Snapshot(downloadedIds(), total = index.entries.size, completed = downloadedIds().size)
+            }
+        }
     }
 
     @Synchronized fun normalizationBaked(trackId: String): Boolean = index.entries[trackId]?.norm != null
@@ -72,12 +105,12 @@ class OfflineStore(private val root: File) {
             )
             persist()
         }
-        mutableState.value = Snapshot(index.entries.keys, id, 0, deduped.size)
+        mutableState.value = Snapshot(downloadedIds(), id, 0, deduped.size)
         try {
             for ((n, track) in deduped.withIndex()) {
                 val old = synchronized(this) { index.entries[track.id] }
                 if (old != null && old.quality == quality && old.norm == norm && File(dir, old.file).isFile) {
-                    mutableState.value = Snapshot(index.entries.keys, id, n + 1, deduped.size)
+                    mutableState.value = Snapshot(downloadedIds(), id, n + 1, deduped.size)
                     continue
                 }
                 val base = key("${track.id}|$quality|${norm ?: "none"}")
@@ -141,11 +174,11 @@ class OfflineStore(private val root: File) {
                     persist()
                     if (!previous.isNullOrEmpty() && previous != result.first.name) File(dir, previous).delete()
                 }
-                mutableState.value = Snapshot(index.entries.keys, id, n + 1, deduped.size)
+                mutableState.value = Snapshot(downloadedIds(), id, n + 1, deduped.size)
             }
             synchronized(this) { persist() }
         } finally {
-            mutableState.value = Snapshot(index.entries.keys, total = index.entries.size, completed = index.entries.size)
+            mutableState.value = Snapshot(downloadedIds(), total = index.entries.size, completed = downloadedIds().size)
         }
     }
 
@@ -164,7 +197,7 @@ class OfflineStore(private val root: File) {
         removed.values.forEach { if (it.file.isNotEmpty()) File(scopeDir ?: return, it.file).delete() }
         index = index.copy(entries = index.entries - removed.keys, collections = kept)
         persist()
-        mutableState.value = Snapshot(index.entries.keys, total = index.entries.size, completed = index.entries.size)
+        mutableState.value = Snapshot(downloadedIds(), total = index.entries.size, completed = downloadedIds().size)
     }
 
     @Synchronized fun removeAll() {
@@ -180,7 +213,7 @@ class OfflineStore(private val root: File) {
         index.entries[id]?.takeIf { it.file.isNotEmpty() }?.let { File(scopeDir ?: return, it.file).delete() }
         index = index.copy(entries = index.entries - id, collections = index.collections.map { it.copy(trackIds = it.trackIds - id) })
         persist()
-        mutableState.value = Snapshot(index.entries.keys, total = index.entries.size, completed = index.entries.size)
+        mutableState.value = Snapshot(downloadedIds(), total = index.entries.size, completed = downloadedIds().size)
     }
 
     @Synchronized fun recordPlay(trackId: String, at: Double) {
@@ -214,7 +247,22 @@ class OfflineStore(private val root: File) {
             }
         }
     }
+    @Synchronized private fun downloadedIds(): Set<String> = index.entries.filter { (id, entry) ->
+        entry.file.isNotEmpty() && File(scopeDir ?: return@filter false, entry.file).isFile
+    }.keys
     private fun key(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 
     companion object { const val MAX_TRACKS = 2_000 }
 }
