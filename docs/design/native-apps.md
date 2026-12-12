@@ -20,8 +20,9 @@ queue/session WebSocket operations, queue editing, lyrics, sharing, preferences,
 offline endpoints, server device listing/control, and device pairing. Android's
 `PlaybackService` is a Media3 `MediaLibraryService` and the manifest declares
 the media app metadata for Android Auto. The server's existing browse endpoints
-should be reused unless the capability/version audit finds a missing car-sized
-page or stable identifier.
+should be reused; stable server and item IDs already exist. `GET /api/capabilities`
+now describes the API version and supported feature identifiers so clients can
+adapt to older servers.
 
 ## Architecture options
 
@@ -69,7 +70,7 @@ and tested with VPN and multiple interfaces.
 | Requirement | Verdict and boundary |
 |---|---|
 | Core mobile feature parity | Feasible by extending existing native screens and API clients. Password/OIDC/device-pairing, browse/search, queue sync, lyrics, offline downloads, and core playback foundations already exist. Audit gaps against web behavior and close them incrementally |
-| Secure API/session foundations | Feasible; both native clients have API/session abstractions and secure storage. Add capability detection only where an endpoint/version mismatch exists; preserve TLS validation and keep credentials in Keychain/Keystore-backed storage |
+| Secure API/session foundations | Feasible; both native clients have API/session abstractions and secure storage. The new `/api/capabilities` route provides an additive feature list; preserve TLS validation and keep credentials in Keychain/Keystore-backed storage |
 | Client-local discovery | Feasible on Android, macOS and Windows for requested protocols; feasible on iOS for Bonjour/Cast SDK and OS AirPlay routing. iOS SSDP-only renderers cannot be reliably discovered without Apple's restricted entitlement; use server devices on trusted networks or manual host entry |
 | Securely report devices to server | Feasible with a user-scoped registration/heartbeat API. The server must treat every reported host as display data only, never connect to it, and validate/rate-limit fields. This is a new server capability and needs isolation/SSRF tests |
 | Direct playback to a renderer | Feasible for supported protocols, subject to the renderer reaching the chosen stream URL. A client-local base URL is needed where the public URL hairpins or is unreachable from the device. Short-lived, content-scoped stream URLs are needed because renderers cannot attach user cookies |

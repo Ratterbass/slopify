@@ -32,6 +32,15 @@ export { defaultServerName } from './startup.js';
 export function registerServerInfo(app: FastifyInstance, db: DB, opts: { name: string; version?: string; source?: string }) {
   const id = serverId(db);
   app.get('/api/server', { preHandler: (app as any).requireUser }, async () => ({ id, name: opts.name, version: opts.version ?? null, source: opts.source ?? null, license: 'AGPL-3.0-or-later' }));
+  app.get('/api/capabilities', { preHandler: (app as any).requireUser }, async () => ({
+    apiVersion: 1,
+    version: opts.version ?? null,
+    features: [
+      'browse.home', 'browse.albums', 'browse.artists', 'browse.playlists', 'browse.search', 'browse.pagination', 'browse.artwork',
+      'playback.server-queue', 'playback.websocket', 'playback.stream-profiles',
+      'lyrics.synced', 'sharing.public-links', 'auth.oidc', 'auth.device-pairing', 'devices.server-managed',
+    ],
+  }));
 }
 
 // The records for one server; ttl 0 says goodbye.

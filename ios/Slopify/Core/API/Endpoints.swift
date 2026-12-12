@@ -56,6 +56,7 @@ extension APIClient {
         return (try? await get("api/healthz", as: R.self, timeout: timeout))?.ok == true
     }
     func serverInfo() async throws -> ServerInfo { try await get("api/server") }
+    func serverCapabilities() async throws -> ServerCapabilities { try await get("api/capabilities") }
     func serverAddresses() async throws -> ServerAddresses { try await get("api/server/addresses") }
 
     // §6 library, home, search

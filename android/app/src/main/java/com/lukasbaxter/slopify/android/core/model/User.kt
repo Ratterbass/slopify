@@ -25,6 +25,9 @@ data class ServerAddresses(val key: String, val lan: String? = null, val public:
 data class ServerInfo(val id: String, val name: String? = null, val version: String? = null, val source: String? = null)
 
 @Serializable
+data class ServerCapabilities(val apiVersion: Int, val version: String? = null, val features: List<String> = emptyList())
+
+@Serializable
 data class DeviceToken(
     val id: String,
     val device: String,

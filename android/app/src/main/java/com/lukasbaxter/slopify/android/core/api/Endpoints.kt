@@ -46,6 +46,7 @@ import com.lukasbaxter.slopify.android.core.model.Release
 import com.lukasbaxter.slopify.android.core.model.SearchResults
 import com.lukasbaxter.slopify.android.core.model.ServerAddresses
 import com.lukasbaxter.slopify.android.core.model.ServerInfo
+import com.lukasbaxter.slopify.android.core.model.ServerCapabilities
 import com.lukasbaxter.slopify.android.core.model.ServerJob
 import com.lukasbaxter.slopify.android.core.model.SlopifyJson
 import com.lukasbaxter.slopify.android.core.model.Track
@@ -122,6 +123,7 @@ suspend fun ApiClient.healthzOK(timeout: Double): Boolean =
     attempt { get<HealthR>("api/healthz", timeout = timeout).ok } ?: false
 
 suspend fun ApiClient.serverInfo(): ServerInfo = get("api/server")
+suspend fun ApiClient.serverCapabilities(): ServerCapabilities = get("api/capabilities")
 
 suspend fun ApiClient.serverAddresses(): ServerAddresses = get("api/server/addresses")
 

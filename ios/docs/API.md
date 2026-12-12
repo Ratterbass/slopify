@@ -307,6 +307,23 @@ passes: the same private IP on another network is someone else's machine.
 `id` is stable per server (also advertised over mDNS), so an app can tell the same server
 behind two addresses. `version` / `source` may be `null`.
 
+### 4.5.1 `GET /api/capabilities` (auth)
+
+```json
+{
+  "apiVersion": 1,
+  "version": "0.1.218",
+  "features": ["browse.home", "browse.albums", "browse.artists", "browse.playlists", "browse.search", "browse.pagination", "browse.artwork", "playback.server-queue", "playback.websocket", "playback.stream-profiles", "lyrics.synced", "sharing.public-links", "auth.oidc", "auth.device-pairing", "devices.server-managed"]
+}
+```
+
+Authenticated clients can use this additive endpoint to adapt to older or newer
+servers. `apiVersion` versions the capabilities response shape. Feature names are
+stable identifiers; clients should ignore unknown names and treat missing names
+as unsupported. The browse entries refer to the existing `/api/home`, `/api/albums`,
+`/api/artists`, `/api/playlists`, `/api/search`, `/api/image` and pagination
+contracts described below.
+
 ### 4.6 mDNS discovery (optional)
 
 The server advertises `_slopify._tcp.local` with TXT `id=<serverId>`, `name=<display name>`,
@@ -1708,4 +1725,5 @@ Of the remaining 115, about 22 are admin-only. Plus `GET /healthz` and `GET /api
 | 94 | POST | /api/reports | auth | 18.5 |
 | 95 | GET | /api/session | auth | 20.10 |
 | 96 | GET (WS) | /api/ws | hello frame | 20 |
+| 97 | GET | /api/capabilities | auth | 4.5.1 |
 | - | admin | /api/users, /api/users/:id/role, DELETE /api/users/:id, /api/users/:id/password, /api/users/:id/household-token, /api/invites, /api/admin/{status,scan,enrich,ingest x2,cache,tasks,tasks/:id/run,tasks/:id/settings,tasks/:id/schedule,lyricsync,lyricsync/undo,speakers/:id/pair} | admin | 19 |

@@ -168,6 +168,27 @@ describe('ws client ids across accounts', () => {
     expect(lan).toEqual(['bluos:192.168.1.60', 'cast:abc']);
     desk.ws.terminate(); phone.ws.terminate();
   });
+  it('sanitizes reported devices and caps roster update frequency', async () => {
+    const desk = await hello('tokA', 'c_device_validation');
+    const phone = await hello('tokA', 'c_device_validation_peer');
+    const seen: any[] = []; phone.ws.on('message', (d: any) => seen.push(JSON.parse(String(d))));
+    desk.ws.send(JSON.stringify({ type: 'devices', devices: [
+      { id: 'cast:good', name: 'Living room', kind: 'cast', host: '192.168.1.25', port: 8009, url: 'http://127.0.0.1/admin' },
+      { id: 'cast:bad-host', name: 'Bad', kind: 'cast', host: 'http://127.0.0.1' },
+      { id: 'cast:good', name: 'Duplicate', kind: 'cast' },
+    ] }));
+    await new Promise((r) => setTimeout(r, 100));
+    let rows = seen.filter((m) => m.type === 'roster').at(-1)?.lanDevices.filter((d: any) => d.viaClient === 'c_device_validation');
+    expect(rows).toEqual([expect.objectContaining({ id: 'cast:good', name: 'Living room', host: '192.168.1.25', port: 8009 })]);
+    expect(JSON.stringify(rows)).not.toContain('127.0.0.1');
+    seen.length = 0;
+    desk.ws.send(JSON.stringify({ type: 'devices', devices: [{ id: 'cast:second', name: 'Second', kind: 'cast' }] }));
+    await new Promise((r) => setTimeout(r, 100));
+    rows = seen.filter((m) => m.type === 'roster').at(-1)?.lanDevices.filter((d: any) => d.viaClient === 'c_device_validation');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe('cast:good');
+    desk.ws.terminate(); phone.ws.terminate();
+  });
   it('a device that closes while holding the session does not pause the one still playing', async () => {
     const laptop = await hello('tokA', 'c_laptop_1');
     const seen: any[] = []; laptop.ws.on('message', (d: any) => seen.push(JSON.parse(String(d))));
