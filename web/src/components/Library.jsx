@@ -148,8 +148,8 @@ function AdminPlaybackDeviceSettings({ jf }) {
       {!value.trustedNetworks.length && <p className="banner" role="status">{t('No trusted networks are configured. Trusted-only devices are hidden from users; admins can use them while the admin override is on.')}</p>}
       {!value.envManaged && <button className="btn-secondary" disabled={busy} onClick={() => save({ trustedNetworks: networks })}>{t('Save trusted networks')}</button>}
     </div>
-    <div className="settings-field"><label>{t('Default access for new devices')}</label><select value={value.defaultPolicy} disabled={busy} onChange={(e) => save({ defaultPolicy: e.target.value })}>{DEVICE_POLICIES.map((p) => <option key={p} value={p}>{devicePolicyName(p)}</option>)}</select></div>
-    <div className="settings-field"><label>{t('Admins can use server devices from any network')}</label><select value={value.adminOverride ? 'yes' : 'no'} disabled={busy} onChange={(e) => save({ adminOverride: e.target.value === 'yes' })}><option value="yes">{t('On')}</option><option value="no">{t('Off')}</option></select></div>
+    <div className="settings-field"><label htmlFor="device-default-policy">{t('Default access policy')}</label><select id="device-default-policy" value={value.defaultPolicy} disabled={busy} onChange={(e) => save({ defaultPolicy: e.target.value })}>{DEVICE_POLICIES.map((p) => <option key={p} value={p}>{devicePolicyName(p)}</option>)}</select><p className="settings-hint">{t('Applies to server-discovered devices without a per-device override.')}</p></div>
+    <div className="settings-field"><label htmlFor="device-admin-override">{t('Admins can use server devices from any network')}</label><select id="device-admin-override" value={value.adminOverride ? 'yes' : 'no'} disabled={busy} onChange={(e) => save({ adminOverride: e.target.value === 'yes' })}><option value="yes">{t('On')}</option><option value="no">{t('Off')}</option></select></div>
     <h3>{t('Discovered devices')}</h3>
     {!value.devices.length && <p className="settings-hint">{t('No server devices are currently discovered.')}</p>}
     {value.devices.map((d) => <div className="settings-actions" key={d.id}><span>{d.name}<small className="settings-hint">{d.kind} · {d.host} · {t('Online')}</small></span><select aria-label={t('Access policy for {name}', { name: d.name })} value={d.policy} disabled={busy} onChange={(e) => save({ perDevice: { [d.id]: e.target.value } })}>{DEVICE_POLICIES.map((p) => <option key={p} value={p}>{devicePolicyName(p)}</option>)}</select></div>)}
@@ -997,6 +997,7 @@ export default function Library({
             <ShareManagement />
             {me?.Policy?.IsAdministrator && <ShareManagement admin />}
             {me?.Policy?.IsAdministrator && <AdminSettings jf={jf} me={me} notify={notify} phone />}
+            {me?.Policy?.IsAdministrator && <AdminPlaybackDeviceSettings jf={jf} />}
 
             {SHELL_SERVERS && (<>
               <h2>{t('Server')}</h2>

@@ -127,3 +127,21 @@ Queue controls, touch gestures, and current-track sharing are described in the
 [queue operations guide](queue-semantics.md). The web/server-speaker queue has
 a fixed maximum of 5,000 entries. Adding tracks to an empty queue leaves it
 paused; it does not start playback automatically.
+
+## Server playback-device access
+
+Administrators can edit **Settings → Playback devices** from any network.
+Choose trusted-network-only, everyone, or admins-only as the default policy;
+per-device policies override that default. The admin override allows
+administrators to use server-discovered devices even when their address is
+outside the trusted CIDRs. If `TRUSTED_NETWORKS` is set in the environment,
+the editor is read-only and the environment value takes precedence. An empty
+network list matches no ordinary clients, so trusted-only devices are hidden
+from them. Use the page's connection check to confirm the TCP peer, forwarded
+headers, resolved client address and warnings; proxy setup is described in
+[reverse-proxy.md](reverse-proxy.md).
+
+This is a convenience boundary, not strong authentication. Anyone with an
+authenticated account whose resolved IP is inside a trusted CIDR can use
+trusted-only server devices. Client-discovered devices keep their existing
+same-network behavior.
