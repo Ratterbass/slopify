@@ -1,3 +1,4 @@
+#if ENABLE_CARPLAY
 import CarPlay
 import MediaPlayer
 import Observation
@@ -515,3 +516,4 @@ final class CarPlayTrackSource {
 }
 
 private enum CarPlayLoadError: Error { case failed }
+#endif
