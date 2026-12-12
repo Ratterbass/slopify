@@ -88,6 +88,22 @@ describe('streaming', () => {
     expect((await get(`/api/stream/${tid}/quality?mode=invalid`)).statusCode).toBe(400);
     expect((await app.inject({ method: 'GET', url: `/api/stream/${tid}/quality?mode=file` })).statusCode).toBe(401);
   });
+  it('reports the same mobile quality profile selected by the HLS stream route', async () => {
+    const album = (await get('/api/albums?limit=1')).json().items[0];
+    const tid = (await get(`/api/albums/${album.id}`)).json().tracks[1].id;
+    const headers = { authorization: `Bearer ${tok}`, 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' };
+    await app.inject({ method: 'PATCH', url: '/api/prefs', payload: { phoneQuality: 'normal' }, headers });
+    try {
+      const actual = await app.inject({ method: 'GET', url: `/api/stream/${tid}/quality?mode=hls&max=aac-320`, headers });
+      expect(actual.statusCode).toBe(200);
+      expect(actual.json().format).toMatchObject({ codec: 'AAC', lossless: false, bitrate: 160000 });
+      const playlist = await app.inject({ method: 'GET', url: `/api/stream/${tid}/hls/master.m3u8?max=aac-320`, headers });
+      expect(playlist.statusCode).toBe(200);
+      expect(playlist.body).toContain('aac-160/index.m3u8');
+    } finally {
+      await app.inject({ method: 'PATCH', url: '/api/prefs', payload: { phoneQuality: 'high' }, headers });
+    }
+  });
   it('serves the original with byte ranges', async () => {
     const t = (await get('/api/albums?limit=1')).json().items[0];
     const id = (await get(`/api/albums/${t.id}`)).json().tracks[0].id;
@@ -359,7 +375,7 @@ describe('likes, playlists, plays, home, prefs', () => {
   });
   it('patches prefs', async () => {
     await send('PATCH', '/api/prefs', { quality: 'aac-160' }); await send('PATCH', '/api/prefs', { theme: 'dark' });
-    expect((await get('/api/prefs')).json()).toEqual({ preserveLossy: false, quality: 'aac-160', theme: 'dark' });
+    expect((await get('/api/prefs')).json()).toEqual({ preserveLossy: false, quality: 'aac-160', phoneQuality: 'high', theme: 'dark' });
   });
   it('admin status and scan trigger', async () => {
     const s = (await send('POST', '/api/admin/scan')).json(); expect(s.started).toBe(true);

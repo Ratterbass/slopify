@@ -89,6 +89,7 @@ class SlopifyPlayer(
     private var remoteClientId by ui<String?>(null)
     private var error by ui<String?>(null)
     private var deliveredProfile by ui<DeliveredProfile?>(null)
+    private var deliveredFormat by ui<com.lukasbaxter.slopify.android.core.model.Format?>(null)
     private var position = 0.0
         set(v) { if (field != v) { field = v; publishProgress() } }
     private var duration = 0.0
@@ -799,11 +800,18 @@ class SlopifyPlayer(
         engine.load(item, pos, play = true)
         loadedId = track.id
         deliveredProfile = delivered(item)
+        deliveredFormat = if (item.url.startsWith("file:")) track.format else null
+        val backend = backend
+        val profile = deliveredProfile as? DeliveredProfile.Hls
+        if (backend != null && profile != null) scope.launch {
+            val reported = backend.deliveryQuality(track.id, "hls", profile.profile)
+            if (loadedId == track.id && deliveredProfile == profile && reported != null) deliveredFormat = reported
+        }
         prepareNext()
     }
 
     private fun unloadEngine() {
-        engine?.unload(); loadedId = null; deliveredProfile = null
+        engine?.unload(); loadedId = null; deliveredProfile = null; deliveredFormat = null
     }
 
     private val localVolumeNow: Double get() = if (remoteClientId == null) volume else localVolume
@@ -1363,6 +1371,7 @@ class SlopifyPlayer(
             queue = queue, queuedFlags = queuedFlags, recFlags = recFlags, index = index, isPlaying = isPlaying,
             isLoading = isLoading, repeatMode = repeatMode, shuffle = shuffle, context = context, volume = volume,
             output = output, remoteClientId = remoteClientId, error = error, deliveredProfile = deliveredProfile,
+            deliveredFormat = deliveredFormat,
         )
     }
 

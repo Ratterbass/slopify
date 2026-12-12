@@ -68,6 +68,8 @@ class NowPlayingSession(
         track ?: return null
         if (casting) return DeliveredFormat.delivered(track.format, active.kind)
         val live = if (track.id == player.current?.id) player.deliveredProfile else null
+        if (track.id == player.current?.id && player.deliveredFormat != null) return player.deliveredFormat
+        if (live is DeliveredProfile.Hls) return null // Wait for the server's answer; don't show a guess.
         val profile = live ?: if (downloaded(track.id)) DeliveredProfile.File else null
         return when (profile) {
             DeliveredProfile.File -> DeliveredFormat.delivered(track.format, "local", DeliveredFormat.Mode.File)

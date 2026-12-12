@@ -11,6 +11,8 @@ import com.lukasbaxter.slopify.android.core.attempt
 import com.lukasbaxter.slopify.android.core.model.ArtistDetail
 import com.lukasbaxter.slopify.android.core.model.Mix
 import com.lukasbaxter.slopify.android.core.model.Track
+import com.lukasbaxter.slopify.android.core.model.Format
+import kotlinx.serialization.Serializable
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -23,6 +25,7 @@ interface PlayerBackend {
     suspend fun artist(id: String): ArtistDetail
     suspend fun warm(ids: List<String>, profile: String, norm: String?)
     suspend fun postPlay(trackId: String, at: Double?, client: String, ctx: String?, picked: Boolean)
+    suspend fun deliveryQuality(trackId: String, mode: String, max: String?): Format? = null
     fun originalUrl(trackId: String): String? = null
     fun hlsUrl(trackId: String, max: String, norm: String?): String
     fun imageUrl(id: String, size: Int): String
@@ -41,6 +44,8 @@ class ApiPlayerBackend(private val api: ApiClient) : PlayerBackend {
     override suspend fun warm(ids: List<String>, profile: String, norm: String?) = api.warm(ids, profile, norm)
     override suspend fun postPlay(trackId: String, at: Double?, client: String, ctx: String?, picked: Boolean) =
         api.postPlay(trackId, at, client, ctx, picked)
+    override suspend fun deliveryQuality(trackId: String, mode: String, max: String?): Format? =
+        runCatching { api.get<QualityResponse>("api/stream/$trackId/quality", mapOf("mode" to mode, "max" to max), timeout = 5.0).format }.getOrNull()
     override fun originalUrl(trackId: String) = api.url("api/stream/$trackId", mapOf("token" to token)).toString()
     override fun hlsUrl(trackId: String, max: String, norm: String?) = api.hlsUrl(trackId, max, norm).toString()
     override fun imageUrl(id: String, size: Int) = api.imageUrl(id, size).toString()
@@ -72,6 +77,9 @@ class ApiPlayerBackend(private val api: ApiClient) : PlayerBackend {
         }
     }
 }
+
+@Serializable
+private data class QualityResponse(val format: Format? = null)
 
 /** Just enough HLS playlist reading for prewarm. */
 object HlsPlaylist {

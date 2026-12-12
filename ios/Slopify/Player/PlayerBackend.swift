@@ -9,6 +9,7 @@ protocol PlayerBackend: AnyObject {
     func artist(_ id: String) async throws -> ArtistDetail
     func warm(ids: [String], profile: String, norm: String?) async throws
     func postPlay(trackId: String, at: Double?, client: String) async throws
+    func deliveryQuality(trackId: String, mode: String, max: String?) async -> Format?
     func originalURL(trackId: String) -> URL?
     func hlsURL(trackId: String, max: String, norm: String?) -> URL
     func imageURL(id: String, size: Int, banner: Bool, bust: String?) -> URL
@@ -21,9 +22,17 @@ protocol PlayerBackend: AnyObject {
 
 extension PlayerBackend {
     func originalURL(trackId: String) -> URL? { nil }
+    func deliveryQuality(trackId: String, mode: String, max: String?) async -> Format? { nil }
 }
 
 extension APIClient: PlayerBackend {
+    private struct QualityResponse: Decodable { var format: Format? }
+
+    func deliveryQuality(trackId: String, mode: String, max: String?) async -> Format? {
+        let response: QualityResponse? = try? await request("GET", "api/stream/\(trackId)/quality", query: ["mode": mode, "max": max], body: Optional<APIClient.Empty>.none, timeout: 5)
+        return response?.format
+    }
+
     func originalURL(trackId: String) -> URL? {
         url("api/stream/\(trackId)", ["token": token])
     }

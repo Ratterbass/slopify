@@ -82,8 +82,11 @@ fixed 2112 samples).
 The player quality badge comes from the authenticated `/api/stream/:id/quality`
 response. It applies the same server-side stream profile and compressed-source
 passthrough rules as playback, so it describes the delivered format rather than
-the selected preference or a client-side estimate. Library track rows show the
-indexed source format as an “available quality” badge.
+the selected preference or a client-side estimate. The web, Android and iOS
+players use this response for the active HLS track; until it arrives, native
+players hide the live badge instead of showing an estimate. Direct-file playback
+uses the source format already returned with the track metadata. Library track
+rows show the indexed source format as an “available quality” badge.
 
 The master playlist (`masterPlaylist()` in `server/src/stream.ts`) lists the
 rungs **lowest first**: `aac-96`, then `aac-160`, then `aac-320`, up to the

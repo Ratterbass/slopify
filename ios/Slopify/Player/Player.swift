@@ -45,6 +45,8 @@ final class Player {
     /// How this phone gets the current song: a downloaded file, or HLS capped at a profile.
     /// nil when nothing is loaded here (mirroring, stopped).
     private(set) var deliveredProfile: Delivered?
+    /// Server-reported format for the stream currently playing on this device.
+    private(set) var deliveredFormat: Format?
 
     enum Delivered: Equatable, Sendable {
         case file
@@ -735,6 +737,15 @@ final class Player {
         engine.load(item, at: pos, play: true)
         loadedId = track.id
         set(\.deliveredProfile, Self.delivered(item))
+        let profile = Self.delivered(item)
+        set(\.deliveredFormat, item.url.isFileURL ? track.format : nil)
+        if case .hls(let max)? = profile, let backend {
+            Task { [weak self] in
+                let reported = await backend.deliveryQuality(trackId: track.id, mode: "hls", max: max)
+                guard let self, self.loadedId == track.id, self.deliveredProfile == profile, let reported else { return }
+                self.set(\.deliveredFormat, reported)
+            }
+        }
         prepareNext()
     }
 
@@ -1195,7 +1206,7 @@ final class Player {
     }
 
     private func signedOut() {
-        engine?.unload(); loadedId = nil; set(\.deliveredProfile, nil)
+        engine?.unload(); loadedId = nil; set(\.deliveredProfile, nil); set(\.deliveredFormat, nil)
         startGen += 1
         store = nil
         model = PlayQueue(); modelVersion += 1

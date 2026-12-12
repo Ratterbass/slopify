@@ -40,6 +40,8 @@ struct NowPlayingSession {
         guard let track else { return nil }
         if casting { return DeliveredFormat.delivered(track.format, deviceKind: active.kind) }
         let live = track.id == player.current?.id ? player.deliveredProfile : nil
+        if track.id == player.current?.id, let actual = player.deliveredFormat { return actual }
+        if case .hls? = live { return nil } // Wait for the server's answer; don't show a guess.
         switch live ?? Player.delivered(player.audioItem(for: track)) {
         case .file?: return DeliveredFormat.delivered(track.format, deviceKind: "local", mode: .file)
         case .hls(let p)?: return DeliveredFormat.delivered(track.format, deviceKind: "local", mode: .hls, profile: p)

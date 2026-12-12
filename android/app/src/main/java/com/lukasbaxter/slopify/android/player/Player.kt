@@ -51,6 +51,8 @@ data class PlayerState(
     val error: String? = null,
     /** null when nothing is loaded here (mirroring, stopped). */
     val deliveredProfile: DeliveredProfile? = null,
+    /** Server-reported format for the stream currently playing on this device. */
+    val deliveredFormat: com.lukasbaxter.slopify.android.core.model.Format? = null,
 ) {
     val current: Track? get() = queue.getOrNull(index)
     /** True while mirroring another device or a speaker. */
