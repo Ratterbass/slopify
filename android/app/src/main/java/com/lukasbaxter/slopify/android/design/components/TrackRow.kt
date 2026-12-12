@@ -125,11 +125,12 @@ fun TrackRow(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(track.title, Modifier.weight(1f), style = TextStyles.rowTitle, color = if (isCurrent) theme.accentInk else theme.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     track.format?.takeIf { DeliveredFormat.label(it) != null }?.let { format ->
+                        val label = DeliveredFormat.label(format)!!
                         val shape = RoundedCornerShape(50)
                         Box(Modifier.background(theme.accent.copy(alpha = if (format.lossless == true) 0.12f else 0.05f), shape)
                             .border(1.dp, (if (format.lossless == true) theme.accent else theme.fgSub).copy(alpha = 0.35f), shape)
+                            .semantics { contentDescription = "$label, ${L("Available quality")}" }
                             .padding(horizontal = 7.dp, vertical = 2.dp)) {
                             QualityBadge(format, small = true)
                         }
@@ -140,6 +141,7 @@ fun TrackRow(
                             .border(1.dp, theme.accent.copy(alpha = 0.35f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 4.dp)
                             .semantics { contentDescription = label }, style = TextStyles.marginal, color = theme.accentInk, maxLines = 1)
                     }
+                    Text(track.title, Modifier.weight(1f), style = TextStyles.rowTitle, color = if (isCurrent) theme.accentInk else theme.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (isDownloaded) {

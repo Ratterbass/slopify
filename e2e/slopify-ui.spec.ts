@@ -3,6 +3,22 @@ import { login, waitForLibrary } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
+test('available quality sits beside queue state before the library title', async ({ page }) => {
+  await login(page); await waitForLibrary(page);
+  await page.locator('.card, .shortcut', { hasText: 'First Light' }).first().click();
+  const row = page.locator('.trackrow').first();
+  const badge = row.locator('.quality-badge.library-quality');
+  const title = row.locator('.trackrow-title');
+  await expect(badge).toBeVisible({ timeout: 10000 });
+  await expect(title).toBeVisible();
+  const order = await row.locator('.trackrow-titleline').evaluate((line) => Array.from(line.children).map((item) => item.classList.contains('library-quality') ? 'quality' : item.classList[0]));
+  expect(order.indexOf('quality')).toBeLessThan(order.indexOf('trackrow-title'));
+  const badgeBox = await badge.boundingBox();
+  const titleBox = await title.boundingBox();
+  expect(badgeBox).not.toBeNull(); expect(titleBox).not.toBeNull();
+  expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(titleBox!.x);
+});
+
 test('the Conduit UI logs in, shows the library, plays a song, likes it', async ({ page, isMobile }) => {
   const errors: string[] = []; page.on('pageerror', (e) => errors.push(e.message));
   await login(page); await waitForLibrary(page);

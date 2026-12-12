@@ -62,11 +62,6 @@ struct TrackRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    Text(track.title)
-                        .textStyle(.rowTitle)
-                        .foregroundStyle(isCurrent ? theme.accentInk : theme.fg)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     if let format = track.format, let label = DeliveredFormat.label(format) {
                         QualityBadge(format: format, small: true)
                             .padding(.horizontal, 7).padding(.vertical, 3)
@@ -84,6 +79,11 @@ struct TrackRow: View {
                             .overlay(Capsule().stroke(theme.accent.opacity(0.35), lineWidth: 1))
                             .accessibilityLabel(L("In queue"))
                     }
+                    Text(track.title)
+                        .textStyle(.rowTitle)
+                        .foregroundStyle(isCurrent ? theme.accentInk : theme.fg)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 HStack(spacing: 5) {
                     if isDownloaded {
