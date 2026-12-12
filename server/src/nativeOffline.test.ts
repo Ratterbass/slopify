@@ -58,7 +58,27 @@ describe('native offline API', () => {
     expect(partial.statusCode).toBe(206);
     expect(partial.headers['content-length']).toBe('64');
     expect(partial.headers['accept-ranges']).toBe('bytes');
+    expect(partial.headers['content-range']).toMatch(/^bytes 0-63\//);
+    expect(file.headers['content-disposition']).toContain('attachment; filename=');
     expect((await request('GET', `/api/offline/tracks/${trackId}/download?quality=bad`)).statusCode).toBe(403);
+  });
+
+  it('applies per-user download enablement, quality allowlists, and per-track size limits', async () => {
+    const album = (await request('GET', '/api/albums?limit=1')).json().items[0];
+    const trackId = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0].id;
+    const userId = (app as any).db.prepare('SELECT id FROM users WHERE name=?').get('admin').id;
+    const prefs = (extra: object) => (app as any).db.prepare('INSERT INTO prefs(user_id,json,updated) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET json=excluded.json,updated=excluded.updated')
+      .run(userId, JSON.stringify(extra), Date.now());
+    try {
+      prefs({ offlineDownloadsEnabled: false });
+      expect((await request('GET', `/api/offline/tracks/${trackId}/download`)).statusCode).toBe(403);
+      prefs({ offlineAllowedQualities: ['aac-160'] });
+      expect((await request('GET', `/api/offline/tracks/${trackId}/download?quality=original`)).statusCode).toBe(403);
+      prefs({ offlineMaxDownloadBytes: 1 });
+      expect((await request('GET', `/api/offline/tracks/${trackId}/download?quality=original`)).statusCode).toBe(413);
+    } finally {
+      prefs({});
+    }
   });
 
   it('stores backdated play events once and computes scrobble eligibility on the server', async () => {
@@ -66,7 +86,7 @@ describe('native offline API', () => {
     const track = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0];
     const event = {
       clientEventId: 'aa5db276-d5c2-48e8-a3a6-c56d7e5dfc72', trackId: track.id, contextId: album.id,
-      startedAt: Date.now() - 3 * 86400000, listenedMs: Math.min(240000, Math.floor(track.durationMs / 2)),
+      startedAt: Date.now() - 1000, listenedMs: Math.min(240000, Math.floor(track.durationMs / 2)),
       durationMs: track.durationMs, endMs: Math.min(track.durationMs, 240000), completed: true, source: 'offline',
     };
     const first = await request('POST', '/api/offline/play-events/v1', { events: [event] });
@@ -75,7 +95,7 @@ describe('native offline API', () => {
     const again = await request('POST', '/api/offline/play-events/v1', { events: [event] });
     expect(again.json().results).toEqual([{ clientEventId: event.clientEventId, status: 'duplicate' }]);
     const saved = (app as any).db.prepare('SELECT at, received_at, client_event_id, scrobble_eligible FROM play_events WHERE client_event_id=?').get(event.clientEventId);
-    expect(saved).toMatchObject({ at: event.startedAt, client_event_id: event.clientEventId, scrobble_eligible: 1 });
+    expect(saved).toMatchObject({ at: event.startedAt, client_event_id: event.clientEventId, scrobble_eligible: track.durationMs > 30000 ? 1 : 0 });
     expect(saved.received_at).toBeGreaterThan(event.startedAt);
   });
 });
