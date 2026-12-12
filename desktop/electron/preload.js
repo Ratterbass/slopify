@@ -57,6 +57,14 @@ contextBridge.exposeInMainWorld('conduit', {
     return () => ipcRenderer.removeListener('navigate', handler);
   },
 
+  // Tray and hardware media keys route into the same player actions as the
+  // browser Media Session controls.
+  onMediaCommand: (cb) => {
+    const handler = (_evt, command) => cb(command);
+    ipcRenderer.on('media-command', handler);
+    return () => ipcRenderer.removeListener('media-command', handler);
+  },
+
   // Save a track: main names the file and shows the save dialog.
   download: (url) => call('download', url),
 
