@@ -342,8 +342,9 @@ class NowPlayingSessionTest {
         val p = PlayerState(queue = listOf(t), deliveredProfile = DeliveredProfile.Hls("aac-160"))
         val s = NowPlayingSession(p, SessionState(clientId = "me", activeClientId = "me"))
         assertFalse(s.casting)
-        assertEquals("AAC", s.deliveredFormat(t)?.codec)
-        assertEquals(160_000.0, s.deliveredFormat(t)?.bitrate)
+        assertNull("do not infer the output before the server reports it", s.deliveredFormat(t))
+        val served = Format(codec = "AAC", bitrate = 160_000.0)
+        assertEquals(served, NowPlayingSession(p.copy(deliveredFormat = served), SessionState(clientId = "me", activeClientId = "me")).deliveredFormat(t))
         // A downloaded song that is not loaded yet plays the original file.
         val other = npTrack("2", format = flac)
         assertEquals(flac, NowPlayingSession(p, SessionState(clientId = "me")) { it == "2" }.deliveredFormat(other))
