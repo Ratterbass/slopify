@@ -48,15 +48,18 @@ on-device offline copies and must not be conflated in the new management UI.
 Current native behavior is not yet a resilient download manager. Android writes
 one `.part` file synchronously per track and resumes partial responses with
 Range/ETag. It persists pending collection ids, preserves them across pause,
-sign-out and relaunch, and clears them on completion or cancel. It does not
-impose a free-space or user storage limit. It stores a SHA-256 per completed
+sign-out and relaunch, and clears them on completion or cancel. It rejects
+estimated downloads that exceed free device space, but does not impose a
+per-user storage quota. It stores a SHA-256 per completed
 track and verifies the recorded size and hash before resuming downloads;
 missing or damaged files are removed from the local saved count and become
 eligible for re-download. iOS uses background URLSession and persists pending
 collection ids, preserving them across pause, sign-out and relaunch. Its
 transport adopts a finished file after relaunch, but does not support Range
-resume. It writes SHA-256 sidecars and verifies them and the recorded size
-before resuming; missing or damaged copies become eligible for re-download.
+resume. It also rejects estimated downloads that exceed free device space,
+but has no per-user storage quota. It writes SHA-256 sidecars and verifies
+them and the recorded size before resuming; missing or damaged copies become
+eligible for re-download.
 The iOS file scanner explicitly excludes those sidecars from audio-file
 discovery. Both use JSON rather than a local relational database. Both retain
 only track ID and start timestamp for offline plays, not listened duration,

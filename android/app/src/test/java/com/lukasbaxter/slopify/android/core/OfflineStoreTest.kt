@@ -1,5 +1,6 @@
 package com.lukasbaxter.slopify.android.core
 
+import com.lukasbaxter.slopify.android.core.api.ApiClient
 import com.lukasbaxter.slopify.android.core.model.Track
 import com.lukasbaxter.slopify.android.core.stores.OfflineStore
 import kotlinx.serialization.encodeToString
@@ -50,7 +51,6 @@ class OfflineStoreTest {
         } finally {
             root.deleteRecursively()
         }
-
     }
 
     @Test fun pendingJobsSurviveRelaunchAndCancel() {
@@ -83,6 +83,27 @@ class OfflineStoreTest {
             val again = OfflineStore(root)
             again.attach(server, user)
             assertTrue(again.pendingIds().isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
+
+    }
+
+    @Test fun freeSpaceCheckRejectsTooLargeDownload() = runBlocking {
+        val root = Files.createTempDirectory("slopify-offline-space").toFile()
+        try {
+            val store = OfflineStore(root) { 1 }
+            store.attach("https://music.example", "user-1")
+            val track = Track(
+                id = "track-1", title = "Song", artist = "Artist", artists = listOf("Artist"), artistIds = listOf("artist-1"),
+                albumId = "album-1", album = "Album", albumArtist = "Artist", durationMs = 180_000,
+            )
+            try {
+                store.save(ApiClient("https://music.example"), "album-1", "Album", "album", listOf(track), emptyMap())
+                throw AssertionError("expected no-room failure")
+            } catch (e: OfflineStore.NoRoom) {
+                assertTrue(e.need > e.free)
+            }
         } finally {
             root.deleteRecursively()
         }

@@ -19,7 +19,10 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 
 /** Account-scoped offline audio. Network playback is deliberately not retained implicitly. */
-class OfflineStore(private val root: File) {
+class OfflineStore(
+    private val root: File,
+    private val freeSpace: () -> Long? = { root.usableSpace.takeIf { it > 0 } },
+) {
     @Serializable data class Entry(val track: Track, val quality: String, val norm: String?, val file: String, val bytes: Long = 0, val sha256: String? = null, val etag: String? = null)
     @Serializable data class Collection(val id: String, val name: String, val kind: String, val trackIds: List<String>)
     @Serializable data class Play(val id: String, val at: Double)
@@ -30,6 +33,8 @@ class OfflineStore(private val root: File) {
         val pending: Set<String> = emptySet(),
     )
     data class Snapshot(val savedTrackIds: Set<String> = emptySet(), val downloading: String? = null, val completed: Int = 0, val total: Int = 0)
+    class NoRoom(val need: Long, val free: Long) :
+        IllegalStateException("Not enough room: needs about %.1f GB, %.1f GB free".format(need / 1e9, free / 1e9))
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val mutableState = MutableStateFlow(Snapshot())
@@ -87,6 +92,11 @@ class OfflineStore(private val root: File) {
     @Synchronized fun hasCollection(id: String): Boolean = index.collections.any { it.id == id }
     @Synchronized fun collections(): List<Collection> = index.collections.toList()
     @Synchronized internal fun pendingIds(): Set<String> = index.pending.toSet()
+    internal fun estimateBytes(tracks: List<Track>, prefs: Map<String, kotlinx.serialization.json.JsonElement>): Long {
+        val quality = prefs["downloadQuality"].asString() ?: "original"
+        val rate = if (quality in setOf("high", "normal", "low")) 40_000 else 120_000
+        return tracks.sumOf { (it.durationMs / 1000.0 * rate).toLong() }
+    }
     @Synchronized fun downloadedBytes(): Long = index.entries.values.sumOf { it.bytes }
     @Synchronized fun downloadedBytes(collection: Collection): Long = collection.trackIds.sumOf { index.entries[it]?.bytes ?: 0L }
     @Synchronized fun tracks(collection: Collection): List<Track> = collection.trackIds.mapNotNull { id ->
@@ -97,6 +107,9 @@ class OfflineStore(private val root: File) {
     suspend fun save(api: ApiClient, id: String, name: String, kind: String, tracks: List<Track>, prefs: Map<String, kotlinx.serialization.json.JsonElement>) {
         require(tracks.size <= MAX_TRACKS) { "A download can contain at most $MAX_TRACKS songs" }
         val dir = scopeDir ?: error("Sign in to save music offline")
+        val need = estimateBytes(tracks, prefs)
+        val free = freeSpace()
+        if (free != null && free < need) throw NoRoom(need, free)
         val jobGeneration = synchronized(this) {
             require(activeJobId == null || activeJobId == id) { "Another offline download is already running" }
             activeJobId = id

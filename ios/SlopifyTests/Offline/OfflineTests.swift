@@ -260,6 +260,17 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(store.summary("p"), OfflineSummary(have: 1, total: 1))
     }
 
+    func testFreeSpaceCheckRejectsTooLargeDownload() throws {
+        let store = makeStore()
+        store.freeSpace = { 1 }
+        XCTAssertThrowsError(try store.save(id: "p", name: "P", kind: .playlist, tracks: tracks("a"))) {
+            guard case OfflineStore.Failure.noRoom(let need, let free) = $0 as? OfflineStore.Failure else {
+                return XCTFail("expected no-room failure")
+            }
+            XCTAssertGreaterThan(need, free)
+        }
+    }
+
     func testPendingJobSurvivesDetachAndCancelClearsIt() throws {
         let store = makeStore()
         offlineFlag = true
