@@ -498,4 +498,14 @@ final class PlayerTests: XCTestCase {
         XCTAssertEqual(back.artistIds, ["ar1"])
         XCTAssertEqual(back.albumId, "al1")
     }
+
+    func testMirroredPlayNextUsesRemoteQueuePositionAndOccurrenceId() {
+        let queue = ["current", "already-next", "target"].enumerated().map { index, id in
+            QueueItem(makeTrack(id), entryId: "entry-\(index)")
+        }
+        let current = np("current", index: 0)
+        XCTAssertEqual(SessionReports.playNext(2, nowPlaying: current, queue: queue), .queuePlayNext(index: 2, entryId: "entry-2"))
+        XCTAssertNil(SessionReports.playNext(1, nowPlaying: current, queue: queue), "the existing next row is already next")
+        XCTAssertNil(SessionReports.playNext(0, nowPlaying: current, queue: queue), "the active row cannot be moved next")
+    }
 }

@@ -182,6 +182,14 @@ enum SessionReports {
         return nil
     }
 
+    /// Build a queue move from the mirrored snapshot, never from this device's stale local index.
+    static func playNext(_ index: Int, nowPlaying np: NowPlaying, queue q: [QueueItem]) -> Command? {
+        guard q.indices.contains(index) else { return nil }
+        let current = queueIndex(np, in: q) ?? q.firstIndex { $0.Id == np.itemId }
+        guard let current, index > current, index != current + 1 else { return nil }
+        return .queuePlayNext(index: index, entryId: q[index]._entryId)
+    }
+
     /// Where a take-over starts (§20.6 "Taking over onto this device").
     static func takeOver(_ np: NowPlaying, queue q: [QueueItem]) -> (ids: [String], index: Int, queued: [Bool]?) {
         if let qi = queueIndex(np, in: q) { return (q.map(\.Id), qi, q.map { $0._queued ?? false }) }

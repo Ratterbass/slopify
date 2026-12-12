@@ -297,9 +297,9 @@ final class Player {
 
     func moveToNext(at index: Int) {
         if let target = mirrorTarget {
-            let current = model.index
-            guard index > current, index != current + 1 else { return }
-            link?.send(.queuePlayNext(index: index, entryId: mirrorRQ?.indices.contains(index) == true ? mirrorRQ?[index]._entryId : nil), to: target)
+            guard let np = mirroredNowPlaying, let rows = mirrorRQ,
+                  let command = SessionReports.playNext(index, nowPlaying: np, queue: rows) else { return }
+            link?.send(command, to: target)
             return
         }
         if mutate({ $0.moveToNext(at: index) }) { afterQueueEdit() }

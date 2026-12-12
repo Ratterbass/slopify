@@ -362,8 +362,9 @@ class SlopifyPlayer(
 
     override fun moveToNext(index: Int) {
         mirrorTarget?.let { target ->
-            val current = mutable.value.index
-            if (index > current && index != current + 1) link?.send(Command.QueuePlayNext(index, mirrorRQ?.getOrNull(index)?.entryId), target)
+            val np = mirroredNowPlaying ?: return
+            val rows = mirrorRQ ?: return
+            SessionReports.playNext(index, np, rows)?.let { link?.send(it, target) }
             return
         }
         mutate { it.moveToNext(index) }

@@ -957,4 +957,12 @@ class SlopifyPlayerTest {
         assertEquals(listOf("y"), t.ids)
         assertNotNull(SessionReports.takeOver(playerNp("y", 1), q).queued)
     }
+
+    @Test fun mirroredPlayNextUsesTheRemoteQueuePositionAndOccurrenceId() {
+        val q = playerTracks("current", "already-next", "target").mapIndexed { i, t -> QueueItem.of(t, entryId = "entry-$i") }
+        val nowPlaying = playerNp("current", 0)
+        assertEquals(Command.QueuePlayNext(2, "entry-2"), SessionReports.playNext(2, nowPlaying, q))
+        assertNull("the existing next row is already next", SessionReports.playNext(1, nowPlaying, q))
+        assertNull("the active row cannot be moved next", SessionReports.playNext(0, nowPlaying, q))
+    }
 }

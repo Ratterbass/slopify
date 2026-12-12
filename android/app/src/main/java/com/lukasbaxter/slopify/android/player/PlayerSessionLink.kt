@@ -75,6 +75,14 @@ object SessionReports {
         return if (qi in q.indices && q[qi].id == np.itemId) qi else null
     }
 
+    /** Build a queue move from the mirrored snapshot, never from this device's stale local index. */
+    fun playNext(index: Int, np: NowPlaying, q: List<QueueItem>): Command.QueuePlayNext? {
+        if (index !in q.indices) return null
+        val current = queueIndex(np, q) ?: q.indexOfFirst { it.id == np.itemId }.takeIf { it >= 0 } ?: return null
+        if (index <= current || index == current + 1) return null
+        return Command.QueuePlayNext(index, q[index].entryId)
+    }
+
     data class TakeOver(val ids: List<String>, val index: Int, val queued: List<Boolean>?)
 
     /** Where a take-over starts (§20.6 "Taking over onto this device"). */

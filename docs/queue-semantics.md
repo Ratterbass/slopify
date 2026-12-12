@@ -57,12 +57,11 @@ markers, through the existing queue message. Older index-based `queueRemove`,
 The server serializes commands for its speaker player and broadcasts resulting
 snapshots. Browser and native playback serialize mutations in the active
 client's player implementation; the server does not independently mutate a
-browser/native audio queue while that client is offline. Native apps have
-player sharing and an **In queue** badge. Native queue menus support their
-local ordering, but native occurrence IDs are not included in the session
-protocol; while mirroring a session, native **Play next** currently falls back
-to enqueue/append. Queue-row swipe actions are web-only for now. Stable-ID
-cross-device queue editing for native queue models remains future work.
+browser/native audio queue while that client is offline. Native apps send
+mirrored queue moves using the occurrence ID from the remote queue snapshot and
+the playing position from the remote now-playing report, then adopt the
+reconciled snapshot. They do not use their stale local queue index to decide if
+a remote move is valid. Queue-row swipe actions are web-only for now.
 
 ## Manual device checks
 
