@@ -220,6 +220,7 @@ export default function Player({ player, jf, devices, onOpenAlbum, onOpenArtist,
   const remoteVol = Boolean(sessionDevice?.kind && sessionDevice.kind !== 'local');
   const [volShown, volMove, volEnd] = useThrottledVolume(volume, player.setVolume, remoteVol);
   const liked = useLiked(nowPlaying?.itemId);
+  const shareTrackId = nowPlaying?.itemId || current?.Id || null;
   // nowPlaying covers both our own queue and a session adopted from a speaker
   // that was already playing when the app opened.
   // artId is our own library item; artUrl is a ready URL from a mirrored relay
@@ -429,10 +430,10 @@ export default function Player({ player, jf, devices, onOpenAlbum, onOpenArtist,
           <button
             className="icon-btn player-share"
             aria-label={t('Share current track')}
-            title={nowPlaying?.itemId ? t('Share current track') : t('Nothing is playing')}
-            disabled={!nowPlaying?.itemId}
-            onClick={() => nowPlaying?.itemId && window.dispatchEvent(new CustomEvent('slopify:share-request', { detail: {
-              kind: 'track', id: nowPlaying.itemId, title: nowPlaying.title || current?.Name || '', by: nowPlaying.artist || current?.AlbumArtist || '',
+            title={shareTrackId ? t('Share current track') : t('Nothing is playing')}
+            disabled={!shareTrackId}
+            onClick={() => shareTrackId && window.dispatchEvent(new CustomEvent('slopify:share-request', { detail: {
+              kind: 'track', id: shareTrackId, title: nowPlaying?.title || current?.Name || '', by: nowPlaying?.artist || current?.AlbumArtist || '',
             } }))}
           >
             <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M11.5 10a2.5 2.5 0 0 0-2.27 1.45L6.2 9.91a2.5 2.5 0 0 0 0-3.82l3.03-1.54A2.5 2.5 0 1 0 8.5 3c0 .13.01.26.03.39L5.5 4.93a2.5 2.5 0 1 0 0 6.14l3.03 1.54A2.5 2.5 0 1 0 11.5 10z"/></svg>
