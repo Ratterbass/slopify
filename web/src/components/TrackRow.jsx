@@ -312,7 +312,7 @@ export default function TrackRow({
       )}
 
       <span className="trackrow-name">
-        <span className="trackrow-titleline">{track._format && <span className={`quality-badge library-quality ${track._format.lossless ? 'lossless' : ''}`} title={t('Available quality')} aria-label={`${formatLabel(track._format)}, ${t('Available quality')}`}>{formatLabel(track._format)}</span>}{!active && queueCount > 0 && <span className="trackrow-queued" title={t('In queue')} aria-label={t('In queue')}>{t('In queue')}</span>}<span className="trackrow-title">{track.Name}</span></span>
+        <span className="trackrow-titleline"><span className="trackrow-title">{track.Name}</span>{track._format && <span className={`quality-badge library-quality ${track._format.lossless ? 'lossless' : ''}`} title={t('Available quality')} aria-label={`${formatLabel(track._format)}, ${t('Available quality')}`}>{formatLabel(track._format)}</span>}{!active && queueCount > 0 && <span className="trackrow-queued" title={t('In queue')} aria-label={t('In queue')}>{t('In queue')}</span>}</span>
         {/* On an artist's own page the artist line is redundant; Spotify's
             Popular rows show the title alone. */}
         {subtitle ? <small>{kept && <DownloadedMark />}{subtitle}</small> : !hideArtists && <small>
