@@ -72,6 +72,12 @@ a remote move is valid. Queue-row swipe actions are web-only for now.
 - Desktop: mouse context menus, Enter on a focused queue row, double-click to
   play, and Undo after add/remove.
 
+Android and iOS also keep an unshuffled order by occurrence ID. Turning shuffle
+on leaves the current occurrence first, then ordered Play next occurrences,
+then shuffled regular upcoming occurrences, with prior entries retained as
+history. Removing, moving, or clearing queued rows updates that saved order, so
+turning shuffle off cannot resurrect removed rows or confuse duplicate tracks.
+
 The web command channel is fire-and-forget today. The active speaker queue
 serializes the edits and publishes a reconciled snapshot, but it does not yet
 acknowledge failed commands to the initiating browser; queue-limit and offline

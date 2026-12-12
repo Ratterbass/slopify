@@ -92,6 +92,42 @@ final class PlayQueueTests: XCTestCase {
         XCTAssertEqual(ids(q), ["a", "b"])
     }
 
+    func testShuffleKeepsPlayNextAheadAndPreservesDuplicateOccurrencesAndHistory() {
+        var q = PlayQueue()
+        q.start(tracks("repeat", "current", "repeat", "later"), at: 1, context: nil, using: &rng)
+        let currentId = q.current!.entryId
+        q.insertNext(tracks("next"))
+        let nextId = q.entries.first(where: { $0.playNext })!.entryId
+        let historyId = q.entries[0].entryId
+
+        q.setShuffle(.on, using: &rng)
+
+        XCTAssertEqual(q.entries.first?.entryId, currentId)
+        XCTAssertEqual(q.entries[1].entryId, nextId)
+        XCTAssertEqual(q.entries.last?.entryId, historyId)
+        XCTAssertEqual(q.entries.filter { $0.track.id == "repeat" }.count, 2)
+
+        q.setShuffle(.off, using: &rng)
+        XCTAssertEqual(ids(q), ["repeat", "current", "next", "repeat", "later"])
+        XCTAssertEqual(q.current?.entryId, currentId)
+    }
+
+    func testRemovingAndClearingRowsWhileShuffledDoesNotRestoreThem() {
+        var q = PlayQueue()
+        q.start(tracks("a", "b", "c"), at: 0, context: nil, using: &rng)
+        q.insertNext(tracks("next"))
+        let nextId = q.entries.first(where: { $0.playNext })!.entryId
+        q.setShuffle(.on, using: &rng)
+        let nextAt = q.entries.firstIndex { $0.entryId == nextId }!
+        XCTAssertTrue(q.remove(at: nextAt))
+        q.add(tracks("queued"))
+        q.clearQueued()
+
+        q.setShuffle(.off, using: &rng)
+
+        XCTAssertFalse(q.entries.contains { $0.entryId == nextId || $0.track.id == "queued" })
+    }
+
     func testShuffleThenUnshuffleKeepsCurrent() {
         var q = PlayQueue()
         q.start(tracks("a", "b", "c", "d", "e"), at: 2, context: nil, using: &rng)

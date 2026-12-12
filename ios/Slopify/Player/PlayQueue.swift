@@ -111,7 +111,7 @@ struct PlayQueue: Codable, Equatable, Sendable {
         var at = min(index + 1, entries.count)
         while at < entries.count, entries[at].playNext { at += 1 }
         entries.insert(contentsOf: flagged, at: at)
-        original += flagged
+        original = insertAfterCurrent(original, rows: flagged, playNext: true)
         return false
     }
 
@@ -125,7 +125,7 @@ struct PlayQueue: Codable, Equatable, Sendable {
         var at = min(index + 1, entries.count)
         while at < entries.count, entries[at].playNext { at += 1 }
         entries.insert(entry, at: at)
-        if shuffle == .off { original = entries }
+        original = insertAfterCurrent(original.filter { $0.entryId != entry.entryId }, rows: [entry], playNext: true)
         return true
     }
 
@@ -133,7 +133,9 @@ struct PlayQueue: Codable, Equatable, Sendable {
     @discardableResult
     mutating func remove(at pos: Int) -> Bool {
         guard entries.indices.contains(pos), pos != index else { return false }
+        let entryId = entries[pos].entryId
         entries.remove(at: pos)
+        original.removeAll { $0.entryId == entryId }
         if pos < index { index -= 1 }
         return true
     }
@@ -142,14 +144,21 @@ struct PlayQueue: Codable, Equatable, Sendable {
     @discardableResult
     mutating func move(from: Int, to: Int) -> Bool {
         guard from != to, from > index, to > index, from < entries.count, to < entries.count else { return false }
-        let it = entries.remove(at: from)
+        let it = entries[from]
+        entries.remove(at: from)
         entries.insert(it, at: to)
+        if let originalFrom = original.firstIndex(where: { $0.entryId == it.entryId }) {
+            let moved = original.remove(at: originalFrom)
+            original.insert(moved, at: min(to, original.count))
+        }
         return true
     }
 
     /// web `clearQueued`: every queued song after the current one.
     mutating func clearQueued() {
+        let removed = Set(entries.enumerated().filter { $0.offset > index && $0.element.queued }.map { $0.element.entryId })
         entries = entries.enumerated().filter { $0.offset <= index || !$0.element.queued }.map(\.element)
+        original.removeAll { removed.contains($0.entryId) }
     }
 
     /// web `applyShuffleOrder`: re-order for a mode change, keeping the current song.
@@ -159,16 +168,26 @@ struct PlayQueue: Codable, Equatable, Sendable {
         if mode != .off {
             if shuffle == .off { original = entries }
             if let cur, entries.count > 1 {
-                let rest = entries.filter { $0.track.id != cur.track.id }
-                entries = [cur] + rest.shuffled(using: &rng)
+                let upcoming = Array(entries.dropFirst(index + 1))
+                let forced = upcoming.filter(\.playNext)
+                let rest = upcoming.filter { !$0.playNext }.shuffled(using: &rng)
+                entries = [cur] + forced + rest + Array(entries.prefix(index))
                 index = 0
             }
         } else {
             let orig = original.isEmpty ? entries : original
-            let pos = cur.map { c in max(0, orig.firstIndex { $0.track.id == c.track.id } ?? 0) } ?? index
+            let pos = cur.map { c in max(0, orig.firstIndex { $0.entryId == c.entryId } ?? 0) } ?? index
             entries = orig
             index = entries.isEmpty ? 0 : min(pos, entries.count - 1)
         }
+    }
+
+    private func insertAfterCurrent(_ source: [QueueEntry], rows: [QueueEntry], playNext: Bool) -> [QueueEntry] {
+        let base = source.isEmpty ? entries : source
+        let currentId = current?.entryId
+        var at = currentId.flatMap { id in base.firstIndex { $0.entryId == id }.map { $0 + 1 } } ?? base.count
+        if playNext { while at < base.count && base[at].playNext { at += 1 } }
+        return Array(base[..<at]) + rows + Array(base[at...])
     }
 
     /// web `restart`: shuffled, a fresh order that does not open on the song that just played.

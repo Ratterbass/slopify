@@ -99,6 +99,42 @@ class PlayQueueTest {
         assertEquals(listOf("a", "b"), ids(q))
     }
 
+    @Test fun shuffleKeepsPlayNextAheadAndPreservesDuplicateOccurrencesAndHistory() {
+        val q = PlayQueue()
+        q.start(playerTracks("repeat", "current", "repeat", "later"), 1, null, rng)
+        val currentId = q.current!!.entryId
+        q.insertNext(playerTracks("next"))
+        val nextId = q.entries.first { it.playNext }.entryId
+        val historyId = q.entries[0].entryId
+
+        q.setShuffle(ShuffleMode.On, rng)
+
+        assertEquals(currentId, q.entries.first().entryId)
+        assertEquals(nextId, q.entries[1].entryId)
+        assertEquals(historyId, q.entries.last().entryId)
+        assertEquals(2, q.entries.count { it.track.id == "repeat" })
+
+        q.setShuffle(ShuffleMode.Off, rng)
+        assertEquals(listOf("repeat", "current", "next", "repeat", "later"), ids(q))
+        assertEquals(currentId, q.current!!.entryId)
+    }
+
+    @Test fun removingAndClearingRowsWhileShuffledDoesNotRestoreThem() {
+        val q = PlayQueue()
+        q.start(playerTracks("a", "b", "c"), 0, null, rng)
+        q.insertNext(playerTracks("next"))
+        val nextId = q.entries.first { it.playNext }.entryId
+        q.setShuffle(ShuffleMode.On, rng)
+        val nextAt = q.entries.indexOfFirst { it.entryId == nextId }
+        assertTrue(q.remove(nextAt))
+        q.add(playerTracks("queued"))
+        q.clearQueued()
+
+        q.setShuffle(ShuffleMode.Off, rng)
+
+        assertFalse(q.entries.any { it.entryId == nextId || it.track.id == "queued" })
+    }
+
     @Test fun shuffleThenUnshuffleKeepsCurrent() {
         val q = PlayQueue()
         q.start(playerTracks("a", "b", "c", "d", "e"), 2, null, rng)

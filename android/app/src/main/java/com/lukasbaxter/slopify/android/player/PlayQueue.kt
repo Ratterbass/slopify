@@ -108,7 +108,7 @@ data class PlayQueue(
         var at = minOf(index + 1, entries.size)
         while (at < entries.size && entries[at].playNext) at++
         entries = entries.take(at) + flagged + entries.drop(at)
-        original = original + flagged
+        original = insertAfterCurrent(original, flagged, playNext = true)
         return false
     }
 
@@ -121,14 +121,16 @@ data class PlayQueue(
         while (at < rows.size && rows[at].playNext) at++
         rows.add(at, entry)
         entries = rows
-        if (shuffle == ShuffleMode.Off) original = rows
+        original = insertAfterCurrent(original.filterNot { it.entryId == entry.entryId }, listOf(entry), playNext = true)
         return true
     }
 
     /** web `removeFromQueue`: never the current one. */
     fun remove(at: Int): Boolean {
         if (at !in entries.indices || at == index) return false
+        val entryId = entries[at].entryId
         entries = entries.filterIndexed { i, _ -> i != at }
+        original = original.filterNot { it.entryId == entryId }
         if (at < index) index--
         return true
     }
@@ -136,13 +138,23 @@ data class PlayQueue(
     /** web `moveInQueue`: only the upcoming part moves. */
     fun move(from: Int, to: Int): Boolean {
         if (from == to || from <= index || to <= index || from >= entries.size || to >= entries.size) return false
+        val entry = entries[from]
         entries = entries.toMutableList().apply { add(to, removeAt(from)) }
+        val oldOriginal = original.toMutableList()
+        val originalFrom = oldOriginal.indexOfFirst { it.entryId == entry.entryId }
+        if (originalFrom >= 0) {
+            val moved = oldOriginal.removeAt(originalFrom)
+            oldOriginal.add(to.coerceIn(0, oldOriginal.size), moved)
+            original = oldOriginal
+        }
         return true
     }
 
     /** web `clearQueued`: every queued song after the current one. */
     fun clearQueued() {
+        val removed = entries.filterIndexed { i, e -> i > index && e.queued }.mapTo(HashSet()) { it.entryId }
         entries = entries.filterIndexed { i, e -> i <= index || !e.queued }
+        original = original.filterNot { it.entryId in removed }
     }
 
     /** web `applyShuffleOrder`: re-order for a mode change, keeping the current song. */
@@ -151,17 +163,27 @@ data class PlayQueue(
         if (mode != ShuffleMode.Off) {
             if (shuffle == ShuffleMode.Off) original = entries
             if (cur != null && entries.size > 1) {
-                val rest = entries.filter { it.track.id != cur.track.id }
-                entries = listOf(cur) + rest.shuffled(rng)
+                val upcoming = entries.drop(index + 1)
+                val forced = upcoming.filter { it.playNext }
+                val rest = upcoming.filterNot { it.playNext }.shuffled(rng)
+                entries = listOf(cur) + forced + rest + entries.take(index)
                 index = 0
             }
         } else {
             val orig = original.ifEmpty { entries }
-            val pos = if (cur != null) maxOf(0, orig.indexOfFirst { it.track.id == cur.track.id }) else index
+            val pos = if (cur != null) maxOf(0, orig.indexOfFirst { it.entryId == cur.entryId }) else index
             entries = orig
             index = if (entries.isEmpty()) 0 else minOf(pos, entries.size - 1)
         }
         shuffle = mode
+    }
+
+    private fun insertAfterCurrent(source: List<QueueEntry>, rows: List<QueueEntry>, playNext: Boolean): List<QueueEntry> {
+        val base = source.ifEmpty { entries }
+        val currentId = current?.entryId
+        var at = currentId?.let { id -> base.indexOfFirst { it.entryId == id }.takeIf { it >= 0 }?.plus(1) } ?: base.size
+        if (playNext) while (at < base.size && base[at].playNext) at++
+        return base.take(at) + rows + base.drop(at)
     }
 
     /** web `restart`: shuffled, a fresh order that does not open on the song that just played. */
