@@ -114,6 +114,7 @@ and [sharing configuration](docs/configuration.md#sharing-defaults-and-limits).
 | **Roku** | Roku players and Roku TVs, through Play on Roku |
 | **Fire TV / Android TV** | The Slopify TV app (`tv/`), sideloaded; it shows up in every device list under the TV's name |
 | **DIY speakers** | Anything that speaks the small `slopify-speaker/1` HTTP API on port 7780 shows up as a speaker (see `server/src/speakers/transports.ts`) |
+| **Server device access** | Restrict server-discovered speakers to trusted LAN/VPN ranges; configure per-device access in Settings → Admin → Playback devices. See [network and proxy setup](docs/reverse-proxy.md) |
 | **Home Assistant** | Every person and speaker becomes a media player. Install with HACS ([guide](docs/home-assistant.md)) |
 | **Soulseek (slskd)** | Upgrade to FLAC ([guide](docs/downloads.md)) |
 | **Lidarr** | Full discographies and requests from inside the app ([guide](docs/downloads.md)) |
@@ -132,6 +133,7 @@ talks to and how to turn each one off.
 [Queue operations](docs/queue-semantics.md) ·
 [OIDC and device pairing](docs/sso.md) ·
 [Security audit](docs/security/audit.md) ·
+[Server device network access](docs/design/device-network-access.md) ·
 [Reverse proxy](docs/reverse-proxy.md) ·
 [Backups and upgrades](docs/backup-and-upgrade.md) ·
 [Downloads](docs/downloads.md) ·

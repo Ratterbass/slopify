@@ -761,6 +761,7 @@ export default function App() {
       // Speaker timing offsets measured by anyone on this relay.
       onOffsets: offsetsMerge,
       onSleep: (z) => playerRef.current.applySleep(z),
+      onDeviceError: () => notify(t('Server playback device unavailable on this network')),
     });
     player.attachRelay(relay);
     return () => { relay.close(); player.attachRelay(null); };

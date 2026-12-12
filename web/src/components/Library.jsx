@@ -147,6 +147,40 @@ function AdminSecuritySettings({ jf }) {
   </section>;
 }
 
+const DEVICE_POLICIES = ['trusted_networks_only', 'everyone', 'admins_only'];
+const devicePolicyName = (p) => ({ trusted_networks_only: t('Trusted networks only'), everyone: t('Everyone'), admins_only: t('Admins only') }[p] || p);
+function AdminPlaybackDeviceSettings({ jf }) {
+  const [value, setValue] = useState(null), [check, setCheck] = useState(null), [networks, setNetworks] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const reload = () => jf._fetch('/api/admin/device-access').then((v) => { setValue(v); setNetworks(v.trustedNetworks.join(', ')); }).catch((e) => setError(e.message));
+  useEffect(() => { reload(); }, [jf]);
+  const save = async (patch) => {
+    setBusy(true); setError('');
+    try { await jf._fetch('/api/admin/device-access', { method: 'PUT', body: JSON.stringify(patch) }); await reload(); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  if (!value) return <section className="settings-section"><h2>{t('Playback devices')}</h2>{error && <p role="alert">{error}</p>}</section>;
+  const dismissNotice = () => save({ defaultPolicy: 'everyone', noticeDismissed: true });
+  return <section className="settings-section">
+    <h2>{t('Playback devices')}</h2>
+    <p className="settings-hint">{t('Server-discovered devices are controlled by network access rules. This is a convenience rule, not strong authentication.')}</p>
+    {value.notice && <div className="banner"><p>{t('Server devices are now limited to trusted networks by default. Choose Everyone to keep the previous behavior.')}</p><button className="btn-secondary" disabled={busy} onClick={dismissNotice}>{t('Keep previous behavior')}</button></div>}
+    <div className="settings-field"><label htmlFor="trusted-networks">{t('Trusted networks (CIDRs)')}</label><input id="trusted-networks" value={value.envManaged ? value.trustedNetworks.join(', ') : networks} readOnly={value.envManaged} onChange={(e) => setNetworks(e.target.value)} placeholder="192.168.1.0/24, 10.8.0.0/24" />
+      <p className="settings-hint">{value.envManaged ? t('Managed by TRUSTED_NETWORKS in server configuration.') : t('Comma-separated IPv4 or IPv6 CIDR ranges. Empty means nobody matches as local.')}</p>
+      <p className="settings-hint">{t('Your current IP')}: <strong>{value.currentIp || t('unknown')}</strong> · {value.currentIpTrusted ? t('inside trusted networks') : t('outside trusted networks')}</p>
+      {!value.trustedNetworks.length && <p className="banner" role="status">{t('No trusted networks are configured. Trusted-only devices are hidden from users; admins can use them while the admin override is on.')}</p>}
+      {!value.envManaged && <button className="btn-secondary" disabled={busy} onClick={() => save({ trustedNetworks: networks })}>{t('Save trusted networks')}</button>}
+    </div>
+    <div className="settings-field"><label>{t('Default access for new devices')}</label><select value={value.defaultPolicy} disabled={busy} onChange={(e) => save({ defaultPolicy: e.target.value })}>{DEVICE_POLICIES.map((p) => <option key={p} value={p}>{devicePolicyName(p)}</option>)}</select></div>
+    <div className="settings-field"><label>{t('Admins can use server devices from any network')}</label><select value={value.adminOverride ? 'yes' : 'no'} disabled={busy} onChange={(e) => save({ adminOverride: e.target.value === 'yes' })}><option value="yes">{t('On')}</option><option value="no">{t('Off')}</option></select></div>
+    <h3>{t('Discovered devices')}</h3>
+    {!value.devices.length && <p className="settings-hint">{t('No server devices are currently discovered.')}</p>}
+    {value.devices.map((d) => <div className="settings-actions" key={d.id}><span>{d.name}<small className="settings-hint">{d.kind} · {d.host} · {t('Online')}</small></span><select aria-label={t('Access policy for {name}', { name: d.name })} value={d.policy} disabled={busy} onChange={(e) => save({ perDevice: { [d.id]: e.target.value } })}>{DEVICE_POLICIES.map((p) => <option key={p} value={p}>{devicePolicyName(p)}</option>)}</select></div>)}
+    <details><summary>{t('Connection check')}</summary><p className="settings-hint">{t('Shows the address and forwarding headers the server sees for your current request.')}</p><button className="btn-secondary" onClick={() => jf._fetch('/api/admin/connection-check').then(setCheck).catch((e) => setError(e.message))}>{t('Check connection')}</button>{check && <pre className="settings-hint">{JSON.stringify(check, null, 2)}</pre>}</details>
+    {error && <p role="alert" className="settings-hint">{error}</p>}
+  </section>;
+}
+
 const CloseGlyph = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M2.47 2.47a.75.75 0 0 1 1.06 0L8 6.94l4.47-4.47a.75.75 0 1 1 1.06 1.06L9.06 8l4.47 4.47a.75.75 0 1 1-1.06 1.06L8 9.06l-4.47 4.47a.75.75 0 0 1-1.06-1.06L6.94 8 2.47 3.53a.75.75 0 0 1 0-1.06z" /></svg>
 );
@@ -1054,7 +1088,7 @@ export default function Library({
 
             <IdentitySettings jf={jf} />
             <DeviceSettings jf={jf} />
-            {me?.role === 'admin' && <AdminSecuritySettings jf={jf} />}
+            {me?.role === 'admin' && <><AdminSecuritySettings jf={jf} /><AdminPlaybackDeviceSettings jf={jf} /></>}
 
             <section className="settings-section">
               <h2>{t('Playback')}</h2>

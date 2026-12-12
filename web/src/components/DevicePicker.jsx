@@ -209,7 +209,7 @@ export default function DevicePicker({ devices, active, onSelect, showName = fal
         <div className="devicemenu" role="menu">
           <div className="devicemenu-head">
             <strong>{t('Connect to a device')}</strong>
-            <span>{remoteCount ? t('{n} on your network', { n: remoteCount }) : (isBrowser ? '' : t('Searching your network...'))}</span>
+            <span>{remoteCount ? t('{n} on your network', { n: remoteCount }) : (isBrowser ? t('Server devices are only available on the home network') : t('Searching your network...'))}</span>
           </div>
           <div className="dm-current">
             <DeviceIcon kind={active.kind} form={active.form} phone size={32} />

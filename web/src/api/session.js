@@ -28,7 +28,7 @@ function clientId() {
 }
 
 export class SessionLink {
-  constructor({ baseUrl, token, name, kind, form = null, canPlay = true, onRoster, onCommand, onQueue, onSession, onPrefs, onLike, onOffsets, onSleep }) {
+  constructor({ baseUrl, token, name, kind, form = null, canPlay = true, onRoster, onCommand, onQueue, onSession, onPrefs, onLike, onOffsets, onSleep, onDeviceError }) {
     this.baseUrl = baseUrl;
     this.token = token;
     this.name = name;
@@ -43,6 +43,7 @@ export class SessionLink {
     this.onLike = onLike || (() => {});
     this.onOffsets = onOffsets || (() => {});
     this.onSleep = onSleep || (() => {});
+    this.onDeviceError = onDeviceError || (() => {});
     // Whether this connection has heard who is playing yet. Until it has, a
     // play pressed here cannot know the music is already on another device
     // (a phone app just opened): whenRoster() lets the player wait for it.
@@ -119,6 +120,7 @@ export class SessionLink {
       else if (m.type === 'like') this.onLike(m);
       else if (m.type === 'offset') this.onOffsets({ [m.id]: m.offset });
       else if (m.type === 'sleep') this.onSleep(m.sleep || null);
+      else if (m.type === 'device-error') this.onDeviceError();
       else if (m.type === 'session') this.onSession({ nowPlaying: m.nowPlaying, queue: m.queue || [], at: m.at || 0 });
       else if (m.type === 'roster') {
         // The sender stamps nowPlaying.at with ITS wall clock; a mirror must
