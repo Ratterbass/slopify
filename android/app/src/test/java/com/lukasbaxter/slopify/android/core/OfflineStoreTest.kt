@@ -31,6 +31,7 @@ class OfflineStoreTest {
                 entries = mapOf(track.id to OfflineStore.Entry(track, "original", null, audio.name, audio.length())),
                 collections = listOf(OfflineStore.Collection("album-1", "Album", "album", listOf(track.id))),
                 plays = listOf(OfflineStore.Play(track.id, 1000.0)),
+                pending = setOf("album-1"),
             )
             File(dir, "index.json").writeText(json.encodeToString(index))
 
@@ -43,8 +44,45 @@ class OfflineStoreTest {
 
             assertFalse(audio.exists())
             assertTrue(store.collections().isEmpty())
+            assertTrue(store.pendingIds().isEmpty())
             assertEquals(0L, store.downloadedBytes())
             assertTrue(store.state.value.savedTrackIds.isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
+
+    }
+
+    @Test fun pendingJobsSurviveRelaunchAndCancel() {
+        val root = Files.createTempDirectory("slopify-offline-pending").toFile()
+        try {
+            val server = "https://music.example"
+            val user = "user-1"
+            val dir = File(root, "${key(server)}/${key(user)}").also { it.mkdirs() }
+            val track = Track(
+                id = "track-1", title = "Song", artist = "Artist", artists = listOf("Artist"), artistIds = listOf("artist-1"),
+                albumId = "album-1", album = "Album", albumArtist = "Artist", durationMs = 180_000,
+            )
+            val index = OfflineStore.Index(
+                entries = mapOf(track.id to OfflineStore.Entry(track, "original", null, "")),
+                collections = listOf(OfflineStore.Collection("album-1", "Album", "album", listOf(track.id))),
+                pending = setOf("album-1"),
+            )
+            File(dir, "index.json").writeText(json.encodeToString(index))
+
+            val store = OfflineStore(root)
+            store.attach(server, user)
+            assertEquals(setOf("album-1"), store.pendingIds())
+
+            store.pauseDownloads()
+            assertEquals(setOf("album-1"), store.pendingIds())
+            store.cancelDownload("album-1")
+
+            assertTrue(store.pendingIds().isEmpty())
+            assertTrue(store.collections().isEmpty())
+            val again = OfflineStore(root)
+            again.attach(server, user)
+            assertTrue(again.pendingIds().isEmpty())
         } finally {
             root.deleteRecursively()
         }

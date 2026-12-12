@@ -52,6 +52,8 @@ struct OfflineIndex: Codable, Equatable, Sendable {
     var collections: [OfflineCollection] = []
     var tracks: [String: OfflineTrack] = [:]
     var plays: [OfflinePlay] = []
+    /// Collection ids whose download must resume after a pause, sign-out or relaunch.
+    var pending: Set<String> = []
 
     static let likedId = "__liked__"
 

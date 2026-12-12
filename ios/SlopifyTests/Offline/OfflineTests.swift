@@ -229,10 +229,12 @@ final class OfflineTests: XCTestCase {
         await settle(store)
         XCTAssertEqual(toasts, 0, "cut off by the network: no finish toast")
         XCTAssertEqual(store.summary("p")?.have, 1)
+        XCTAssertEqual(store.index.pending, ["p"])
         store.detach()
 
         OfflineStubProtocol.unreachable = []
         let again = makeStore()
+        XCTAssertEqual(again.index.pending, ["p"])
         var finished: OfflineProgress?
         again.onFinished = { finished = $0 }
         again.resume()
@@ -256,6 +258,25 @@ final class OfflineTests: XCTestCase {
         store.resume()
         XCTAssertTrue(store.has("a"))
         XCTAssertEqual(store.summary("p"), OfflineSummary(have: 1, total: 1))
+    }
+
+    func testPendingJobSurvivesDetachAndCancelClearsIt() throws {
+        let store = makeStore()
+        offlineFlag = true
+        XCTAssertEqual(try store.save(id: "p", name: "P", kind: .playlist, tracks: tracks("a")), .later)
+        XCTAssertEqual(store.index.pending, ["p"])
+        store.detach()
+
+        let again = makeStore()
+        XCTAssertEqual(again.index.pending, ["p"])
+        again.pause()
+        XCTAssertEqual(again.index.pending, ["p"])
+        again.remove("p")
+        XCTAssertTrue(again.index.pending.isEmpty)
+        again.flushWrites()
+
+        let reloaded = makeStore()
+        XCTAssertTrue(reloaded.index.pending.isEmpty)
     }
 
     func testRepairRedownloadsCorruptCopyAndIgnoresHashSidecarAsAudio() async throws {

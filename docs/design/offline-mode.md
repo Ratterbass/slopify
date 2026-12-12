@@ -46,19 +46,22 @@ also include server-side Lidarr acquisition requests; these are distinct from
 on-device offline copies and must not be conflated in the new management UI.
 
 Current native behavior is not yet a resilient download manager. Android writes
-one `.part` file synchronously per track, does not resume a partial response,
-does not persist job states, or impose a free-space or user storage limit. It
-stores a SHA-256 per completed track and now verifies the recorded size and hash
-before resuming downloads; missing or damaged files are removed from the local
-saved count and become eligible for re-download. iOS uses background URLSession,
-but the JSON index does not persist a complete job/ETag/resume state; its
+one `.part` file synchronously per track and resumes partial responses with
+Range/ETag. It persists pending collection ids, preserves them across pause,
+sign-out and relaunch, and clears them on completion or cancel. It does not
+impose a free-space or user storage limit. It stores a SHA-256 per completed
+track and verifies the recorded size and hash before resuming downloads;
+missing or damaged files are removed from the local saved count and become
+eligible for re-download. iOS uses background URLSession and persists pending
+collection ids, preserving them across pause, sign-out and relaunch. Its
 transport adopts a finished file after relaunch, but does not support Range
-resume. It writes SHA-256 sidecars and now verifies them and the recorded size
-before resuming; missing or damaged copies become eligible for re-download. The
-iOS file scanner explicitly excludes those sidecars from audio-file discovery. Both
-use JSON rather than a local relational database. Both retain only track ID and
-start timestamp for offline plays, not listened duration, completion, context,
-or idempotency key. Android now attaches the local offline index before its
+resume. It writes SHA-256 sidecars and verifies them and the recorded size
+before resuming; missing or damaged copies become eligible for re-download.
+The iOS file scanner explicitly excludes those sidecars from audio-file
+discovery. Both use JSON rather than a local relational database. Both retain
+only track ID and start timestamp for offline plays, not listened duration,
+completion, context, or idempotency key. Android now attaches the local offline
+index before its
 server refresh and performs startup refresh, download resume, and pending play
 upload in a background job. It repeats that sync when connectivity returns.
 iOS already attaches the local index before its startup refresh. Both apps now

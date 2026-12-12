@@ -187,6 +187,7 @@ final class OfflineStore {
         let col = OfflineCollection(id: id, name: name, kind: kind, trackIds: [], added: (Date().timeIntervalSince1970 * 1000).rounded())
         let r = index.upsert(col, songs: songs)
         deleteUnheld(r.replaced)
+        index.pending.insert(id)
         persist()
         refreshDownloaded()
         if isOffline() { return .later }
@@ -197,6 +198,7 @@ final class OfflineStore {
     /// `removeOffline`: the collection goes, and the songs nothing else holds.
     func remove(_ id: String) {
         jobs.removeAll { $0 == id }
+        index.pending.remove(id)
         let files = index.remove(id)
         persist()
         deleteUnheld(files)
@@ -218,7 +220,10 @@ final class OfflineStore {
     func resume() {
         guard scope != nil, !isOffline() else { return }
         adoptPlaced()
-        for c in index.collections where c.trackIds.contains(where: { index.tracks[$0]?.file == nil }) { enqueue(c.id) }
+        let missing = index.collections.filter { c in
+            c.trackIds.contains(where: { index.tracks[$0]?.file == nil })
+        }.map(\.id)
+        for id in Set(index.pending).union(missing) { enqueue(id) }
     }
 
     /// Back online: resume and send the plays made offline.
@@ -254,6 +259,7 @@ final class OfflineStore {
 
     private func enqueue(_ id: String) {
         guard active?.id != id, !jobs.contains(id) else { return }
+        if index.pending.insert(id).inserted { persist() }
         jobs.append(id)
         if pump == nil {
             let token = UUID()
@@ -302,6 +308,8 @@ final class OfflineStore {
         if active?.id == id { active = nil }
         // Cut off by the network or sign-out: no toast, resume picks it up.
         guard !r.paused, !Task.isCancelled, index.collection(id) != nil else { return }
+        index.pending.remove(id)
+        persist()
         onFinished?(r.p)
     }
 
@@ -346,6 +354,9 @@ final class OfflineStore {
         _transport?.cancelAll()
         active = nil
     }
+
+    /// Pause queued and active downloads without forgetting them.
+    func pause() { stopJobs() }
 
     /// Songs whose file a background download put in place while the app was not running.
     private func adoptPlaced() {
