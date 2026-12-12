@@ -233,7 +233,7 @@ internal object IconData {
         ))
         // menu, 16
         Icon.Share -> IconSpec(24f, listOf(
-            IconElement(d = "M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z", fill = IconPaint.Current),
+            IconElement(d = "M12 1 8 5h3v9h2V5h3l-4-4zm7 6h-3v2h3v12H5V9h3V7H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z", fill = IconPaint.Current),
         ))
         // menu
         Icon.Follow -> IconSpec(16f, listOf(
@@ -283,7 +283,7 @@ internal object IconData {
         ))
         // now playing
         Icon.Share24 -> IconSpec(24f, listOf(
-            IconElement(d = "M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z", fill = IconPaint.Current),
+            IconElement(d = "M12 1 8 5h3v9h2V5h3l-4-4zm7 6h-3v2h3v12H5V9h3V7H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z", fill = IconPaint.Current),
         ))
         // now playing bottom row
         Icon.Queue24 -> IconSpec(24f, listOf(
@@ -304,7 +304,7 @@ internal object IconData {
         ))
         // now playing ⋯ sheet share (G16.share)
         Icon.Share16 -> IconSpec(24f, listOf(
-            IconElement(d = "M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z", fill = IconPaint.Current),
+            IconElement(d = "M12 1 8 5h3v9h2V5h3l-4-4zm7 6h-3v2h3v12H5V9h3V7H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z", fill = IconPaint.Current),
         ))
         // now playing mode
         Icon.ModeAlbum -> IconSpec(24f, listOf(

@@ -134,7 +134,7 @@ extension Icon {
             ])
         case .share: // menu, 16
             return IconSpec(viewBox: 24, elements: [
-                IconElement(d: "M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z", fill: .current),
+                IconElement(d: "M12 1 8 5h3v9h2V5h3l-4-4zm7 6h-3v2h3v12H5V9h3V7H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z", fill: .current),
             ])
         case .follow: // menu
             return IconSpec(viewBox: 16, elements: [
@@ -184,7 +184,7 @@ extension Icon {
             ])
         case .share24: // now playing
             return IconSpec(viewBox: 24, elements: [
-                IconElement(d: "M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z", fill: .current),
+                IconElement(d: "M12 1 8 5h3v9h2V5h3l-4-4zm7 6h-3v2h3v12H5V9h3V7H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z", fill: .current),
             ])
         case .queue24: // now playing bottom row
             return IconSpec(viewBox: 24, elements: [
@@ -205,7 +205,7 @@ extension Icon {
             ])
         case .share16: // now playing ⋯ sheet share (G16.share)
             return IconSpec(viewBox: 24, elements: [
-                IconElement(d: "M5 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7v2H5v12h14v-6h2v6a2 2 0 0 1-2 2H5zm9-16V2h8v8h-2V5.41l-8.59 8.59L10 12.59 18.59 4H14z", fill: .current),
+                IconElement(d: "M12 1 8 5h3v9h2V5h3l-4-4zm7 6h-3v2h3v12H5V9h3V7H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z", fill: .current),
             ])
         case .modeAlbum: // now playing mode
             return IconSpec(viewBox: 24, elements: [
