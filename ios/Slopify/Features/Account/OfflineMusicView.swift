@@ -17,6 +17,8 @@ struct OfflineMusicView: View {
 
                 if let active = offline.active {
                     activeDownload(active)
+                } else if offline.paused {
+                    pausedDownload
                 }
 
                 if collections.isEmpty {
@@ -85,6 +87,29 @@ struct OfflineMusicView: View {
             if progress.failed > 0 {
                 Text(L("{n} songs could not be downloaded", ["n": progress.failed]))
                     .font(.system(size: 13)).foregroundStyle(theme.fgSub)
+            }
+            HStack {
+                Spacer()
+                Button(L("Pause")) { offline.pause() }
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.accentInk)
+                Button(L("Cancel"), role: .destructive) { offline.remove(progress.id) }
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.danger)
+            }
+        }
+        .padding(16)
+        .background(theme.card, in: RoundedRectangle(cornerRadius: Radius.card))
+    }
+
+    private var pausedDownload: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L("Downloads paused"))
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.fg)
+            HStack {
+                Spacer()
+                Button(L("Resume")) { offline.resume() }
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.accentInk)
+                Button(L("Cancel"), role: .destructive) { offline.removeAll() }
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.danger)
             }
         }
         .padding(16)

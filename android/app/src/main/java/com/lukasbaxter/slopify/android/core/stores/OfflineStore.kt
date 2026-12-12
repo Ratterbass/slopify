@@ -32,7 +32,13 @@ class OfflineStore(
         val plays: List<Play> = emptyList(),
         val pending: Set<String> = emptySet(),
     )
-    data class Snapshot(val savedTrackIds: Set<String> = emptySet(), val downloading: String? = null, val completed: Int = 0, val total: Int = 0)
+    data class Snapshot(
+        val savedTrackIds: Set<String> = emptySet(),
+        val downloading: String? = null,
+        val completed: Int = 0,
+        val total: Int = 0,
+        val paused: Boolean = false,
+    )
     class NoRoom(val need: Long, val free: Long) :
         IllegalStateException("Not enough room: needs about %.1f GB, %.1f GB free".format(need / 1e9, free / 1e9))
 
@@ -211,11 +217,19 @@ class OfflineStore(
             synchronized(this) {
                 if (activeJobId == id) activeJobId = null
             }
-            mutableState.value = Snapshot(downloadedIds(), total = index.entries.size, completed = downloadedIds().size)
+            val paused = mutableState.value.paused
+            mutableState.value = Snapshot(
+                downloadedIds(),
+                downloading = if (paused) id else null,
+                total = index.entries.size,
+                completed = downloadedIds().size,
+                paused = paused,
+            )
         }
     }
 
     suspend fun resumeDownloads(api: ApiClient, prefs: Map<String, kotlinx.serialization.json.JsonElement>) {
+        mutableState.value = mutableState.value.copy(paused = false)
         val pending = synchronized(this) {
             val missing = index.collections.filter { c -> c.trackIds.any { index.entries[it]?.file.isNullOrEmpty() } }.map { it.id }
             (index.pending + missing).mapNotNull { id -> index.collections.firstOrNull { it.id == id } }
@@ -229,6 +243,7 @@ class OfflineStore(
     /** Pause the active download without forgetting the pending collection. */
     @Synchronized fun pauseDownloads() {
         generation++
+        mutableState.value = mutableState.value.copy(paused = true)
     }
 
     /** Cancel a collection's pending download and remove its saved collection. */
@@ -242,7 +257,12 @@ class OfflineStore(
         removed.values.forEach { if (it.file.isNotEmpty()) File(scopeDir ?: return, it.file).delete() }
         index = index.copy(entries = index.entries - removed.keys, collections = kept, pending = index.pending - id)
         persist()
-        mutableState.value = Snapshot(downloadedIds(), total = index.entries.size, completed = downloadedIds().size)
+        mutableState.value = Snapshot(
+            downloadedIds(),
+            total = index.entries.size,
+            completed = downloadedIds().size,
+            paused = mutableState.value.paused && index.pending.isNotEmpty(),
+        )
     }
 
     @Synchronized fun removeAll() {

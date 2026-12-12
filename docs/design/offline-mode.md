@@ -61,10 +61,11 @@ but has no per-user storage quota. It writes SHA-256 sidecars and verifies
 them and the recorded size before resuming; missing or damaged copies become
 eligible for re-download.
 The iOS file scanner explicitly excludes those sidecars from audio-file
-discovery. Both use JSON rather than a local relational database. Both retain
-only track ID and start timestamp for offline plays, not listened duration,
-completion, context, or idempotency key. Android now attaches the local offline
-index before its
+discovery. Both offline-music screens expose pause, resume and cancel controls
+for active/pending work. Both use JSON rather than a local relational database.
+Both retain only track ID and start timestamp for offline plays, not listened
+duration, completion, context, or idempotency key. Android now attaches the
+local offline index before its
 server refresh and performs startup refresh, download resume, and pending play
 upload in a background job. It repeats that sync when connectivity returns.
 iOS already attaches the local index before its startup refresh. Both apps now

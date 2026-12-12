@@ -76,9 +76,11 @@ class OfflineStoreTest {
 
             store.pauseDownloads()
             assertEquals(setOf("album-1"), store.pendingIds())
+            assertTrue(store.state.value.paused)
             store.cancelDownload("album-1")
 
             assertTrue(store.pendingIds().isEmpty())
+            assertFalse(store.state.value.paused)
             assertTrue(store.collections().isEmpty())
             val again = OfflineStore(root)
             again.attach(server, user)

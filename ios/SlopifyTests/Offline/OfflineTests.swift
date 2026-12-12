@@ -281,9 +281,11 @@ final class OfflineTests: XCTestCase {
         let again = makeStore()
         XCTAssertEqual(again.index.pending, ["p"])
         again.pause()
+        XCTAssertTrue(again.paused)
         XCTAssertEqual(again.index.pending, ["p"])
         again.remove("p")
         XCTAssertTrue(again.index.pending.isEmpty)
+        XCTAssertFalse(again.paused)
         again.flushWrites()
 
         let reloaded = makeStore()

@@ -26,6 +26,7 @@ import com.lukasbaxter.slopify.android.design.L
 import com.lukasbaxter.slopify.android.design.components.DetailScaffold
 import com.lukasbaxter.slopify.android.design.theme.LocalTheme
 import com.lukasbaxter.slopify.android.design.theme.Spacing
+import kotlinx.coroutines.launch
 
 /** Local, persistent downloads. These remain available without a server connection. */
 @Composable
@@ -53,6 +54,16 @@ internal fun OfflineMusicScreen() {
                     color = theme.green,
                 )
                 Text(L("{done} of {total} songs", "done" to state.completed, "total" to state.total), color = theme.fgSub)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = {
+                        if (state.paused) app.scope.launch {
+                            app.offline.resumeDownloads(app.account.api, app.account.prefs.value)
+                        } else app.offline.pauseDownloads()
+                    }) { Text(if (state.paused) L("Resume") else L("Pause")) }
+                    TextButton(onClick = { app.offline.cancelDownload(state.downloading!!) }) {
+                        Text(L("Cancel"), color = theme.danger)
+                    }
+                }
             }
         }
         if (collections.isEmpty()) item(key = "offline-empty") {

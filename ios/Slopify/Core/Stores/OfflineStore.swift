@@ -19,6 +19,8 @@ final class OfflineStore {
     private(set) var index = OfflineIndex()
     /// The collection downloading now.
     private(set) var active: OfflineProgress?
+    /// Queued downloads are stopped but remain pending for a later resume.
+    private(set) var paused = false
     /// Downloaded track ids (kept apart so rows read a Set, not the index).
     private(set) var downloaded: Set<String> = []
 
@@ -70,6 +72,7 @@ final class OfflineStore {
         let key = (Self.safe(server), Self.safe(userId))
         if let s = scope, s.server == key.0, s.user == key.1 { return }
         stopJobs()
+        paused = false
         scope = key
         index = load()
         refreshDownloaded()
@@ -80,6 +83,7 @@ final class OfflineStore {
         stopJobs()
         writes.sync {}
         scope = nil; api = nil
+        paused = false
         index = OfflineIndex()
         refreshDownloaded()
     }
@@ -188,6 +192,7 @@ final class OfflineStore {
         let r = index.upsert(col, songs: songs)
         deleteUnheld(r.replaced)
         index.pending.insert(id)
+        paused = false
         persist()
         refreshDownloaded()
         if isOffline() { return .later }
@@ -203,6 +208,7 @@ final class OfflineStore {
         persist()
         deleteUnheld(files)
         refreshDownloaded()
+        if index.pending.isEmpty { paused = false }
     }
 
     /// Remove every collection owned by the active account and release files no other account holds.
@@ -213,12 +219,14 @@ final class OfflineStore {
         persist()
         deleteUnheld(Array(files))
         refreshDownloaded()
+        paused = false
     }
 
     /// Once the server answers (app start, back online): finish downloads cut short. Files that
     /// a background download placed while the app was gone are taken over first.
     func resume() {
         guard scope != nil, !isOffline() else { return }
+        paused = false
         adoptPlaced()
         let missing = index.collections.filter { c in
             c.trackIds.contains(where: { index.tracks[$0]?.file == nil })
@@ -356,7 +364,10 @@ final class OfflineStore {
     }
 
     /// Pause queued and active downloads without forgetting them.
-    func pause() { stopJobs() }
+    func pause() {
+        stopJobs()
+        paused = true
+    }
 
     /// Songs whose file a background download put in place while the app was not running.
     private func adoptPlaced() {
