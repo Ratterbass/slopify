@@ -209,6 +209,21 @@ final class CoreConnectivityTests: XCTestCase {
         for _ in 0..<200 where !cond() { try? await Task.sleep(nanoseconds: 5_000_000) }
     }
 
+    func testManualModePersistsAndOverridesNetworkState() {
+        var saved: Bool?
+        let c = Connectivity(manual: false, saveManual: { saved = $0 })
+        c.setManual(true)
+        XCTAssertTrue(c.manual)
+        XCTAssertTrue(c.offline)
+        XCTAssertEqual(saved, true)
+
+        let again = Connectivity(manual: true, saveManual: { _ in })
+        XCTAssertTrue(again.offline)
+        again.setManual(false)
+        XCTAssertFalse(again.manual)
+        XCTAssertFalse(again.offline)
+    }
+
     func testFailureIsConfirmedBeforeGoingOffline() async {
         let c = Connectivity()
         c.retryInterval = .seconds(60)

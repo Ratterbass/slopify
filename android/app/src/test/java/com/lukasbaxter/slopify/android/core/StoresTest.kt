@@ -6,6 +6,7 @@ import com.lukasbaxter.slopify.android.core.auth.Account
 import com.lukasbaxter.slopify.android.core.model.ItemKind
 import com.lukasbaxter.slopify.android.core.stores.Connectivity
 import com.lukasbaxter.slopify.android.core.stores.Likes
+import com.lukasbaxter.slopify.android.core.storage.MemoryStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
@@ -90,6 +91,21 @@ class FindServerTest {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectivityTest {
+    @Test fun manualModePersistsAndOverridesNetworkState() = runTest {
+        val kv = MemoryStore()
+        val c = Connectivity(backgroundScope, kv)
+        c.setManual(true)
+        assertTrue(c.manual.value)
+        assertTrue(c.offline.value)
+
+        val again = Connectivity(backgroundScope, kv)
+        assertTrue(again.manual.value)
+        assertTrue(again.offline.value)
+        again.setManual(false)
+        assertFalse(again.manual.value)
+        assertFalse(again.offline.value)
+    }
+
     @Test fun failureIsConfirmedBeforeGoingOffline() = runTest {
         val c = Connectivity(backgroundScope)
         c.retryInterval = 60.seconds

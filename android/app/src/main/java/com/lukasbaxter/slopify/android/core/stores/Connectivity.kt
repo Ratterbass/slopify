@@ -1,6 +1,7 @@
 package com.lukasbaxter.slopify.android.core.stores
 
 import com.lukasbaxter.slopify.android.core.attempt
+import com.lukasbaxter.slopify.android.core.storage.KeyValueStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -17,9 +18,12 @@ import kotlin.time.Duration.Companion.seconds
  * not be reached and consecutive health checks confirm it. Recovery also needs consecutive
  * successes; probes back off while offline so flapping links do not churn state or battery.
  */
-class Connectivity(private val scope: CoroutineScope) {
+class Connectivity(private val scope: CoroutineScope, private val kv: KeyValueStore? = null) {
     private val state = MutableStateFlow(false)
-    val offline: StateFlow<Boolean> = state.asStateFlow()
+    private val manualState = MutableStateFlow(kv?.getString(MANUAL_KEY) == "1")
+    private val offlineState = MutableStateFlow(manualState.value)
+    val manual: StateFlow<Boolean> = manualState.asStateFlow()
+    val offline: StateFlow<Boolean> = offlineState.asStateFlow()
 
     /** `GET /api/healthz` on the address in use, within the timeout (seconds). Set by Account. */
     @Volatile var healthCheck: (suspend (Double) -> Boolean)? = null
@@ -36,6 +40,16 @@ class Connectivity(private val scope: CoroutineScope) {
     private var retrying: Job? = null
     private var failures = 0
     private var successes = 0
+
+    /** Device-local forced-offline mode, persisted across launches. */
+    fun setManual(enabled: Boolean) {
+        if (manualState.value == enabled) return
+        val wasOffline = offline.value
+        manualState.value = enabled
+        kv?.putString(MANUAL_KEY, if (enabled) "1" else null)
+        updateOffline()
+        if (wasOffline != offline.value) onChange?.invoke(offline.value)
+    }
 
     /** From the network monitor: no path is offline at once; a path back is checked first. */
     fun pathChanged(satisfied: Boolean) {
@@ -88,8 +102,10 @@ class Connectivity(private val scope: CoroutineScope) {
             if (successes >= successThreshold.coerceAtLeast(1)) {
                 successes = 0
                 retrying?.cancel(); retrying = null
+                val wasOffline = offline.value
                 state.value = false
-                changed = true
+                updateOffline()
+                changed = wasOffline != offline.value
             }
         }
         if (changed) onChange?.invoke(false)
@@ -105,13 +121,17 @@ class Connectivity(private val scope: CoroutineScope) {
     }
 
     private fun goOffline() {
+        var changed = false
         synchronized(lock) {
             if (state.value) { startRetryingLocked(); return }
+            val wasOffline = offline.value
             state.value = true
+            updateOffline()
             successes = 0
             startRetryingLocked()
+            changed = wasOffline != offline.value
         }
-        onChange?.invoke(true)
+        if (changed) onChange?.invoke(true)
     }
 
     private fun startRetryingLocked() {
@@ -128,11 +148,24 @@ class Connectivity(private val scope: CoroutineScope) {
     }
 
     private fun goOnline() {
+        var changed = false
         synchronized(lock) {
             retrying?.cancel(); retrying = null
             if (!state.value) return
+            val wasOffline = offline.value
             state.value = false
+            updateOffline()
+            changed = wasOffline != offline.value
         }
-        onChange?.invoke(false)
+
+        if (changed) onChange?.invoke(false)
+    }
+
+    private fun updateOffline() {
+        offlineState.value = state.value || manualState.value
+    }
+
+    companion object {
+        private const val MANUAL_KEY = "offline.manual"
     }
 }

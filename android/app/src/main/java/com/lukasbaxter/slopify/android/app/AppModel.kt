@@ -58,7 +58,7 @@ class AppModel(
     cacheDir: File? = null,
     offlineDir: File? = null,
 ) {
-    val connectivity = Connectivity(scope)
+    val connectivity = Connectivity(scope, kv)
     val account = Account(secureStore, connectivity, network, scope, deviceName)
     val session = SessionClient(
         scope, kv, deviceName, form,

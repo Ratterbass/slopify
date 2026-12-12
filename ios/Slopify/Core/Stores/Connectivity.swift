@@ -8,7 +8,10 @@ import Foundation
 final class Connectivity {
     static let shared = Connectivity()
 
-    private(set) var offline = false
+    private var actualOffline = false
+    private(set) var manual: Bool
+    var offline: Bool { actualOffline || manual }
+    @ObservationIgnored private let saveManual: (Bool) -> Void
 
     /// `GET /api/healthz` on the address in use, within the timeout. Set by Account.
     @ObservationIgnored var healthCheck: ((TimeInterval) async -> Bool)?
@@ -24,6 +27,25 @@ final class Connectivity {
     @ObservationIgnored var successThreshold = 2
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var successes = 0
+
+    init(
+        manual: Bool = UserDefaults.standard.bool(forKey: "slopify.manualOffline"),
+        saveManual: @escaping (Bool) -> Void = {
+            UserDefaults.standard.set($0, forKey: "slopify.manualOffline")
+        }
+    ) {
+        self.manual = manual
+        self.saveManual = saveManual
+    }
+
+    /// Device-local forced-offline mode, persisted across launches.
+    func setManual(_ enabled: Bool) {
+        guard manual != enabled else { return }
+        let wasOffline = offline
+        manual = enabled
+        saveManual(enabled)
+        if wasOffline != offline { onChange?(offline) }
+    }
 
     /// From NWPathMonitor: no path is offline at once; a path back is checked first.
     func pathChanged(satisfied: Bool) {
@@ -82,10 +104,11 @@ final class Connectivity {
     }
 
     private func goOffline() {
-        guard !offline else { return }
-        offline = true
+        guard !actualOffline else { return }
+        let wasOffline = offline
+        actualOffline = true
         successes = 0
-        onChange?(true)
+        if wasOffline != offline { onChange?(true) }
         retrying?.cancel()
         retrying = Task { [weak self] in
             var interval = self?.retryInterval ?? .seconds(15)
@@ -100,9 +123,10 @@ final class Connectivity {
 
     private func goOnline() {
         retrying?.cancel(); retrying = nil
-        guard offline else { return }
-        offline = false
+        guard actualOffline else { return }
+        let wasOffline = offline
+        actualOffline = false
         failures = 0
-        onChange?(false)
+        if wasOffline != offline { onChange?(false) }
     }
 }

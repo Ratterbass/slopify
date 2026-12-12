@@ -69,9 +69,9 @@ local offline index before its
 server refresh and performs startup refresh, download resume, and pending play
 upload in a background job. It repeats that sync when connectivity returns.
 iOS already attaches the local index before its startup refresh. Both apps now
-use connectivity hysteresis and capped exponential health-check backoff, but
-neither app yet has a forced-offline state. Connectivity changes remain an
-automatic mode only.
+use connectivity hysteresis and capped exponential health-check backoff. Both
+apps also expose a device-local forced-offline toggle that persists across
+launches. Connectivity changes remain an automatic mode only.
 
 ## Server audio and metadata
 
