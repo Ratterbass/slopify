@@ -8,6 +8,7 @@ import com.lukasbaxter.slopify.android.core.api.login
 import com.lukasbaxter.slopify.android.core.api.logout
 import com.lukasbaxter.slopify.android.core.api.me
 import com.lukasbaxter.slopify.android.core.api.patchPrefs
+import com.lukasbaxter.slopify.android.core.api.pair
 import com.lukasbaxter.slopify.android.core.api.prefs
 import com.lukasbaxter.slopify.android.core.api.register
 import com.lukasbaxter.slopify.android.core.api.serverAddresses

@@ -133,7 +133,7 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<Void>> = asyncResult {
             val items = PlaybackBridge.api?.let { searchItems(it, query) }.orEmpty()
             synchronized(searchCache) { searchCache[query] = items }
-            session.notifySearchResultChanged(query, items.size, params)
+            session.notifySearchResultChanged(browser, query, items.size, params)
             LibraryResult.ofVoid(params)
         }
 

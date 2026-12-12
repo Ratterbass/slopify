@@ -104,7 +104,6 @@ struct DeviceSheet: View {
 private struct AirPlayRoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
-        picker.isRoutePickerButtonBordered = false
         picker.prioritizesVideoDevices = false
         return picker
     }
