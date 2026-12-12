@@ -20,6 +20,10 @@ class SignInRulesTest {
         assertEquals(SignInOIDC.Callback.Error, SignInOIDC.ticket("slopify://oidc/complete?error=sso"))
         assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("https://oidc/complete?ticket=x"))
         assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("slopify://other/complete?ticket=x"))
+        assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("slopify://oidc:44/complete?ticket=x"))
+        assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("slopify://user@oidc/complete?ticket=x"))
+        assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("slopify://oidc/complete?ticket=x#fragment"))
+        assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("slopify://oidc/complete?ticket=x&other=%ZZ"))
         assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("slopify://oidc/complete?ticket=x&ticket=y"))
         assertEquals(SignInOIDC.Callback.Invalid, SignInOIDC.ticket("slopify://oidc/complete?ticket=" + "x".repeat(257)))
     }

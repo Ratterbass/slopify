@@ -7,6 +7,11 @@ final class SignInRulesTests: XCTestCase {
         XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?error=sso")!), .providerError)
         XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "https://oidc/complete?ticket=x")!), .invalid)
         XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://other/complete?ticket=x")!), .invalid)
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc:44/complete?ticket=x")!), .invalid)
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://user@oidc/complete?ticket=x")!), .invalid)
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?ticket=x#fragment")!), .invalid)
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?ticket=x&other=%ZZ")!), .invalid)
+        XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?ticket&ticket=x")!), .invalid)
         XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?ticket=x&ticket=y")!), .invalid)
         XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?ticket=\(String(repeating: "x", count: 257))")!), .invalid)
     }

@@ -14,12 +14,14 @@ internal object SignInOIDC {
 
     fun ticket(raw: String): Callback {
         val uri = runCatching { URI(raw) }.getOrNull() ?: return Callback.Invalid
-        if (uri.scheme != "slopify" || uri.host != "oidc" || uri.rawPath != "/complete") return Callback.Invalid
-        val values = uri.rawQuery.orEmpty().split('&').filter(String::isNotEmpty).mapNotNull { part ->
+        if (uri.scheme != "slopify" || uri.host != "oidc" || uri.rawPath != "/complete" ||
+            uri.port != -1 || uri.rawUserInfo != null || uri.rawFragment != null) return Callback.Invalid
+        val values = mutableListOf<Pair<String, String>>()
+        for (part in uri.rawQuery.orEmpty().split('&').filter(String::isNotEmpty)) {
             val split = part.split('=', limit = 2)
-            val key = decode(split[0]) ?: return@mapNotNull null
-            val value = decode(split.getOrElse(1) { "" }) ?: return@mapNotNull null
-            key to value
+            val key = decode(split[0]) ?: return Callback.Invalid
+            val value = decode(split.getOrElse(1) { "" }) ?: return Callback.Invalid
+            values += key to value
         }
         if (values.any { it.first == "error" }) return Callback.Error
         val tickets = values.filter { it.first == "ticket" }.map { it.second }

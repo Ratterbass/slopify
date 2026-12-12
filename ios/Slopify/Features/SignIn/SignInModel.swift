@@ -8,10 +8,14 @@ enum NativeOIDCCallback: Equatable {
 
     static func parse(_ url: URL) -> NativeOIDCCallback {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme == "slopify", parts.host == "oidc", parts.path == "/complete" else { return .invalid }
+              parts.scheme == "slopify", parts.host == "oidc", parts.path == "/complete",
+              parts.port == nil, parts.user == nil, parts.password == nil, parts.fragment == nil,
+              parts.percentEncodedQuery?.removingPercentEncoding != nil || parts.percentEncodedQuery == nil else { return .invalid }
         let items = parts.queryItems ?? []
         if items.contains(where: { $0.name == "error" }) { return .providerError }
-        let tickets = items.filter { $0.name == "ticket" }.compactMap(\.value)
+        let ticketItems = items.filter { $0.name == "ticket" }
+        guard ticketItems.allSatisfy({ $0.value != nil }) else { return .invalid }
+        let tickets = ticketItems.compactMap(\.value)
         guard tickets.count == 1, let ticket = tickets.first, !ticket.isEmpty, ticket.count <= 256 else { return .invalid }
         return .ticket(ticket)
     }
