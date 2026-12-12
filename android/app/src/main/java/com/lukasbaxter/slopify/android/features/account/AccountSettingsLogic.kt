@@ -69,6 +69,9 @@ internal object AccountSettingsLogic {
     /** `{ key: prefs.key === false }` (false -> true, anything else -> false). */
     fun togglePatch(key: String, prefs: Prefs): Prefs = mapOf(key to JsonPrimitive(bool(prefs[key]) == false))
 
+    fun shuffleAllSize(prefs: Prefs): Int =
+        ((prefs["shuffleAllSize"] as? JsonPrimitive)?.intOrNull ?: 250).coerceIn(1, 750)
+
     /** `Number(prefs.crossfade) || 0`. */
     fun crossfade(prefs: Prefs): Int {
         val p = prefs["crossfade"] as? JsonPrimitive ?: return 0
