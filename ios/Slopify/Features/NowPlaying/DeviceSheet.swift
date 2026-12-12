@@ -1,4 +1,5 @@
 import SwiftUI
+import AVKit
 
 /// "Connect to a device" (UI.md 4.3, 4.4; DevicePicker.jsx:205-239). Present inside a bottom
 /// sheet: `.bottomSheet(isPresented:) { DeviceSheet() }`. The sheet frame swallows taps, so
@@ -40,6 +41,18 @@ struct DeviceSheet: View {
             .overlay(alignment: .bottom) { Rectangle().fill(theme.fg(0.1)).frame(height: 1) }
             .padding(.bottom, 8)
             .accessibilityElement(children: .combine)
+
+            // AirPlay is routed by AVAudioSession and the system route picker;
+            // it is not a Slopify-controlled renderer or server queue target.
+            HStack(spacing: 16) {
+                Image(systemName: "airplayaudio").font(.system(size: 22)).foregroundStyle(theme.fg)
+                Text(L("AirPlay audio output")).font(.system(size: 16)).foregroundStyle(theme.fg)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                AirPlayRoutePicker()
+                    .frame(width: 44, height: 44)
+                    .accessibilityLabel(L("Choose AirPlay output"))
+            }
+            .padding(.vertical, 6)
 
             // C, D. Other devices
             if !others.isEmpty {
@@ -84,6 +97,19 @@ struct DeviceSheet: View {
         }
         closeSheet()
     }
+}
+
+/// Delegates output selection to Apple's system UI, which is the supported
+/// AirPlay control surface on iOS and needs no private protocol implementation.
+private struct AirPlayRoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.isRoutePickerButtonBordered = false
+        picker.prioritizesVideoDevices = false
+        return picker
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
 /// `SheetVolume` (DevicePicker.jsx:64-124): 22 pt speaker glyphs either side of an 8 pt accent bar
