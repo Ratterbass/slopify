@@ -54,8 +54,6 @@ implementation and relevant checks have been inspected or run.
 - [ ] **partial — Provider scrobble forwarding and user-visible sync.** Done when eligible historical events use server-held credentials, provider limits/retries are handled, expired events are explained, and client pending counts/errors are visible. Files: `server/src/lastfm.ts`, `server/src/explore.ts`, `server/src/nativeOffline.ts`, `android/`, `ios/`, `docs/design/offline-mode.md`. Notes: Last.fm/ListenBrainz integrations exist; durable retry and native reporting UI are incomplete.
 
 ## Assumptions
-
-- Only files inside `/Users/jorishenke/Documents/GitHub/Personal/slopify` are the intended checkout. The untracked `AGENTS.md` was supplied in the working tree and is not part of feature commits.
 - The OpenSubsonic adapter remains a future design item because `docs/design/subsonic-shares.md:3` explicitly labels itself a design note only.
 - “Done” means code path and relevant automated coverage were checked; a design document alone is not proof of implementation.
 
