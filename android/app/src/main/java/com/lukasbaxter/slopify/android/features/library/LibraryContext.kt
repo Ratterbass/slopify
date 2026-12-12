@@ -10,13 +10,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.lukasbaxter.slopify.android.app.AppModel
 import com.lukasbaxter.slopify.android.app.LocalAppModel
+import com.lukasbaxter.slopify.android.core.model.asArray
+import com.lukasbaxter.slopify.android.core.model.asString
 import com.lukasbaxter.slopify.android.core.model.Prefs
 import com.lukasbaxter.slopify.android.core.model.Track
 import com.lukasbaxter.slopify.android.core.stores.LibraryStore
-import com.lukasbaxter.slopify.android.core.model.asArray
-import com.lukasbaxter.slopify.android.core.model.asString
+import com.lukasbaxter.slopify.android.features.detail.DetailLogic
+import com.lukasbaxter.slopify.android.design.L
 import com.lukasbaxter.slopify.android.design.components.TrackMenu
 import com.lukasbaxter.slopify.android.design.components.TrackMenuBuilder
+import com.lukasbaxter.slopify.android.design.overlay.ToastCenter
 import com.lukasbaxter.slopify.android.player.ShuffleMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,15 +42,17 @@ internal class LibraryContext(val app: AppModel, val store: LibraryStore, privat
         scope.launch { app.account.patchPrefs(mapOf("libraryPinned" to JsonArray(next.map(::JsonPrimitive)))) }
     }
 
-    /**
-     * Play `tracks` from `index`, or toggle when that row is already the current track.
-     * TODO(lead): offline only downloaded songs play (the offline store filters the list) once it exists.
-     */
+    /** Play a row, filtering unavailable entries and remapping the selected index while offline. */
     fun play(tracks: List<Track>, index: Int, context: String) {
         if (index !in tracks.indices) return
         val s = player.state.value
         if (s.current?.id == tracks[index].id && s.context == context) { player.togglePlay(); return }
-        player.play(tracks, index, context)
+        val playable = DetailLogic.playable(tracks, index, offline) { player.localFile?.invoke(it) != null }
+        if (playable == null) {
+            ToastCenter.shared.show(L("Offline: only downloaded songs play"))
+            return
+        }
+        player.play(playable.first, playable.second, context)
     }
 
     /** The detail-page play button: toggle when this page is the playing context. */
@@ -55,7 +60,12 @@ internal class LibraryContext(val app: AppModel, val store: LibraryStore, privat
         val s = player.state.value
         if (s.context == context && s.current != null) { player.togglePlay(); return }
         if (tracks.isEmpty()) return
-        player.play(tracks, 0, context)
+        val playable = DetailLogic.playablePage(tracks, offline) { player.localFile?.invoke(it) != null }
+        if (playable == null) {
+            ToastCenter.shared.show(L("Offline: only downloaded songs play"))
+            return
+        }
+        player.play(playable, 0, context)
     }
 
     fun toggleShuffle() = player.setShuffle(if (player.state.value.shuffle == ShuffleMode.Off) ShuffleMode.On else ShuffleMode.Off)
