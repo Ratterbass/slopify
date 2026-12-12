@@ -91,6 +91,11 @@ import kotlin.coroutines.cancellation.CancellationException
 /** A playlist row with a key that survives moves (the same song can be in a list twice). */
 data class LibraryPlaylistEntry(val track: Track, val key: String = UUID.randomUUID().toString())
 
+internal fun offlinePlaylist(id: String, collectionName: String?, tracks: List<Track>): PlaylistDetail? {
+    if (collectionName.isNullOrEmpty() || tracks.isEmpty()) return null
+    return PlaylistDetail(Playlist(id, collectionName), tracks)
+}
+
 private const val SONG_KEY = "song-"
 
 /**
@@ -161,7 +166,9 @@ internal fun PlaylistScreen(id: String) {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // TODO(lead): offline store: show the downloaded songs of a playlist never opened in this run.
+            val collection = app.offline.collections().firstOrNull { it.id == id }
+            val detail = offlinePlaylist(id, collection?.name, collection?.let { app.offline.tracks(it) } ?: emptyList())
+            if (detail != null && entries.isEmpty()) apply(detail)
             failed = entries.isEmpty()
         }
         loading = false

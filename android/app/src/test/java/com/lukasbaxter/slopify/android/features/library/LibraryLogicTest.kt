@@ -6,6 +6,7 @@ import com.lukasbaxter.slopify.android.core.model.Album
 import com.lukasbaxter.slopify.android.core.model.Artist
 import com.lukasbaxter.slopify.android.core.model.LibraryLayout
 import com.lukasbaxter.slopify.android.core.model.Playlist
+import com.lukasbaxter.slopify.android.core.model.PlaylistDetail
 import com.lukasbaxter.slopify.android.core.model.Track
 import com.lukasbaxter.slopify.android.core.storage.MemoryStore
 import com.lukasbaxter.slopify.android.design.L
@@ -130,6 +131,15 @@ class LibraryArrangementTest {
         assertEquals(LibraryEmptyState.NoArtists, LibraryEmptyState.pick(false, false, 0, "", LibraryFilter.Artist, false, true, true))
         assertEquals(LibraryEmptyState.NoAlbums, LibraryEmptyState.pick(false, false, 0, "", LibraryFilter.Album, false, true, true))
         assertNull(LibraryEmptyState.pick(false, false, 0, "", LibraryFilter.Album, true, true, true))
+    }
+}
+
+class OfflinePlaylistTest {
+    @Test fun neverOpenedPlaylistUsesDownloadedCollection() {
+        val tracks = listOf(libraryTrack("x", "X"))
+        assertNull(offlinePlaylist("p", null, tracks))
+        assertNull(offlinePlaylist("p", "P", emptyList()))
+        assertEquals(PlaylistDetail(Playlist("p", "P"), tracks), offlinePlaylist("p", "P", tracks))
     }
 }
 
