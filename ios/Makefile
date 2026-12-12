@@ -1,6 +1,7 @@
 # make gen        generate Slopify.xcodeproj (XcodeGen)
 # make build      simulator build
 # make test       unit tests on a simulator
+# make carplay-build  simulator build with the opt-in CarPlay scene and entitlement
 # make uitest     gesture UI tests against a local fixture server (UITEST_PORT, default 18765)
 # make install    signed Release on a USB/Wi-Fi paired iPhone
 #                 (DEVELOPMENT_TEAM=<id> once; it is kept in the git-ignored Local.xcconfig)
@@ -24,6 +25,9 @@ gen: Local.xcconfig
 build: gen
 	$(XB) -destination 'id=$(SIM)' build
 
+carplay-build: gen
+	$(XB) -destination 'id=$(SIM)' INFOPLIST_FILE=Slopify/Resources/Info-CarPlay.plist CODE_SIGN_ENTITLEMENTS=Slopify/Resources/Slopify-CarPlay.entitlements 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG ENABLE_CARPLAY' build
+
 test: gen
 	$(XB) -destination 'id=$(SIM)' test $(if $(ONLY),-only-testing:$(ONLY))
 
@@ -43,4 +47,4 @@ install-all: gen
 	$(XB) -configuration Release -destination 'generic/platform=iOS' -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 	tools/install-all.sh $(DD)/Build/Products/Release-iphoneos/Slopify.app $(HOURS)
 
-.PHONY: gen build test uitest install install-all
+.PHONY: gen build carplay-build test uitest install install-all
