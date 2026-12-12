@@ -48,6 +48,8 @@ internal object AccountSettingsLogic {
 
     fun qualityChoices(key: QualityKey): List<Quality> =
         if (key == QualityKey.DownloadQuality) downloadQualities
+        else if (key == QualityKey.PhoneQuality)
+            qualities.take(2) + Quality("lossless-320", "320 kbps for lossless") + qualities.drop(2)
         else qualities
 
     /** The selected quality; unknown ids fall back like the web (`find(...) || QUALITIES[n]`). */

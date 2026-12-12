@@ -370,8 +370,6 @@ export function usePlayer(jf) {
   // A track that starts, or restarts after a stall, plays from here when it
   // is in. The spare is re-pointed at the in-memory copy when it arrives.
   const jfNowRef = useRef(jf); jfNowRef.current = jf;
-  const rebuffersRef = useRef({ id: null, n: 0, stepped: false });
-  const seekNowRef = useRef(null);
   const trackCache = useMemo(() => (jf ? createTrackCache((id) => {
     const track = queueRef.current.find((t) => t.Id === id) || null;
     return jf.wholeUrl(id, bakeNormRef.current(id), track);
@@ -1477,9 +1475,6 @@ export function usePlayer(jf) {
     },
     [anchorAt, remote, startOn]
   );
-  seekNowRef.current = seek;
-
-
   const setVolume = useCallback(
     async (level) => {
       // Hold off whatever reports the volume back (a local device poll, or the
@@ -1929,22 +1924,8 @@ export function usePlayer(jf) {
       if (el !== audioRef.current) return;
       if (!waitingSince) waitingSince = Date.now();
       if (playingRef.current && !el.seeking && el.currentTime > 0.5) {
-        const r = noteStarve('rebuffer');
-        mediaLog(`link starving: rebuffer at ${el.currentTime.toFixed(1)}${r.capped ? ' (mobile data: next songs a rung lower for 10 min)' : ''}`);
-        // A transcode (Android) can step down mid-song too: a seek is a new
-        // stream from here, at the lower rate, once the song has run dry twice.
-        const id = el.dataset.track;
-        const n = rebuffersRef.current.id === id ? rebuffersRef.current.n + 1 : 1;
-        rebuffersRef.current = { id, n, stepped: rebuffersRef.current.id === id && rebuffersRef.current.stepped };
-        const currentTrack = queueRef.current.find((track) => track.Id === id);
-        const want = /[?&]bitrate=(\d+)/.exec(jfNowRef.current?.playbackUrl?.(id, { track: currentTrack }) || '')?.[1];
-        const have = /[?&]bitrate=(\d+)/.exec(el.src || '')?.[1];
-        if (r.capped && n >= 2 && !rebuffersRef.current.stepped && jfNowRef.current?.transcoded?.(currentTrack) && want && have && Number(want) < Number(have)) {
-          rebuffersRef.current.stepped = true;
-          const at = localBaseRef.current + el.currentTime;
-          mediaLog(`stepping down to ${Math.round(Number(want) / 1000)}k at ${at.toFixed(1)}`);
-          seekNowRef.current?.(at);
-        }
+        noteStarve();
+        mediaLog(`link starving: rebuffer at ${el.currentTime.toFixed(1)}`);
       }
     };
     el.addEventListener('waiting', onWaiting);
@@ -1962,7 +1943,7 @@ export function usePlayer(jf) {
       if (el === audioRef.current && bridgeSinceRef.current) { bridgeSinceRef.current = 0; bridgeKeepAlive(false, 'playing'); }
       const waited = waitingSince ? Date.now() - waitingSince : 0;
       waitingSince = 0;
-      if (el === audioRef.current && waited > 4000) { const r = noteStarve('slow start'); mediaLog(`link starving: ${(waited / 1000).toFixed(1)} s to sound${r.capped ? ' (mobile data: next songs a rung lower for 10 min)' : ''}`); }
+      if (el === audioRef.current && waited > 4000) { noteStarve(); mediaLog(`link starving: ${(waited / 1000).toFixed(1)} s to sound`); }
       // A second later, with the element's clock running (it still reads 0
       // for a moment after 'playing' while the decoder starts).
       if (el === audioRef.current && waited > 150) {
