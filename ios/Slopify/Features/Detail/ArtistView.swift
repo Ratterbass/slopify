@@ -205,6 +205,7 @@ struct ArtistView: View {
             do {
                 if on { _ = try await api.like(id) } else { try await api.unlike(id) }
                 await likes.refresh()
+                model.followed = on
                 model.followOverride = nil
                 NotificationCenter.default.post(name: .libraryChanged, object: nil)
             } catch {

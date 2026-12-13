@@ -1760,6 +1760,8 @@ export default function App() {
           onView={goView}
           albums={albums}
           artists={artists}
+          savedAlbums={savedAlbums}
+          followedArtists={followedArtists}
           playlists={playlists}
           detail={detail}
           setDetail={setDetail}

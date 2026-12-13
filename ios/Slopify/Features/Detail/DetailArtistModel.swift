@@ -7,7 +7,7 @@ final class DetailArtistModel {
 
     let id: String
     private(set) var artist: Artist?
-    private(set) var followed = false
+    var followed = false
     private(set) var profile: ArtistProfile?
     private(set) var tours: ArtistTours?
     private(set) var albums: [Album] = []

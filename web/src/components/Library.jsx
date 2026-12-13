@@ -329,7 +329,7 @@ function ShareDefaultsSettings({ prefs, onUpdatePrefs }) {
 }
 
 export default function Library({
-  jf, player, view, albums, artists, playlists, detail, setDetail, query, setQuery,
+  jf, player, view, albums, artists, playlists, savedAlbums = [], followedArtists = [], detail, setDetail, query, setQuery,
   onLike, onAddTo, onNewPlaylist, onRemoveFromPlaylist, onReorder, onOpenPlaylist, onOpenLiked, likedCount,
   onOpenArtistById, onOpenAlbumById, onOpenRadio, onExclude, onDownload,
   seeAll, setSeeAll, onEditPlaylist, onDeletePlaylist, me, onView, onOpenProfile,
@@ -1914,7 +1914,11 @@ export default function Library({
     // Top artists: Home's ranking, in its order, not the library's A to Z.
     const catalogKind = seeAll === 'artists' ? 'artist' : 'album';
     const catalogItems = seeAll === 'artists' ? artists : albums;
-    const likedItems = catalogItems.filter((it) => !!it.UserData?.IsFavorite);
+    // The full catalog rows are cached independently of per-user likes. Use
+    // the live saved/followed collections here so toggling a heart or Follow
+    // immediately affects this filter without waiting for the catalog cache.
+    const likedIds = new Set((seeAll === 'artists' ? followedArtists : savedAlbums).map((it) => it.Id));
+    const likedItems = catalogItems.filter((it) => likedIds.has(it.Id) || !!it.UserData?.IsFavorite || (seeAll === 'artists' && followed[it.Id]));
     const items = topList
       ? (topRanking || jf.persisted('home.topArtists') || []).map((a) => ({ ...a, Type: 'MusicArtist' }))
       : sortCatalogItems(catalogLikedOnly ? likedItems : catalogItems, catalogKind, catalogSort, albums);
