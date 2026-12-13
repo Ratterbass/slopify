@@ -65,6 +65,17 @@ implementation and relevant checks have been inspected or run.
 - 2026-12-13: Added native app version and build numbers to Android/iOS Settings. The non-interactive App version row reads the installed package/bundle metadata and shows the marketing version plus build number. Android settings logic test passes; iOS test target compiles.
 - 2026-12-13: Moved the persistent forced-offline control from Settings to the Android/iOS account drawer as a labeled switch, “Offline mode.” Android unit tests/APK build, iOS test-target build, focused server offline tests, and root lint pass.
 
+## Artist info and tour dates
+
+- [x] **done — Feasibility and provider terms.** Done when current data models, client surfaces, provider terms, quotas, licenses and legal constraints are recorded before implementation. Files: `docs/design/artist-info-tours.md`. Notes: verified official Ticketmaster, Bandsintown, MusicBrainz, Wikimedia and Songkick sources; Bandsintown persistence/redistribution requires written permission beyond an app ID and acknowledgement.
+- [ ] **todo — Provider foundation and Bandsintown gate.** Done when provider contracts, safe HTTP policy, rate limiting/retry/circuit breaker, fixtures, feature flags, Ticketmaster adapter, and fully permission-gated Bandsintown adapter have tested response parsing and config validation. Files: `server/src/artistInfo.ts`, `server/src/config.ts`, tests, `docs/artist-info-and-tours.md`.
+- [ ] **todo — Artist identity and licensed profile data.** Done when artist MBIDs from tags are stored, conservative matching/manual override is supported, sanitized biographies/facts have source/license attribution, and image use is license-checked. Files: `server/src/scanner.ts`, `server/src/db.ts`, provider/profile modules and tests.
+- [ ] **todo — Tracked artists, preferences and refresh.** Done when followed/liked/favorited artist union and private regional/mute settings are enforced, with jittered background refresh and term-compliant caching. Files: server migrations/tasks/settings and tests.
+- [ ] **todo — API and admin controls.** Done when authenticated artist/tours/concert/settings endpoints, admin provider/match status, location validation and per-user isolation are tested; shares/public routes expose none of the private data. Files: `server/src/`, tests, API docs.
+- [ ] **todo — Web artist profiles and concerts.** Done when artist bio/facts/tours, home Upcoming concerts states, concert page/region/mute settings and attribution render safely and accessibly. Files: `web/src/components/Library.jsx`, `web/src/components/Home.jsx`, web settings/components, tests.
+- [ ] **todo — Native artist profiles and concerts.** Done when Android/iOS detail and home use capability-gated server APIs, cache-first offline rendering, region settings and mute controls. Files: `android/.../features/detail`, `android/.../features/home`, `ios/Slopify/Features/Detail`, `ios/Slopify/Features/Home`.
+- [ ] **todo — Docs, regression and release notes.** Done when setup/config/privacy/licensing/coverage and operator troubleshooting are documented and relevant server/web/native suites pass. Files: `docs/artist-info-and-tours.md`, README, configuration docs, `docs/PROGRESS.md`.
+
 ## Assumptions
 - The OpenSubsonic adapter remains a future design item because `docs/design/subsonic-shares.md:3` explicitly labels itself a design note only.
 - “Done” means code path and relevant automated coverage were checked; a design document alone is not proof of implementation.
