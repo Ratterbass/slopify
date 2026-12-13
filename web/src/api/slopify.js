@@ -410,6 +410,13 @@ export class Slopify {
   async lastPlayedTrack() { const h = await this._fetch('/api/history?limit=1'); const t = h.items?.[0]?.track; return t ? rowTrack(t) : null; }
 
   _artist(artistId) { return this._cached(`artist:${artistId}`, () => this._fetch(`/api/artists/${artistId}`)); }
+  artistProfile(artistId) { return this._cached(`artist-profile:${artistId}`, () => this._fetch(`/api/artists/${encodeURIComponent(artistId)}/profile`)); }
+  artistTours(artistId) { return this._cached(`artist-tours:${artistId}`, () => this._fetch(`/api/artists/${encodeURIComponent(artistId)}/tours`)); }
+  tourSettings() { return this._fetch('/api/me/tours/settings'); }
+  updateTourSettings(settings) { return this._fetch('/api/me/tours/settings', { method: 'PUT', body: JSON.stringify(settings) }); }
+  muteTourArtist(artistId) { return this._fetch(`/api/me/tours/mutes/${encodeURIComponent(artistId)}`, { method: 'PUT' }); }
+  unmuteTourArtist(artistId) { return this._fetch(`/api/me/tours/mutes/${encodeURIComponent(artistId)}`, { method: 'DELETE' }); }
+  upcomingConcerts({ offset = 0, limit = 8 } = {}) { return this._fetch(`/api/me/tours/upcoming?offset=${offset}&limit=${limit}`); }
   // The artist's own albums and collabs, newest first; albums by others they
   // only feature on come separately (the page's Appears On row).
   artistAlbums(artistId, { limit = 60 } = {}) {

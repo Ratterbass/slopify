@@ -3,6 +3,32 @@ import { login, waitForLibrary } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
+test.describe('artist concerts', () => {
+test.use({ serviceWorkers: 'block' });
+test('upcoming concerts and artist profile use the server artist APIs', async ({ page }) => {
+  const artistId = 'a'.repeat(32);
+  let muted = false;
+  await page.route('**/api/me/tours/settings', (route) => route.fulfill({ json: { enabled: true, worldwide: true, muted: muted ? [artistId] : [] } }));
+  await page.route(`**/api/me/tours/mutes/${artistId}`, async (route) => { muted = route.request().method() === 'PUT'; await route.fulfill({ json: { muted } }); });
+  await page.route('**/api/me/tours/upcoming*', (route) => route.fulfill({ json: {
+    items: [{ id: 'show-1', artistId, artistName: 'Tyla', artistImage: null, startsAt: '2027-01-02T20:00:00Z', venue: 'Arena', city: 'Berlin', country: 'Germany', distanceKm: 8, attribution: 'Ticketmaster', attributions: [{ source: 'ticketmaster', label: 'Ticketmaster' }], source: 'ticketmaster', ticketLinks: [{ source: 'ticketmaster', url: 'https://tickets.example/show' }] }],
+    groups: [], total: 1, locationRequired: false, lastUpdated: Date.now(),
+  } }));
+  await page.route(`**/api/artists/${artistId}/profile`, (route) => route.fulfill({ json: { artistId, name: 'Tyla', bio: 'A plain text artist biography.', bioLanguage: 'en', area: 'South Africa', formed: '2019', ended: null, genres: ['pop'], links: [{ label: 'Official site', url: 'https://artist.example/' }], attribution: 'MusicBrainz artist profile' } }));
+  await page.route(`**/api/artists/${artistId}/tours`, (route) => route.fulfill({ json: { items: [{ id: 'show-1', startsAt: '2027-01-02T20:00:00Z', venue: 'Arena', city: 'Berlin', country: 'Germany', status: 'on_sale', ticketLinks: [{ source: 'ticketmaster', url: 'https://tickets.example/show' }], eventUrl: 'https://events.example/show', attribution: 'Ticketmaster', source: 'ticketmaster' }], lastUpdated: Date.now() } }));
+  await login(page); await waitForLibrary(page);
+  await expect(page.getByRole('heading', { name: 'Upcoming concerts' })).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('.concert-card')).toContainText('Tyla');
+  await expect(page.locator('.concert-card')).toContainText('Berlin');
+  await page.getByRole('button', { name: 'Open artist Tyla' }).click();
+  await expect(page.locator('.artist-profile')).toContainText('A plain text artist biography.');
+  await expect(page.locator('.artist-tours')).toContainText('Arena');
+  await expect(page.locator('.artist-tours a').first()).toHaveAttribute('rel', 'noopener noreferrer');
+  await page.getByRole('button', { name: 'Hide this artist from concert suggestions' }).click();
+  await expect(page.getByRole('button', { name: 'Show this artist in concert suggestions' })).toBeVisible();
+});
+});
+
 test('available quality sits beside queue state after the library title', async ({ page }) => {
   await login(page); await waitForLibrary(page);
   await page.locator('.card, .shortcut', { hasText: 'First Light' }).first().click();

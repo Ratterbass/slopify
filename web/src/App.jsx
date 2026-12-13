@@ -908,6 +908,10 @@ export default function App() {
     const kept = jf.persisted(`ar.${artistId}`);
     setDetail({ item: known || kept?.item || { Id: artistId, Name: '' }, tracks: kept?.tracks || [], albums: kept?.albums || [], appearsOn: kept?.appearsOn, kind: 'Artist', loading: !kept });
     const keep = (patch) => keepPage(`ar.${artistId}`, { ...(jf.persisted(`ar.${artistId}`) || {}), ...patch });
+    if (!isOffline() && !offlineMode) {
+      jf.artistProfile(artistId).then((profile) => { setDetail((d) => (d && d.item?.Id === artistId ? { ...d, profile } : d)); keep({ profile }); }).catch(() => {});
+      jf.artistTours(artistId).then((tours) => { setDetail((d) => (d && d.item?.Id === artistId ? { ...d, tours } : d)); keep({ tours }); }).catch(() => {});
+    }
     const alive = () => true;
     // Jellyfin's ArtistIds join takes ~1.7 s here; the search index answers the
     // same question (this artist's tracks, most played first) in ~20 ms.

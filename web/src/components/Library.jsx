@@ -158,6 +158,36 @@ function AdminPlaybackDeviceSettings({ jf }) {
   </section>;
 }
 
+function ConcertSettings({ jf }) {
+  const [value, setValue] = useState(null), [draft, setDraft] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(false);
+  useEffect(() => { let alive = true; jf.tourSettings().then((settings) => { if (alive) { setValue(settings); setDraft(settings); } }).catch((e) => { if (alive) setError(e.message); }); return () => { alive = false; }; }, [jf]);
+  const change = (key, next) => setDraft((current) => ({ ...current, [key]: next }));
+  const save = async () => { setBusy(true); setError(''); setSaved(false); try { const next = await jf.updateTourSettings(draft); setValue(next); setDraft(next); setSaved(true); } catch (e) { setError(e.message); } finally { setBusy(false); } };
+  if (!draft) return <section className="settings-section"><h2>{t('Concerts')}</h2>{error && <p role="alert">{error}</p>}</section>;
+  return <section className="settings-section" aria-labelledby="concert-settings-heading">
+    <h2 id="concert-settings-heading">{t('Concerts')}</h2>
+    <p className="settings-hint">{t('Concerts are matched to artists you follow or like. Your region stays private and is used only to filter dates.')}</p>
+    <label className="settings-toggle"><span>{t('Show upcoming concerts')}</span><input type="checkbox" checked={!!draft.enabled} onChange={(e) => change('enabled', e.target.checked)} /></label>
+    <label className="settings-toggle"><span>{t('Worldwide')}</span><input type="checkbox" checked={!!draft.worldwide} onChange={(e) => change('worldwide', e.target.checked)} /></label>
+    {!draft.worldwide && <div className="settings-row">
+      <label className="settings-field"><span>{t('Country code')}</span><input maxLength="2" autoComplete="country" value={draft.countryCode || ''} onChange={(e) => change('countryCode', e.target.value.toUpperCase())} placeholder="DE" /></label>
+      <label className="settings-field"><span>{t('City')}</span><input maxLength="100" autoComplete="address-level2" value={draft.city || ''} onChange={(e) => change('city', e.target.value)} placeholder={t('Berlin')} /></label>
+      <label className="settings-field"><span>{t('Radius (km)')}</span><input type="number" min="5" max="1000" value={draft.radiusKm} onChange={(e) => change('radiusKm', Number(e.target.value))} /></label>
+    </div>}
+    <div className="settings-checks">{[['includeFollows', t('Followed artists')], ['includeLikedTracks', t('Artists on liked tracks')], ['includeLikedAlbums', t('Artists on liked albums')], ['includeFeatured', t('Include featured artists')]].map(([key, label]) => <label key={key}><input type="checkbox" checked={!!draft[key]} onChange={(e) => change(key, e.target.checked)} />{label}</label>)}</div>
+    {error && <p className="settings-hint" role="alert">{error}</p>}{saved && <p className="settings-hint" role="status">{t('Concert settings saved')}</p>}
+    <button className="primary" disabled={busy} onClick={save}>{busy ? t('Saving…') : t('Save concert settings')}</button>
+  </section>;
+}
+
+function ArtistConcertMute({ jf, artistId }) {
+  const [muted, setMuted] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => { let active = true; jf.tourSettings().then((settings) => { if (active) setMuted((settings.muted || []).includes(artistId)); }).catch(() => {}); return () => { active = false; }; }, [jf, artistId]);
+  if (muted == null) return null;
+  const toggle = async () => { setBusy(true); setError(''); try { if (muted) await jf.unmuteTourArtist(artistId); else await jf.muteTourArtist(artistId); setMuted(!muted); } catch (e) { setError(e.message); } finally { setBusy(false); } };
+  return <div className="artist-concert-mute"><button type="button" className="btn-secondary" disabled={busy} onClick={toggle}>{muted ? t('Show this artist in concert suggestions') : t('Hide this artist from concert suggestions')}</button>{error && <small role="alert">{error}</small>}</div>;
+}
+
 const CloseGlyph = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M2.47 2.47a.75.75 0 0 1 1.06 0L8 6.94l4.47-4.47a.75.75 0 1 1 1.06 1.06L9.06 8l4.47 4.47a.75.75 0 1 1-1.06 1.06L8 9.06l-4.47 4.47a.75.75 0 0 1-1.06-1.06L6.94 8 2.47 3.53a.75.75 0 0 1 0-1.06z" /></svg>
 );
@@ -1064,6 +1094,8 @@ export default function Library({
               <ShareDefaultsSettings prefs={prefs} onUpdatePrefs={onUpdatePrefs} />
             </section>
 
+            <ConcertSettings jf={jf} />
+
             <IdentitySettings jf={jf} />
             <DeviceSettings jf={jf} />
             {me?.role === 'admin' && <><AdminSecuritySettings jf={jf} /><AdminPlaybackDeviceSettings jf={jf} /></>}
@@ -1577,6 +1609,46 @@ export default function Library({
 
         {isArtist ? (
           <div className="pad">
+            {detail.profile && (
+              <section className="artist-profile" aria-label={t('Artist information')}>
+                {(detail.profile.area || detail.profile.formed || detail.profile.ended || detail.profile.genres?.length > 0) && (
+                  <div className="artist-facts">
+                    {detail.profile.area && <span>{detail.profile.area}</span>}
+                    {(detail.profile.formed || detail.profile.ended) && <span>{[detail.profile.formed, detail.profile.ended ? t('to {year}', { year: detail.profile.ended }) : null].filter(Boolean).join(' ')}</span>}
+                    {detail.profile.genres?.length > 0 && <span>{detail.profile.genres.join(' · ')}</span>}
+                  </div>
+                )}
+                {detail.profile.bio && <p className="artist-bio">{detail.profile.bio}</p>}
+                {detail.profile.attribution && <p className="settings-hint">{detail.profile.attribution}</p>}
+                {detail.profile.links?.length > 0 && <div className="artist-links">{detail.profile.links.map((link) => (
+                  /^https:\/\//i.test(link.url || '') && <a key={`${link.label}:${link.url}`} href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
+                ))}</div>}
+              </section>
+            )}
+            {!isOffline() && <ArtistConcertMute jf={jf} artistId={detail.item.Id} />}
+            {detail.tours?.items?.length > 0 && (
+              <section className="artist-tours" aria-labelledby="artist-tours-heading">
+                <div className="shelf-head"><h2 id="artist-tours-heading">{t('Upcoming dates')}</h2></div>
+                <div className="artist-event-list">{detail.tours.items.map((event) => {
+                  let date = event.startsAt;
+                  try { date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', ...(event.timezone ? { timeZone: event.timezone } : {}) }).format(new Date(event.startsAt)); } catch { /* use the server's date string */ }
+                  return (
+                    <article className="artist-event" key={`${event.source}:${event.id}`}>
+                      <div className="artist-event-main"><time dateTime={event.startsAt}>{date}</time><b>{event.venue}</b><span>{[event.city, event.region, event.country].filter(Boolean).join(', ')}</span>
+                        {event.status && event.status !== 'unknown' && <span className={`event-status ${event.status}`}>{t(event.status.replace('_', ' '))}</span>}
+                        <small>{event.attribution || event.source}</small>
+                      </div>
+                      <div className="artist-event-links">
+                        {event.ticketLinks?.filter((link) => /^https:\/\//i.test(link.url || '')).map((link) => <a key={`${link.source}:${link.url}`} href={link.url} target="_blank" rel="noopener noreferrer">{t('Tickets')} · {link.source}</a>)}
+                        {/^https:\/\//i.test(event.eventUrl || '') && <a href={event.eventUrl} target="_blank" rel="noopener noreferrer">{t('Event details')} · {event.attribution || event.source}</a>}
+                      </div>
+                    </article>
+                  );
+                })}</div>
+                {detail.tours.lastUpdated && <p className="settings-hint">{t('Updated {time}', { time: new Date(detail.tours.lastUpdated).toLocaleString() })}</p>}
+              </section>
+            )}
+            {detail.tours && detail.tours.items?.length === 0 && <p className="placeholder-note">{t('No upcoming dates found')} · {detail.tours.lastUpdated ? t('Updated {time}', { time: new Date(detail.tours.lastUpdated).toLocaleString() }) : t('No dates cached yet')}</p>}
             <section>
               <div className="shelf-head"><h2>{t('Popular')}</h2></div>
               <div className="tracklist popular" style={{ padding: 0 }}>
@@ -2205,6 +2277,7 @@ export default function Library({
       onOpenTopSongs={openTopSongs}
       onOpenTopMix={openTopMix}
       onOpenArtistRadio={onOpenRadio}
+      onOpenSettings={onOpenSettings}
     />
   );
 }
