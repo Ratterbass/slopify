@@ -62,6 +62,20 @@ export function splitArtists(list: string[] | undefined, single: string | undefi
   return out.length ? out : ['Unknown Artist'];
 }
 
+const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const validMbid = (value: unknown): string | null => typeof value === 'string' && MBID.test(value.trim()) ? value.trim().toLowerCase() : null;
+const tagIds = (value: unknown): string[] => (Array.isArray(value) ? value : typeof value === 'string' ? [value] : []).map(validMbid).filter((x): x is string => !!x);
+
+/** Use tag artist IDs only when metadata cardinality makes their mapping unambiguous. */
+export function artistMbidTags(common: Record<string, unknown>, artists: string[], albumArtist: string): { track: (string | null)[]; albumArtist: string | null } {
+  const ids = tagIds(common.musicbrainz_artistid);
+  const albumIds = tagIds(common.musicbrainz_albumartistid);
+  return {
+    track: ids.length === artists.length ? ids : artists.map(() => null),
+    albumArtist: albumIds.length === 1 ? albumIds[0] : artists.length === 1 && ids.length === 1 && artists[0].toLocaleLowerCase() === albumArtist.toLocaleLowerCase() ? ids[0] : null,
+  };
+}
+
 async function findCover(dir: string, cache: Map<string, string | null>): Promise<string | null> {
   if (cache.has(dir)) return cache.get(dir)!;
   let found: string | null = null;
@@ -104,15 +118,16 @@ async function scan(db: DB, opts: ScanOptions, t0: number, scanId: number): Prom
   const coverHashByFile = new Map<string, string>();
   let files = 0, added = 0, changed = 0;
 
-  const upsertTrack = db.prepare(`INSERT INTO tracks (id, path, mtime, size, title, artist, artists, artist_ids, album_id, album, album_artist, track_no, disc_no, year, genres, duration_ms, codec, bitrate, sample_rate, bit_depth, channels, jf_id, mbid, release_mbid, release_group_mbid, isrc, share_ids_scanned, added_at)
-    VALUES (@id, @path, @mtime, @size, @title, @artist, @artists, @artist_ids, @album_id, @album, @album_artist, @track_no, @disc_no, @year, @genres, @duration_ms, @codec, @bitrate, @sample_rate, @bit_depth, @channels, @jf_id, @mbid, @release_mbid, @release_group_mbid, @isrc, 1, @added_at)
+  const upsertTrack = db.prepare(`INSERT INTO tracks (id, path, mtime, size, title, artist, artists, artist_ids, album_id, album, album_artist, track_no, disc_no, year, genres, duration_ms, codec, bitrate, sample_rate, bit_depth, channels, jf_id, mbid, release_mbid, release_group_mbid, isrc, share_ids_scanned, artist_mbids_scanned, added_at)
+    VALUES (@id, @path, @mtime, @size, @title, @artist, @artists, @artist_ids, @album_id, @album, @album_artist, @track_no, @disc_no, @year, @genres, @duration_ms, @codec, @bitrate, @sample_rate, @bit_depth, @channels, @jf_id, @mbid, @release_mbid, @release_group_mbid, @isrc, 1, 1, @added_at)
     ON CONFLICT(id) DO UPDATE SET path=excluded.path, mtime=excluded.mtime, size=excluded.size, title=excluded.title, artist=excluded.artist, artists=excluded.artists, artist_ids=excluded.artist_ids,
       album_id=excluded.album_id, album=excluded.album, album_artist=excluded.album_artist, track_no=excluded.track_no, disc_no=excluded.disc_no, year=excluded.year, genres=excluded.genres,
       duration_ms=excluded.duration_ms, codec=excluded.codec, bitrate=excluded.bitrate, sample_rate=excluded.sample_rate, bit_depth=excluded.bit_depth, channels=excluded.channels, jf_id=excluded.jf_id,
       mbid=COALESCE(excluded.mbid,tracks.mbid), release_mbid=COALESCE(excluded.release_mbid,tracks.release_mbid), release_group_mbid=COALESCE(excluded.release_group_mbid,tracks.release_group_mbid), isrc=COALESCE(excluded.isrc,tracks.isrc), share_ids_scanned=1`);
   const upsertAlbum = db.prepare(`INSERT INTO albums (id, name, artist_id, artist, year, dir, cover_hash, added_at, sort_name) VALUES (@id, @name, @artist_id, @artist, @year, @dir, @cover_hash, @added_at, @sort_name)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name, artist_id=excluded.artist_id, artist=excluded.artist, year=COALESCE(excluded.year, albums.year), dir=excluded.dir, cover_hash=COALESCE(excluded.cover_hash, albums.cover_hash), sort_name=excluded.sort_name`);
-  const upsertArtist = db.prepare(`INSERT INTO artists (id, name, sort_name) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, sort_name=excluded.sort_name`);
+  const upsertArtist = db.prepare(`INSERT INTO artists (id, name, sort_name, mbid) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, sort_name=excluded.sort_name, mbid=COALESCE(artists.mbid, excluded.mbid)`);
+  const upsertArtistMbid = db.prepare(`INSERT OR IGNORE INTO artist_external_ids (artist_id, provider, external_id, match_status, confidence, updated_at) VALUES (?, 'musicbrainz', ?, 'matched', 1, ?)`);
   const upsertLyrics = db.prepare(`INSERT INTO lyrics (track_id, kind, lines, source, fetched_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(track_id) DO UPDATE SET kind=excluded.kind, lines=excluded.lines, source=excluded.source, fetched_at=excluded.fetched_at WHERE lyrics.source = 'sidecar' OR lyrics.source = 'none'`);
   const upsertArt = db.prepare(`INSERT OR IGNORE INTO artwork (hash, kind, src, width, height, created) VALUES (?, ?, ?, ?, ?, ?)`);
 
@@ -163,13 +178,33 @@ async function scan(db: DB, opts: ScanOptions, t0: number, scanId: number): Prom
       // missing head) can matter. Lyrics once in the database live there; not
       // re-reading sidecars keeps a walk over a NAS to one stat per song.
       seenIds.add(prev.id);
-      const ids = db.prepare('SELECT share_ids_scanned FROM tracks WHERE id=?').get(prev.id) as any;
-      if (ids && !ids.share_ids_scanned) {
+      const scanFlags = db.prepare('SELECT share_ids_scanned, artist_mbids_scanned FROM tracks WHERE id=?').get(prev.id) as any;
+      if (scanFlags && (!scanFlags.share_ids_scanned || !scanFlags.artist_mbids_scanned)) {
         try {
           const tags = (await parseFile(file, { duration: false, skipCovers: true })).common as any;
-          db.prepare(`UPDATE tracks SET mbid=COALESCE(?,mbid),release_mbid=COALESCE(?,release_mbid),release_group_mbid=COALESCE(?,release_group_mbid),isrc=COALESCE(?,isrc),share_ids_scanned=1 WHERE id=?`)
-            .run(tags.musicbrainz_recordingid || tags.musicbrainz_trackid || null, tags.musicbrainz_albumid || null, tags.musicbrainz_releasegroupid || null, Array.isArray(tags.isrc) ? tags.isrc[0] : tags.isrc || null, prev.id);
-        } catch (e: any) { log(`MusicBrainz tags failed ${file}: ${e.message}`); db.prepare('UPDATE tracks SET share_ids_scanned=1 WHERE id=?').run(prev.id); }
+          if (!scanFlags.share_ids_scanned) {
+            db.prepare(`UPDATE tracks SET mbid=COALESCE(?,mbid),release_mbid=COALESCE(?,release_mbid),release_group_mbid=COALESCE(?,release_group_mbid),isrc=COALESCE(?,isrc),share_ids_scanned=1 WHERE id=?`)
+              .run(tags.musicbrainz_recordingid || tags.musicbrainz_trackid || null, tags.musicbrainz_albumid || null, tags.musicbrainz_releasegroupid || null, Array.isArray(tags.isrc) ? tags.isrc[0] : tags.isrc || null, prev.id);
+          }
+          if (!scanFlags.artist_mbids_scanned) {
+            const current = db.prepare('SELECT artist_ids, artists, album_artist FROM tracks WHERE id=?').get(prev.id) as { artist_ids: string; artists: string; album_artist: string } | undefined;
+            if (current) {
+            const names = JSON.parse(current.artists) as string[];
+            const ids = JSON.parse(current.artist_ids) as string[];
+            const mbids = artistMbidTags(tags, names, current.album_artist);
+              for (let i = 0; i < ids.length; i++) if (mbids.track[i]) {
+                db.prepare('UPDATE artists SET mbid=COALESCE(mbid, ?) WHERE id=? AND (mbid IS NULL OR mbid=?)').run(mbids.track[i], ids[i], mbids.track[i]);
+                upsertArtistMbid.run(ids[i], mbids.track[i], Date.now());
+              }
+              if (mbids.albumArtist) {
+                const id = artistId(current.album_artist);
+                db.prepare('UPDATE artists SET mbid=COALESCE(mbid, ?) WHERE id=? AND (mbid IS NULL OR mbid=?)').run(mbids.albumArtist, id, mbids.albumArtist);
+                upsertArtistMbid.run(id, mbids.albumArtist, Date.now());
+              }
+            }
+            db.prepare('UPDATE tracks SET artist_mbids_scanned=1 WHERE id=?').run(prev.id);
+          }
+        } catch (e: any) { log(`MusicBrainz tags failed ${file}: ${e.message}`); db.prepare('UPDATE tracks SET share_ids_scanned=1, artist_mbids_scanned=1 WHERE id=?').run(prev.id); }
       }
       if (!db.prepare('SELECT 1 FROM lyrics WHERE track_id = ?').get(prev.id)) await syncSidecar(db, prev.id, file, upsertLyrics);
       if (opts.heads && !headOf(db, opts.heads.cacheDir, prev.id, st.size)) {
@@ -212,9 +247,12 @@ async function scan(db: DB, opts: ScanOptions, t0: number, scanId: number): Prom
     } catch (e: any) { log(`cover failed ${file}: ${e.message}`); }
     const rel = path.relative(opts.musicDir, file).split(path.sep).join('/');
     const jfId = jellyfinAudioId(path.posix.join(opts.jellyfinRoot ?? '/music', rel));
+    const artistMbids = artistMbidTags(c as any, artists, albumArtist);
     const tx = db.transaction(() => {
-      upsertArtist.run(artistId(albumArtist), albumArtist, sortName(albumArtist));
-      artists.forEach((a, i) => upsertArtist.run(artIds[i], a, sortName(a)));
+      upsertArtist.run(artistId(albumArtist), albumArtist, sortName(albumArtist), artistMbids.albumArtist);
+      artists.forEach((a, i) => upsertArtist.run(artIds[i], a, sortName(a), artistMbids.track[i] ?? null));
+      if (artistMbids.albumArtist) upsertArtistMbid.run(artistId(albumArtist), artistMbids.albumArtist, now);
+      artistMbids.track.forEach((mbid, i) => { if (mbid) upsertArtistMbid.run(artIds[i], mbid, now); });
       upsertAlbum.run({ id: alId, name: album, artist_id: artistId(albumArtist), artist: albumArtist, year: c.year ?? null, dir: recDir, cover_hash: coverHash, added_at: now, sort_name: sortName(album) });
       upsertTrack.run({
         id, path: rec, mtime: Math.floor(st.mtimeMs), size: st.size, title, artist: artists.join(', '), artists: JSON.stringify(artists), artist_ids: JSON.stringify(artIds),
@@ -225,6 +263,7 @@ async function scan(db: DB, opts: ScanOptions, t0: number, scanId: number): Prom
         mbid: (c as any).musicbrainz_recordingid || (c as any).musicbrainz_trackid || null,
         release_mbid: (c as any).musicbrainz_albumid || null,
         release_group_mbid: (c as any).musicbrainz_releasegroupid || null,
+        artist_mbids_scanned: 1,
         isrc: Array.isArray((c as any).isrc) ? (c as any).isrc[0] : (c as any).isrc || null,
         added_at: prev ? (db.prepare('SELECT added_at FROM tracks WHERE id = ?').get(id) as any)?.added_at ?? now : now,
       });
@@ -361,7 +400,7 @@ export function splitCollabCredits(db: DB) {
   const stats: ArtistStats = { known, solo, alone };
   const setTrack = db.prepare('UPDATE tracks SET artist = ?, artists = ?, artist_ids = ?, album_artist = ? WHERE id = ?');
   const setAlbum = db.prepare('UPDATE albums SET artist = ?, artist_id = ? WHERE id = ?');
-  const upsertArtist = db.prepare('INSERT INTO artists (id, name, sort_name) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING');
+    const upsertArtist = db.prepare('INSERT INTO artists (id, name, sort_name, mbid) VALUES (?, ?, ?, NULL) ON CONFLICT(id) DO NOTHING');
   const moveFollows = db.prepare('INSERT OR IGNORE INTO artist_follows (user_id, artist_id, at) SELECT user_id, ?, at FROM artist_follows WHERE artist_id = ?');
   let fixed = 0; const combined = new Map<string, string[]>();
   db.transaction(() => {

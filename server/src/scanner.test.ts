@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDb } from './db.js';
-import { scanLibrary, splitArtists, canonicalArtistNames } from './scanner.js';
+import { scanLibrary, splitArtists, canonicalArtistNames, artistMbidTags } from './scanner.js';
 import { artistId, albumId } from './ids.js';
 import { parseLrc } from './lyrics.js';
 
@@ -116,6 +116,17 @@ describe('artist spelling', () => {
 });
 
 describe('helpers', () => {
+  it('maps valid MusicBrainz artist IDs only when the tag credits align unambiguously', () => {
+    const tyla = 'a0e9f4d0-1234-4123-8123-a123456789ab';
+    const gunna = 'b0e9f4d0-1234-4123-8123-a123456789ab';
+    expect(artistMbidTags({ musicbrainz_artistid: [tyla, gunna], musicbrainz_albumartistid: [tyla] }, ['Tyla', 'Gunna'], 'Tyla'))
+      .toEqual({ track: [tyla, gunna], albumArtist: tyla });
+    expect(artistMbidTags({ musicbrainz_artistid: [tyla] }, ['Tyla', 'Gunna'], 'Tyla'))
+      .toEqual({ track: [null, null], albumArtist: null });
+    expect(artistMbidTags({ musicbrainz_artistid: ['not-an-id'] }, ['Tyla'], 'Tyla'))
+      .toEqual({ track: [null], albumArtist: null });
+  });
+
   it('splits artist credits but keeps known bands', () => {
     expect(splitArtists(undefined, 'Tyla feat. Gunna')).toEqual(['Tyla', 'Gunna']);
     expect(splitArtists(undefined, 'AC/DC')).toEqual(['AC/DC']);

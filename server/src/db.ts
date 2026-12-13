@@ -427,6 +427,18 @@ export const MIGRATIONS: string[] = [
   // 46: bind native OIDC exchange tickets to a verifier held by the initiating app.
   `ALTER TABLE oidc_transactions ADD COLUMN native_challenge TEXT;
    ALTER TABLE oidc_tickets ADD COLUMN client_challenge TEXT;`,
+  // 47: preserve MusicBrainz artist identities from library tags and providers.
+  `ALTER TABLE artists ADD COLUMN mbid TEXT;
+   ALTER TABLE tracks ADD COLUMN artist_mbids_scanned INTEGER NOT NULL DEFAULT 0;
+   CREATE UNIQUE INDEX artists_mbid ON artists(mbid) WHERE mbid IS NOT NULL;
+   CREATE TABLE artist_external_ids (
+     artist_id TEXT NOT NULL REFERENCES artists(id) ON DELETE CASCADE,
+     provider TEXT NOT NULL, external_id TEXT NOT NULL,
+     match_status TEXT NOT NULL DEFAULT 'matched' CHECK(match_status IN ('matched','ambiguous','not_found','manual')),
+     confidence REAL NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
+     PRIMARY KEY (artist_id, provider), UNIQUE (provider, external_id)
+   );
+   CREATE INDEX artist_external_ids_provider ON artist_external_ids(provider, external_id);`,
 ];
 
 export type DB = Database.Database;
