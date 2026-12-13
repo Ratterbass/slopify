@@ -862,6 +862,7 @@ input[type="range"]:disabled { opacity: .4; }
 .concert-card-footer a, .artist-event-links a, .artist-links a { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
 .concert-prompt { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px; border-radius: 10px; background: var(--card); color: var(--fg-dim); }
 .concert-prompt b { font-weight: 500; }
+.concert-freshness { margin: 0 0 10px; color: var(--fg-dim); font-size: 13px; }
 .artist-profile { padding: 18px; border-radius: 12px; background: color-mix(in srgb, var(--card) 70%, transparent); margin-bottom: 24px; }
 .artist-facts, .artist-links { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--fg-dim); font-size: 13px; }
 .artist-facts span:not(:last-child)::after { content: ' ·'; }

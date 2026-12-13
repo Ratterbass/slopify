@@ -8,23 +8,28 @@ import { isOffline, useOfflineMode } from '../offline/net.js';
 function UpcomingConcerts({ jf, onOpenArtist, onOpenSettings }) {
   const offlineMode = useOfflineMode();
   const [data, setData] = useState(() => jf?.persisted('home.concerts') || null);
+  const [error, setError] = useState(''), [loading, setLoading] = useState(false);
+  const refresh = useCallback(async () => {
+    if (!jf || isOffline() || offlineMode) return;
+    setLoading(true); setError('');
+    try { const result = await jf.upcomingConcerts({ limit: 8 }); setData(result); jf._persist('home.concerts', result); }
+    catch (e) { setError(e?.message || t('Could not load upcoming concerts')); }
+    finally { setLoading(false); }
+  }, [jf, offlineMode]);
   useEffect(() => {
     if (!jf || isOffline() || offlineMode) return;
-    let active = true;
-    jf.upcomingConcerts({ limit: 8 }).then((result) => {
-      if (!active) return;
-      setData(result);
-      jf._persist('home.concerts', result);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [jf, offlineMode]);
+    refresh();
+  }, [jf, offlineMode, refresh]);
   if (data?.disabled) return null;
-  if (!data) return null;
+  if (!data) return error ? <section className="concert-prompt" role="status"><b>{t('Upcoming concerts could not be loaded.')}</b><button className="btn-secondary" disabled={loading} onClick={refresh}>{loading ? t('Loading…') : t('Retry')}</button></section> : null;
+  const stale = !!data.lastUpdated && Date.now() - data.lastUpdated > 12 * 60 * 60_000;
+  const freshness = () => (stale || error) && <p className="concert-freshness" role="status">{error ? t('Showing saved concert dates. Refresh failed.') : t('These saved concert dates may be out of date.')}{' '}<button className="rowlink" disabled={loading || isOffline() || offlineMode} onClick={refresh}>{loading ? t('Refreshing…') : t('Refresh')}</button></p>;
   const card = (message, action) => <section className="concert-prompt"><b>{message}</b>{action && <button className="btn-secondary" onClick={action}>{t('Set up')}</button>}</section>;
-  if (data.locationRequired) return <section className="homeshelf"><div className="shelf-head"><h2>{t('Upcoming concerts')}</h2></div>{card(t('Add a country or city in Concerts settings to see dates near you.'), onOpenSettings)}</section>;
-  if (!data.items?.length) return <section className="homeshelf"><div className="shelf-head"><h2>{t('Upcoming concerts')}</h2></div>{card(t('No upcoming concerts found for the artists you follow or like.'))}</section>;
+  if (data.locationRequired) return <section className="homeshelf"><div className="shelf-head"><h2>{t('Upcoming concerts')}</h2></div>{freshness()}{card(t('Add a country or city in Concerts settings to see dates near you.'), onOpenSettings)}</section>;
+  if (!data.items?.length) return <section className="homeshelf"><div className="shelf-head"><h2>{t('Upcoming concerts')}</h2></div>{freshness()}{card(t('No upcoming concerts found for the artists you follow or like.'))}</section>;
   return (
     <Shelf title={t('Upcoming concerts')}>
+      {freshness()}
       {data.items.slice(0, 8).map((event) => {
         const date = (() => { try { return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', ...(event.timezone ? { timeZone: event.timezone } : {}) }).format(new Date(event.startsAt)); } catch { return event.startsAt.slice(0, 10); } })();
         const image = event.artistImage ? jf.imageUrl(event.artistImage, { maxHeight: 320 }) : null;

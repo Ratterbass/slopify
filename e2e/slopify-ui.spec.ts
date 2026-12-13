@@ -27,6 +27,19 @@ test('upcoming concerts and artist profile use the server artist APIs', async ({
   await page.getByRole('button', { name: 'Hide this artist from concert suggestions' }).click();
   await expect(page.getByRole('button', { name: 'Show this artist in concert suggestions' })).toBeVisible();
 });
+test('concert shelf reports fetch failures and stale cached dates', async ({ page }) => {
+  let calls = 0;
+  await page.route('**/api/me/tours/upcoming*', async (route) => {
+    calls++;
+    if (calls === 1) return route.fulfill({ status: 503, json: { error: 'unavailable' } });
+    return route.fulfill({ json: { items: [{ id: 'old-show', artistId: 'artist-old', artistName: 'Saved Artist', startsAt: '2027-01-02T20:00:00Z', venue: 'Old Arena', city: 'Berlin', country: 'Germany', ticketLinks: [], source: 'ticketmaster', attribution: 'Ticketmaster' }], groups: [], total: 1, locationRequired: false, lastUpdated: Date.now() - 13 * 60 * 60_000 } });
+  });
+  await login(page); await waitForLibrary(page);
+  await expect(page.getByText('Upcoming concerts could not be loaded.')).toBeVisible();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('These saved concert dates may be out of date.')).toBeVisible();
+  await expect(page.locator('.concert-card')).toContainText('Saved Artist');
+});
 });
 
 test('available quality sits beside queue state after the library title', async ({ page }) => {
