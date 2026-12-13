@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDb } from './db.js';
-import { cacheTourEvents, getTourSettings, normalizeTourSettings, putTourSettings, trackedArtists } from './artistTours.js';
+import { cacheTourEvents, getTourSettings, normalizeTourSettings, putTourSettings, trackedArtists, upcomingConcerts } from './artistTours.js';
 import { artistId } from './ids.js';
 
 describe('private concert preferences and tracked artists', () => {
@@ -46,5 +46,19 @@ describe('private concert preferences and tracked artists', () => {
     expect(row.event_url).toBe('https://tickets.example/show');
     expect(JSON.parse(row.ticket_links_json)[0].url).toBe('https://tickets.example/tickets');
     expect(row.expires_at).toBe(now + 86400000);
+  });
+
+  it('filters upcoming events by private region, distance and mute, and merges sources', () => {
+    putTourSettings(db, 'u', { countryCode: 'DE', city: 'Berlin', latitude: 52.52, longitude: 13.405, radiusKm: 100 }, now);
+    db.prepare('INSERT INTO artist_follows(user_id,artist_id,at) VALUES(?,?,?)').run('u', artistId('Tyla'), now);
+    const event = (id: string, source: 'ticketmaster' | 'bandsintown', city: string, latitude: number, eventUrl: string) => ({ id, artistId: artistId('Tyla'), startsAt: '2027-01-02T20:00:00Z', venue: 'Arena', city, country: 'Germany', latitude, longitude: 13.4, eventUrl, attribution: source, source, ticketLinks: [{ source, url: `https://${source}.example/ticket` }] });
+    cacheTourEvents(db, [event('tm', 'ticketmaster', 'Berlin', 52.51, 'https://ticketmaster.example/show'), event('bi', 'bandsintown', 'Berlin', 52.51, 'https://bandsintown.example/show'), event('far', 'ticketmaster', 'Munich', 48.13, 'https://ticketmaster.example/far')], now);
+    const result = upcomingConcerts(db, 'u', now);
+    expect(result.total).toBe(1);
+    expect(result.groups[0].month).toBe('2027-01');
+    expect(result.items[0].sources).toEqual(expect.arrayContaining(['ticketmaster', 'bandsintown']));
+    expect(result.items[0].ticketLinks).toHaveLength(2);
+    db.prepare('INSERT INTO artist_tour_mutes(user_id,artist_id,created_at) VALUES(?,?,?)').run('u', artistId('Tyla'), now);
+    expect(upcomingConcerts(db, 'u', now).total).toBe(0);
   });
 });

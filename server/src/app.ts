@@ -14,6 +14,10 @@ import { openDb, type DB } from './db.js';
 import { ensureAdmin, registerAuth } from './auth.js';
 import { registerLibrary } from './library.js';
 import { registerArtistTourRoutes } from './artistTours.js';
+import { artistTourTask } from './artistTourTask.js';
+import { MusicBrainzArtistProvider } from './musicbrainzArtist.js';
+import { TicketmasterProvider } from './ticketmaster.js';
+import { BandsintownProvider } from './bandsintown.js';
 import { registerRadio } from './radio.js';
 import { registerStream } from './stream.js';
 import { brainTask, isBrain, registerBrain, registerBrainAuth } from './brain.js';
@@ -158,6 +162,11 @@ export async function buildServer(opts: BuildOptions = {}) {
   const soularr = soularrClient(config.soularr);
   registerDownloads(app, db, { lidarr, soularr });
   registerLidarrHook(app, { apiKey: config.lidarr.apiKey, musicDir, lidarrRoot: config.lidarr.root, lidarr });
+  const musicBrainzArtist = new MusicBrainzArtistProvider();
+  const ticketmaster = new TicketmasterProvider({ enabled: config.artistTours.ticketmasterEnabled, apiKey: config.artistTours.ticketmasterApiKey });
+  const bandsintown = new BandsintownProvider({ enabled: config.artistTours.bandsintownEnabled, appId: config.artistTours.bandsintownAppId, permissionAcknowledged: config.artistTours.bandsintownPermissionAcknowledged, artistAllowlist: config.artistTours.bandsintownArtistAllowlist });
+  const eventProviders = [ticketmaster, bandsintown];
+  (app as any).artistEventProviders = eventProviders;
   registerTasks(app, db, [...builtinTasks(app, {
     db, lidarr, cacheDir, musicDir,
     headsEnabled: config.headsEnabled, headSeconds: config.headSeconds, pauseMs: config.scanPauseMs,
@@ -169,6 +178,7 @@ export async function buildServer(opts: BuildOptions = {}) {
     python: config.align.python, script: config.align.script || path.join(repoRoot, 'aligner', 'align.py'), model: config.align.model,
   }), madeForYouTask(app, db, cacheDir), ...chartTasks(db, cacheDir, { spotify }),
   songFetchTask(db, { app, musicDir, slskdUrl: config.slskdUrl || undefined, slskdKey: config.slskdKey || undefined, downloadsDir: config.slskdDownloadsDir || undefined }),
+  artistTourTask({ db, musicBrainz: musicBrainzArtist, eventProviders, bandsintown }),
   ...[brainTask(app, db, { cacheDir })].filter((x) => x !== null)]);
   registerLyricSync(app, db, { saveToLibrary: config.saveToLibrary });
 

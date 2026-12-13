@@ -273,6 +273,7 @@ export function AdminSettings({ jf, me, notify, phone = false }) {
             <Row label={t('Ticketmaster')} value={status.artistProviders.ticketmaster.enabled ? t('enabled') : t('disabled')} />
             <Row label={t('Bandsintown')} value={status.artistProviders.bandsintown.enabled ? t('enabled') : t('disabled')} />
           </div>
+          {(status.artistProviders.ticketmaster.reason || status.artistProviders.bandsintown.reason) && <div className="settings-hint" role="status">{status.artistProviders.ticketmaster.reason || status.artistProviders.bandsintown.reason}</div>}
           <div className="settings-hint" role="note">
             <b>{status.artistProviders.bandsintown.requirement}</b>{' '}
             {t('An app ID alone is not permission. Obtain written approval for this app and each covered artist before enabling Bandsintown. Its terms restrict caching and redistribution; see the operator documentation.')}

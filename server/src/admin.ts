@@ -110,12 +110,17 @@ export function registerAdmin(app: FastifyInstance, db: DB, musicDir: string, da
       artistProviders: {
         profiles: config.artistTours.artistInfoEnabled,
         tours: config.artistTours.toursEnabled,
-        ticketmaster: { enabled: config.artistTours.ticketmasterEnabled, configured: !!config.artistTours.ticketmasterApiKey },
+        ticketmaster: {
+          enabled: (app as any).artistEventProviders?.find((p: any) => p.source === 'ticketmaster')?.status.enabled ?? config.artistTours.ticketmasterEnabled,
+          configured: !!config.artistTours.ticketmasterApiKey,
+          reason: (app as any).artistEventProviders?.find((p: any) => p.source === 'ticketmaster')?.status.reason,
+        },
         bandsintown: {
-          enabled: config.artistTours.bandsintownEnabled,
+          enabled: (app as any).artistEventProviders?.find((p: any) => p.source === 'bandsintown')?.status.enabled ?? config.artistTours.bandsintownEnabled,
           configured: !!config.artistTours.bandsintownAppId,
           permissionAcknowledged: config.artistTours.bandsintownPermissionAcknowledged,
           allowlistCount: config.artistTours.bandsintownArtistAllowlist.length,
+          reason: (app as any).artistEventProviders?.find((p: any) => p.source === 'bandsintown')?.status.reason,
           requirement: 'Bandsintown access requires approval from Bandsintown; you confirm you have it.',
         },
       },

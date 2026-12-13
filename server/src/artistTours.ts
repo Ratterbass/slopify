@@ -2,11 +2,14 @@ import type { DB } from './db.js';
 import type { FastifyInstance } from 'fastify';
 import type { EventProviderEvent } from './eventProviders.js';
 import { config } from './config.js';
+import { mergeProviderEvents } from './eventProviders.js';
 
 export type ArtistTourSettings = {
   enabled: boolean;
   countryCode: string | null;
   city: string | null;
+  latitude: number | null;
+  longitude: number | null;
   worldwide: boolean;
   radiusKm: number;
   includeFollows: boolean;
@@ -16,7 +19,7 @@ export type ArtistTourSettings = {
 };
 
 export const DEFAULT_TOUR_SETTINGS: ArtistTourSettings = {
-  enabled: true, countryCode: null, city: null, worldwide: false, radiusKm: 100,
+  enabled: true, countryCode: null, city: null, latitude: null, longitude: null, worldwide: false, radiusKm: 100,
   includeFollows: true, includeLikedTracks: true, includeLikedAlbums: true, includeFeatured: false,
 };
 
@@ -29,11 +32,18 @@ export function normalizeTourSettings(input: unknown, base = DEFAULT_TOUR_SETTIN
   const rawCountry = typeof x.countryCode === 'string' ? x.countryCode.trim() : null;
   const country = rawCountry === null ? base.countryCode : rawCountry.toUpperCase();
   const city = x.city === undefined ? base.city : cleanText(x.city, 100);
+  const coord = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const rawLat = x.latitude === undefined ? base.latitude : coord(x.latitude);
+  const rawLon = x.longitude === undefined ? base.longitude : coord(x.longitude);
+  const latitude = rawLat !== null && rawLon !== null && rawLat >= -90 && rawLat <= 90 ? Math.round(rawLat * 10) / 10 : null;
+  const longitude = rawLat !== null && rawLon !== null && rawLon >= -180 && rawLon <= 180 ? Math.round(rawLon * 10) / 10 : null;
   const radius = Number(x.radiusKm);
   return {
     enabled: typeof x.enabled === 'boolean' ? x.enabled : base.enabled,
     countryCode: country === null || /^[A-Z]{2}$/.test(country) ? country : base.countryCode,
     city,
+    latitude: latitude !== null && longitude !== null ? latitude : null,
+    longitude: latitude !== null && longitude !== null ? longitude : null,
     worldwide: typeof x.worldwide === 'boolean' ? x.worldwide : base.worldwide,
     radiusKm: Number.isFinite(radius) ? Math.min(1000, Math.max(5, Math.round(radius))) : base.radiusKm,
     includeFollows: typeof x.includeFollows === 'boolean' ? x.includeFollows : base.includeFollows,
@@ -88,6 +98,53 @@ export function mutedArtistIds(db: DB, userId: string): Set<string> {
   return new Set((db.prepare('SELECT artist_id FROM artist_tour_mutes WHERE user_id=?').all(userId) as { artist_id: string }[]).map((x) => x.artist_id));
 }
 
+const normRegion = (s: string | null | undefined) => (s || '').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const countryName = (code: string) => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code; } catch { return code; } };
+export function distanceKm(aLat: number, aLon: number, bLat: number, bLon: number): number {
+  const rad = (x: number) => x * Math.PI / 180;
+  const dLat = rad(bLat - aLat), dLon = rad(bLon - aLon);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function upcomingConcerts(db: DB, userId: string, now = Date.now(), input?: { offset?: number; limit?: number }) {
+  const settings = getTourSettings(db, userId);
+  if (!settings.enabled) return { items: [], groups: [], total: 0, locationRequired: false, lastUpdated: null };
+  const muted = mutedArtistIds(db, userId);
+  const tracked = trackedArtists(db, userId, settings).filter((a) => !muted.has(a.id));
+  const locationRequired = !settings.worldwide && !settings.countryCode && !settings.city && settings.latitude === null;
+  if (locationRequired || !tracked.length) return { items: [], groups: [], total: 0, locationRequired, lastUpdated: null };
+  const rows: any[] = [];
+  const query = db.prepare(`SELECT * FROM tour_events WHERE artist_id=? AND julianday(starts_at)>=julianday(?) AND expires_at>? ORDER BY julianday(starts_at)`);
+  for (const artist of tracked) for (const event of query.all(artist.id, new Date(now).toISOString(), now) as any[]) rows.push({ ...event, artistName: artist.name, artistImage: (db.prepare('SELECT image_hash FROM artists WHERE id=?').get(artist.id) as any)?.image_hash || null });
+  const asProviderEvents: EventProviderEvent[] = rows.map((e) => ({
+    id: e.provider_event_id, artistId: e.artist_id, startsAt: e.starts_at, timezone: e.timezone || undefined, venue: e.venue,
+    city: e.city || undefined, region: e.region || undefined, country: e.country || undefined,
+    latitude: e.latitude ?? undefined, longitude: e.longitude ?? undefined, status: e.status,
+    ticketLinks: JSON.parse(e.ticket_links_json), eventUrl: e.event_url, source: e.provider, attribution: e.attribution,
+  }));
+  const deduped = mergeProviderEvents(asProviderEvents);
+  const artistMap = new Map(tracked.map((a) => [a.id, a]));
+  const items = deduped.flatMap((e) => {
+    const row = rows.find((x) => x.artist_id === e.artistId && x.event_url === e.eventUrl) || rows.find((x) => x.artist_id === e.artistId && x.venue === e.venue && normRegion(x.city) === normRegion(e.city));
+    const artist = artistMap.get(e.artistId);
+    const distance = settings.latitude !== null && settings.longitude !== null && e.latitude !== undefined && e.longitude !== undefined
+      ? distanceKm(settings.latitude, settings.longitude, e.latitude, e.longitude) : null;
+    if (!settings.worldwide) {
+      if (distance !== null) { if (distance > settings.radiusKm) return []; }
+      else {
+        if (settings.countryCode && normRegion(e.country) !== normRegion(settings.countryCode) && normRegion(e.country) !== normRegion(countryName(settings.countryCode))) return [];
+        if (settings.city && normRegion(e.city) !== normRegion(settings.city)) return [];
+      }
+    }
+    return [{ ...e, artistName: artist?.name || row?.artistName, artistImage: row?.artistImage || null, distanceKm: distance === null ? null : Math.round(distance), fetchedAt: row?.fetched_at || null }];
+  }).sort((a, b) => a.startsAt.localeCompare(b.startsAt) || (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+  const total = items.length, offset = Math.max(0, Math.floor(input?.offset || 0)), limit = Math.min(100, Math.max(1, Math.floor(input?.limit || 50)));
+  const page = items.slice(offset, offset + limit);
+  const groups = [...new Set(page.map((e) => e.startsAt.slice(0, 7)))].map((month) => ({ month, items: page.filter((e) => e.startsAt.slice(0, 7) === month) }));
+  return { items: page, groups, total, locationRequired, lastUpdated: rows.length ? Math.max(...rows.map((r) => r.fetched_at)) : null };
+}
+
 const safeHttps = (value: unknown) => {
   if (typeof value !== 'string') return null;
   try { const u = new URL(value); return u.protocol === 'https:' ? value : null; } catch { return null; }
@@ -116,6 +173,11 @@ export function registerArtistTourRoutes(app: FastifyInstance, db: DB) {
   app.get('/api/me/tours/tracked-artists', auth, async (req) => {
     const userId = (req as any).user.id;
     return { items: trackedArtists(db, userId, getTourSettings(db, userId)), muted: [...mutedArtistIds(db, userId)] };
+  });
+  app.get('/api/me/tours/upcoming', auth, async (req) => {
+    if (!config.artistTours.toursEnabled) return { items: [], groups: [], total: 0, disabled: true, locationRequired: false, lastUpdated: null };
+    const q = (req.query || {}) as any;
+    return upcomingConcerts(db, (req as any).user.id, Date.now(), { offset: q.offset, limit: q.limit });
   });
   app.put('/api/me/tours/mutes/:artistId', auth, async (req, reply) => {
     if (!db.prepare('SELECT 1 FROM artists WHERE id=?').get((req.params as any).artistId)) return reply.code(404).send({ error: 'no such artist' });
