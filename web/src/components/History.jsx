@@ -256,13 +256,14 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
   const [transfer, setTransfer] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const importRef = useRef(null);
+  const statsKey = `${range}:${recentFilter}`;
   const toggleRecentFilter = () => {
     setRecentFilter((current) => current === 'missing' ? 'library' : 'missing');
     setRecent(null); setShowAll(false); setDone(false);
   };
   const refreshHistory = () => {
     setData({}); setRecent(null); setDone(false);
-    relayHistory(jf, { range }).then((r) => setData((d) => ({ ...d, [range]: r }))).catch((e) => setData((d) => ({ ...d, [range]: { error: e.message } })));
+    relayHistory(jf, { range, scope: recentFilter }).then((r) => setData((d) => ({ ...d, [statsKey]: r }))).catch((e) => setData((d) => ({ ...d, [statsKey]: { error: e.message } })));
     relayHistory(jf, { recent: 1, scope: recentFilter }).then((r) => setRecent(r.listens || [])).catch(() => setRecent([]));
   };
   const importHistory = async (file) => {
@@ -283,12 +284,12 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
   };
   useEffect(() => { try { localStorage.setItem('conduit.histRange2', range); } catch { /* storage can be disabled */ } }, [range]);
   useEffect(() => {
-    if (data[range]) return undefined;
+    if (data[statsKey]) return undefined;
     let alive = true;
-    relayHistory(jf, { range }).then((r) => { if (alive) setData((d) => ({ ...d, [range]: r })); })
-      .catch((e) => { if (alive) setData((d) => ({ ...d, [range]: { error: e.message } })); });
+    relayHistory(jf, { range, scope: recentFilter }).then((r) => { if (alive) setData((d) => ({ ...d, [statsKey]: r })); })
+      .catch((e) => { if (alive) setData((d) => ({ ...d, [statsKey]: { error: e.message } })); });
     return () => { alive = false; };
-  }, [range, jf]);
+  }, [range, jf, recentFilter]);
   useEffect(() => {
     if (recent) return undefined;
     let alive = true;
@@ -312,7 +313,7 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
     return () => io.disconnect();
   }, [showAll, done, recent]);
 
-  const st = data[range];
+  const st = data[statsKey];
   const suffix = (RANGES.find((r) => r[0] === range) || RANGES[2])[2];
   // Own profile: stats.fm says "Your top tracks from the past 4 weeks".
   // Each description is a whole sentence with the range in it, or without one for lifetime.
@@ -416,10 +417,10 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
         </section>
         <div className="sf-history-scope">
           <div>
-            <h2>{t('Recent streams')}</h2>
+            <h2>{t('Listening history')}</h2>
             <p>{t('Showing {scope}', { scope: recentFilter === 'missing' ? t('Not in library') : t('In library') })}</p>
           </div>
-          <button type="button" className="sf-history-toggle" role="switch" aria-checked={recentFilter === 'missing'} aria-label={t('Show listens not in the library')} onClick={toggleRecentFilter}>
+          <button type="button" className="sf-history-toggle" role="switch" aria-checked={recentFilter === 'missing'} aria-label={t('Show history not in the library')} onClick={toggleRecentFilter}>
             <span>{recentFilter === 'missing' ? t('Not in library') : t('In library')}</span>
             <span className="sf-history-toggle-track" aria-hidden="true"><span /></span>
           </button>

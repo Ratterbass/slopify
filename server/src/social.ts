@@ -191,8 +191,8 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
     const user = uid(req);
     const add = db.prepare('INSERT OR IGNORE INTO plays (user_id, track_id, at, client) VALUES (?, ?, ?, ?)');
     const addMissing = db.prepare(`INSERT OR IGNORE INTO unmatched_plays
-      (user_id, at, dedupe_key, title, artist, album, duration_ms, client, recording_mbid, release_mbid, artist_names_json, artist_mbids_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      (user_id, at, dedupe_key, title, artist, album, duration_ms, client, recording_mbid, release_mbid, artist_names_json, artist_mbids_json, genres_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const removeMissing = db.prepare('DELETE FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?');
     const hasMissing = db.prepare('SELECT 1 FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?');
     let line = '', bytes = 0, lines = 0, inserted = 0, unmatched = 0, duplicates = 0, invalid = 0, pending: any[] = [];
@@ -219,7 +219,7 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
             else if (changed) inserted++;
             else duplicates++;
           } else if (addMissing.run(user, item.at, item.dedupeKey, item.title, item.artist, item.album,
-            item.durationMs, item.client, item.recordingMbid, item.releaseMbid, item.artistNamesJson, item.artistMbidsJson).changes) {
+            item.durationMs, item.client, item.recordingMbid, item.releaseMbid, item.artistNamesJson, item.artistMbidsJson, item.genresJson).changes) {
             inserted++; unmatched++;
           } else duplicates++;
         }
@@ -247,13 +247,16 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
       if (!artistNames.length) artistNames.push(String(artist).slice(0, 256));
       const artistMbids = (Array.isArray(value?.artists) ? value.artists.map((a: any) => a?.mbid) : metadata?.additional_info?.artist_mbids || []).filter((m: any) => typeof m === 'string').slice(0, 20).map((m: string) => m.slice(0, 128));
       const album = metadata.release_name || primaryAlias(value?.album) || value?.album_name || null;
+      const rawGenres = metadata?.additional_info?.genres || metadata?.genres || value?.genres || value?.track?.genres || [];
+      const genres = (Array.isArray(rawGenres) ? rawGenres : typeof rawGenres === 'string' ? rawGenres.split(/[;,]/) : [])
+        .map((g: any) => typeof g === 'string' ? g : g?.name).filter((g: any) => typeof g === 'string' && g.trim()).slice(0, 30).map((g: string) => g.trim().slice(0, 128));
       pending.push({
         trackId: id || null, at, dedupeKey, title: String(title).slice(0, 512), artist: String(artist).slice(0, 512), album: album ? String(album).slice(0, 512) : null,
         durationMs: Number.isSafeInteger(durationMs) && durationMs > 0 && durationMs <= 86400000 ? durationMs : 0,
         client: source,
         recordingMbid: String(value?.track?.mbid || metadata?.additional_info?.recording_mbid || '').slice(0, 128) || null,
         releaseMbid: String(value?.album?.mbid || metadata?.additional_info?.release_mbid || '').slice(0, 128) || null,
-        artistNamesJson: JSON.stringify(artistNames), artistMbidsJson: JSON.stringify(artistMbids),
+        artistNamesJson: JSON.stringify(artistNames), artistMbidsJson: JSON.stringify(artistMbids), genresJson: JSON.stringify(genres),
       });
       if (pending.length >= 1000) flush();
     };
@@ -540,6 +543,7 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
     reconcileUnmatched(u);
     const rowsOf = (ids: string[]) => new Map(tracksByIds(db, [...new Set(ids)]).map((t) => [t.id, t]));
     if (q.range) {
+      const scope = q.scope === 'missing' || q.scope === 'library' ? q.scope : 'all';
       const tzo = Number(q.tzo) || 0; // minutes, as the browser reports it
       const now = Date.now();
       const dayStart = (t: number) => { const d = new Date(t - tzo * 60000); d.setUTCHours(0, 0, 0, 0); return d.getTime() + tzo * 60000; };
@@ -549,8 +553,8 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
       else if (q.range === 'week') { const d = new Date(now - tzo * 60000); const back = (d.getUTCDay() + 6) % 7; from = dayStart(now) - back * 86400000; prevFrom = from - 7 * 86400000; }
       else if (q.range === 'year') { const d = new Date(now - tzo * 60000); from = Date.UTC(d.getUTCFullYear(), 0, 1) + tzo * 60000; prevFrom = Date.UTC(d.getUTCFullYear() - 1, 0, 1) + tzo * 60000; }
       else if (spans[q.range]) { from = now - spans[q.range] * 86400000; prevFrom = from - spans[q.range] * 86400000; }
-      const plays = db.prepare('SELECT track_id, at FROM plays WHERE user_id = ? AND at >= ? ORDER BY at DESC').all(u, prevFrom) as any[];
-      const missingPlays = db.prepare('SELECT at, duration_ms FROM unmatched_plays WHERE user_id = ? AND at >= ? ORDER BY at DESC').all(u, prevFrom) as any[];
+      const plays = scope === 'missing' ? [] : db.prepare('SELECT track_id, at FROM plays WHERE user_id = ? AND at >= ? ORDER BY at DESC').all(u, prevFrom) as any[];
+      const missingPlays = scope === 'library' ? [] : db.prepare('SELECT at, dedupe_key, title, artist, album, duration_ms, artist_names_json, genres_json FROM unmatched_plays WHERE user_id = ? AND at >= ? ORDER BY at DESC').all(u, prevFrom) as any[];
       const by = rowsOf(plays.map((r) => r.track_id));
       const stats = (rows: any[], missing: any[]) => {
         let minutes = 0; const tr = new Map<string, any>(), ar = new Map<string, any>(), al = new Map<string, any>(), ge = new Map<string, number>(), days = new Set<number>();
@@ -562,7 +566,27 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
           const L = al.get(t.albumId) || { albumId: t.albumId, name: t.album, artist: t.albumArtist, count: 0, seconds: 0 }; L.count++; L.seconds += secs; al.set(t.albumId, L);
           for (const g of t.genres) ge.set(g, (ge.get(g) || 0) + 1);
         }
-        for (const r of missing) { minutes += (r.duration_ms || 0) / 60000; days.add(dayStart(r.at)); }
+        for (const r of missing) {
+          const secs = (r.duration_ms || 0) / 1000; minutes += secs / 60; days.add(dayStart(r.at));
+          const key = r.dedupe_key || historyMatchKey(r.title, r.artist);
+          const T = tr.get(key) || { id: null, name: r.title, artist: r.artist, artistId: null, albumId: null, count: 0, seconds: 0 };
+          T.count++; T.seconds += secs; tr.set(key, T);
+          let names: string[] = []; let genres: string[] = [];
+          try { names = JSON.parse(r.artist_names_json || '[]'); } catch { /* malformed legacy metadata */ }
+          try { genres = JSON.parse(r.genres_json || '[]'); } catch { /* malformed legacy metadata */ }
+          if (!Array.isArray(names) || !names.length) names = [r.artist];
+          for (const name of names.filter((v: any) => typeof v === 'string')) {
+            const artistKey = String(name).trim().toLocaleLowerCase(); if (!artistKey) continue;
+            const A = ar.get(artistKey) || { artistId: null, name: String(name), count: 0, seconds: 0 };
+            A.count++; A.seconds += secs; ar.set(artistKey, A);
+          }
+          if (r.album) {
+            const albumKey = `${String(r.album).toLocaleLowerCase()}\u0000${String(r.artist).toLocaleLowerCase()}`;
+            const L = al.get(albumKey) || { albumId: null, name: r.album, artist: r.artist, count: 0, seconds: 0 };
+            L.count++; L.seconds += secs; al.set(albumKey, L);
+          }
+          for (const genre of Array.isArray(genres) ? genres : []) if (typeof genre === 'string' && genre.trim()) ge.set(genre.trim(), (ge.get(genre.trim()) || 0) + 1);
+        }
         const top = (m: Map<string, any>) => [...m.values()].sort((a, b) => b.count - a.count || b.seconds - a.seconds).slice(0, 50);
         return { streams: rows.length + missing.length, minutes: Math.round(minutes), daysStreamed: days.size, uniqueTracks: tr.size, uniqueArtists: ar.size, uniqueAlbums: al.size, topTracks: top(tr), topArtists: top(ar), topAlbums: top(al), topGenres: [...ge.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name]) => ({ id: name, name })) };
       };
@@ -580,8 +604,8 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
         const h = new Date(r.at - tzo * 60000).getUTCHours(); byHour[h]++; byHourSeconds[h] += secs;
       }
       const dayKey = (t: number) => new Date(t - tzo * 60000).toISOString().slice(0, 10);
-      const matchedTotal = (db.prepare('SELECT COUNT(*) n FROM plays WHERE user_id = ?').get(u) as any).n;
-      const missingTotal = (db.prepare('SELECT COUNT(*) n FROM unmatched_plays WHERE user_id = ?').get(u) as any).n;
+      const matchedTotal = scope === 'missing' ? 0 : (db.prepare('SELECT COUNT(*) n FROM plays WHERE user_id = ?').get(u) as any).n;
+      const missingTotal = scope === 'library' ? 0 : (db.prepare('SELECT COUNT(*) n FROM unmatched_plays WHERE user_id = ?').get(u) as any).n;
       const { topTracks: _pt, topArtists: _pa, topAlbums: _pl, topGenres: _pg, ...prevStats } = stats(prev, prevMissing); void _pt; void _pa; void _pl; void _pg;
       return { connected: true, total: matchedTotal + missingTotal, sources: {}, ...stats(cur, curMissing), prev: from ? prevStats : null, byHour, byHourSeconds: byHourSeconds.map(Math.round), perDay: [...perDay.entries()].sort((a, b) => a[0] - b[0]).map(([d, e]) => ({ day: dayKey(d), count: e.count, minutes: Math.round(e.minutes) })) };
     }

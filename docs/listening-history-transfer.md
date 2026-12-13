@@ -13,9 +13,12 @@ buffer the full file or build an in-memory array. Import is capped at 1 GiB
 batches of 1,000. A listen is matched to a library track by normalized title
 and primary artist. Valid unmatched listens are retained with their imported
 title, artist, album, duration and available MusicBrainz IDs. They appear in
-Recent streams under the **Not in library** filter, count toward total streams,
-listening days and duration where supplied, and stay out of library track,
-artist and album rankings. Malformed lines are reported and skipped.
+Recent streams under the **Not in library** filter. The History page scope switch
+applies across the selected range's totals, listening days, duration, hourly and
+daily charts, and top tracks, artists, albums and genres. Unmatched listens use
+their imported metadata for track, artist and album rankings; genre rankings can
+include them when the source provides genre tags. Malformed lines are reported
+and skipped.
 
 Re-imports are safe: matched listens use the existing `(user, timestamp,
 track)` key; unmatched listens use `(user, timestamp, normalized title,

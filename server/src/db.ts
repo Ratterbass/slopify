@@ -479,6 +479,8 @@ export const MIGRATIONS: string[] = [
    );`,
   // 53: efficiently promote listens as soon as matching tracks are imported.
   `CREATE INDEX unmatched_plays_match_key ON unmatched_plays(dedupe_key, user_id, at);`,
+  // 54: preserve optional genre tags supplied by history exports.
+  `ALTER TABLE unmatched_plays ADD COLUMN genres_json TEXT NOT NULL DEFAULT '[]';`,
 ];
 
 export type DB = Database.Database;
