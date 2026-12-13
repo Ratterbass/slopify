@@ -153,20 +153,42 @@ suspend fun ApiClient.searchEverywhere(q: String): EverywhereResults = get("api/
 
 // §7 albums, artists, tracks, genres
 
-suspend fun ApiClient.albums(sortAdded: Boolean = false, limit: Int = 5000): List<Album> =
-    allPages(limit) { offset -> get<Page<Album>>("api/albums", mapOf("limit" to limit.toString(), "offset" to offset.toString(), "sort" to if (sortAdded) "added" else null)) }
+suspend fun ApiClient.albumPage(offset: Int = 0, limit: Int = 200, sortAdded: Boolean = false): Page<Album> =
+    get("api/albums", mapOf("limit" to limit.toString(), "offset" to offset.toString(), "sort" to if (sortAdded) "added" else null))
+
+suspend fun ApiClient.albums(sortAdded: Boolean = false, limit: Int = 200): List<Album> =
+    albumsProgressively(sortAdded, limit) { _, _, _ -> }
 
 suspend fun ApiClient.album(id: String): AlbumDetail = get("api/albums/$id")
 
-suspend fun ApiClient.artists(limit: Int = 5000): List<Artist> =
-    allPages(limit) { offset -> get<Page<Artist>>("api/artists", mapOf("limit" to limit.toString(), "offset" to offset.toString())) }
+suspend fun ApiClient.artistPage(offset: Int = 0, limit: Int = 200): Page<Artist> =
+    get("api/artists", mapOf("limit" to limit.toString(), "offset" to offset.toString()))
 
-private suspend fun <T> allPages(pageSize: Int, fetch: suspend (Int) -> Page<T>): List<T> {
+suspend fun ApiClient.artists(limit: Int = 200): List<Artist> = artistsProgressively(limit) { _, _, _ -> }
+
+suspend fun ApiClient.albumsProgressively(
+    sortAdded: Boolean = false,
+    pageSize: Int = 200,
+    onPage: suspend (items: List<Album>, offset: Int, total: Int?) -> Unit,
+): List<Album> = loadCatalogPages(pageSize, { offset -> albumPage(offset, pageSize, sortAdded) }, onPage)
+
+suspend fun ApiClient.artistsProgressively(
+    pageSize: Int = 200,
+    onPage: suspend (items: List<Artist>, offset: Int, total: Int?) -> Unit,
+): List<Artist> = loadCatalogPages(pageSize, { offset -> artistPage(offset, pageSize) }, onPage)
+
+private suspend fun <T> loadCatalogPages(
+    pageSize: Int,
+    fetch: suspend (Int) -> Page<T>,
+    onPage: suspend (items: List<T>, offset: Int, total: Int?) -> Unit,
+): List<T> {
     val result = mutableListOf<T>()
     var total: Int? = null
     while (total == null || result.size < total) {
-        val page = fetch(result.size)
+        val offset = result.size
+        val page = fetch(offset)
         if (page.items.isEmpty()) break
+        onPage(page.items, offset, page.total)
         result += page.items
         total = page.total ?: (result.size + if (page.items.size == pageSize) 1 else 0)
     }

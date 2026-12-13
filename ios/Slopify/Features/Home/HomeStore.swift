@@ -189,13 +189,30 @@ final class HomeStore {
     }
 
     private func loadAlbums(_ api: APIClient) async {
-        guard let a = try? await api.albums(), !Task.isCancelled else { return }
+        guard let a = try? await api.albumsProgressively(onPage: { items, _, _ in
+            guard !Task.isCancelled else { return }
+            self.data.albums = Self.mergeCatalog(self.data.albums, page: items, id: \.id)
+        }), !Task.isCancelled else { return }
         data.albums = a
     }
 
     private func loadArtists(_ api: APIClient) async {
-        guard let a = try? await api.artists(), !Task.isCancelled else { return }
+        guard let a = try? await api.artistsProgressively(onPage: { items, _, _ in
+            guard !Task.isCancelled else { return }
+            self.data.artists = Self.mergeCatalog(self.data.artists, page: items, id: \.id)
+        }), !Task.isCancelled else { return }
         data.artists = a
+    }
+
+    private static func mergeCatalog<T>(_ current: [T], page: [T], id: KeyPath<T, String>) -> [T] {
+        var merged = current
+        var indexes = Dictionary(uniqueKeysWithValues: current.enumerated().map { ($0.element[keyPath: id], $0.offset) })
+        for item in page {
+            let key = item[keyPath: id]
+            if let index = indexes[key] { merged[index] = item }
+            else { indexes[key] = merged.count; merged.append(item) }
+        }
+        return merged
     }
 
     private func loadUpcomingConcerts(_ api: APIClient) async {

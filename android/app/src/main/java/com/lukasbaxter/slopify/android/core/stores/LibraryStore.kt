@@ -6,8 +6,8 @@ import com.lukasbaxter.slopify.android.core.api.createFolder
 import com.lukasbaxter.slopify.android.core.api.createPlaylist
 import com.lukasbaxter.slopify.android.core.api.deleteFolder
 import com.lukasbaxter.slopify.android.core.api.deletePlaylist
-import com.lukasbaxter.slopify.android.core.api.albums
-import com.lukasbaxter.slopify.android.core.api.artists
+import com.lukasbaxter.slopify.android.core.api.albumsProgressively
+import com.lukasbaxter.slopify.android.core.api.artistsProgressively
 import com.lukasbaxter.slopify.android.core.api.libraryLayout
 import com.lukasbaxter.slopify.android.core.api.likes
 import com.lukasbaxter.slopify.android.core.api.playlistContains
@@ -146,8 +146,12 @@ class LibraryStore(
             val at = generation
             val (pl, al, ar) = coroutineScope {
                 val p = async { attempt { api.playlists() } }
-                val a = async { attempt { api.albums() } }
-                val r = async { attempt { api.artists() } }
+                val a = async { attempt { api.albumsProgressively { items, _, _ ->
+                    if (at == generation) mutable.update { it.copy(albums = mergeCatalog(it.albums, items) { row -> row.id }) }
+                } } }
+                val r = async { attempt { api.artistsProgressively { items, _, _ ->
+                    if (at == generation) mutable.update { it.copy(artists = mergeCatalog(it.artists, items) { row -> row.id }) }
+                } } }
                 Triple(p.await(), a.await(), r.await())
             }
             if (at != generation) return
@@ -171,7 +175,9 @@ class LibraryStore(
     suspend fun refreshAlbums() {
         val api = api ?: return
         val at = generation
-        val al = attempt { api.albums() } ?: return
+        val al = attempt { api.albumsProgressively { items, _, _ ->
+            if (at == generation) mutable.update { it.copy(albums = mergeCatalog(it.albums, items) { row -> row.id }) }
+        } } ?: return
         if (at != generation) return
         mutable.update { it.copy(albums = al) }
         persist()
@@ -180,7 +186,9 @@ class LibraryStore(
     suspend fun refreshArtists() {
         val api = api ?: return
         val at = generation
-        val ar = attempt { api.artists() } ?: return
+        val ar = attempt { api.artistsProgressively { items, _, _ ->
+            if (at == generation) mutable.update { it.copy(artists = mergeCatalog(it.artists, items) { row -> row.id }) }
+        } } ?: return
         if (at != generation) return
         mutable.update { it.copy(artists = ar) }
         persist()
@@ -430,7 +438,8 @@ class LibraryStore(
             if (at != generation) return@launch
             mutable.update {
                 if (!it.loading) it else it.copy(
-                    playlists = s.playlists, albums = s.albums, artists = s.artists, layout = it.layout ?: s.layout,
+                    playlists = it.playlists.ifEmpty { s.playlists },
+                    albums = it.albums.ifEmpty { s.albums }, artists = it.artists.ifEmpty { s.artists }, layout = it.layout ?: s.layout,
                     likedRows = if (it.likedLoaded) it.likedRows else s.liked.associateBy { t -> t.id },
                     likedAt = if (it.likedLoaded) it.likedAt else s.likedAt,
                     likedLoaded = it.likedLoaded || s.likedAt.isNotEmpty(),
@@ -455,6 +464,18 @@ class LibraryStore(
                 }
             }
         }
+    }
+
+    private fun <T> mergeCatalog(current: List<T>, page: List<T>, id: (T) -> String): List<T> {
+        val merged = current.toMutableList()
+        val indexes = HashMap<String, Int>(current.size + page.size)
+        current.forEachIndexed { index, item -> indexes[id(item)] = index }
+        page.forEach { item ->
+            val key = id(item)
+            val index = indexes[key]
+            if (index == null) { indexes[key] = merged.size; merged += item } else merged[index] = item
+        }
+        return merged
     }
 
     companion object {

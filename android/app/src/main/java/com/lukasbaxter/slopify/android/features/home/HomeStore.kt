@@ -2,8 +2,8 @@ package com.lukasbaxter.slopify.android.features.home
 
 import com.lukasbaxter.slopify.android.core.api.ApiClient
 import com.lukasbaxter.slopify.android.core.api.ApiError
-import com.lukasbaxter.slopify.android.core.api.albums
-import com.lukasbaxter.slopify.android.core.api.artists
+import com.lukasbaxter.slopify.android.core.api.albumsProgressively
+import com.lukasbaxter.slopify.android.core.api.artistsProgressively
 import com.lukasbaxter.slopify.android.core.api.dailyMixes
 import com.lukasbaxter.slopify.android.core.api.home
 import com.lukasbaxter.slopify.android.core.api.homeMixes
@@ -259,15 +259,33 @@ class HomeStore(
     }
 
     private suspend fun loadAlbums(api: ApiClient) {
-        val a = attempt { api.albums() } ?: return
+        val a = attempt { api.albumsProgressively { items, _, _ ->
+            currentCoroutineContext().ensureActive()
+            mutable.update { it.copy(data = it.data.copy(albums = mergeCatalog(it.data.albums, items) { row -> row.id })) }
+        } } ?: return
         currentCoroutineContext().ensureActive()
         mutable.update { it.copy(data = it.data.copy(albums = a)) }
     }
 
     private suspend fun loadArtists(api: ApiClient) {
-        val a = attempt { api.artists() } ?: return
+        val a = attempt { api.artistsProgressively { items, _, _ ->
+            currentCoroutineContext().ensureActive()
+            mutable.update { it.copy(data = it.data.copy(artists = mergeCatalog(it.data.artists, items) { row -> row.id })) }
+        } } ?: return
         currentCoroutineContext().ensureActive()
         mutable.update { it.copy(data = it.data.copy(artists = a)) }
+    }
+
+    private fun <T> mergeCatalog(current: List<T>, page: List<T>, id: (T) -> String): List<T> {
+        val merged = current.toMutableList()
+        val indexes = HashMap<String, Int>(current.size + page.size)
+        current.forEachIndexed { index, item -> indexes[id(item)] = index }
+        page.forEach { item ->
+            val key = id(item)
+            val index = indexes[key]
+            if (index == null) { indexes[key] = merged.size; merged += item } else merged[index] = item
+        }
+        return merged
     }
 
     /** Local patch after a request: the release shows its new state at once. */

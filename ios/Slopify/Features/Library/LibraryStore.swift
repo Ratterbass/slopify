@@ -63,8 +63,12 @@ final class LibraryStore {
         refreshing = true
         defer { refreshing = false }
         async let p = try? api.playlists()
-        async let a = try? api.albums()
-        async let r = try? api.artists()
+        async let a = try? api.albumsProgressively { items, _, _ in
+            self.albums = Self.mergeCatalog(self.albums, page: items, id: \.id)
+        }
+        async let r = try? api.artistsProgressively { items, _, _ in
+            self.artists = Self.mergeCatalog(self.artists, page: items, id: \.id)
+        }
         let (pl, al, ar) = await (p, a, r)
         if let pl { playlists = pl }
         if let al { albums = al }
@@ -84,15 +88,30 @@ final class LibraryStore {
     }
 
     func refreshAlbums() async {
-        guard let api, let al = try? await api.albums() else { return }
+        guard let api, let al = try? await api.albumsProgressively(onPage: { items, _, _ in
+            self.albums = Self.mergeCatalog(self.albums, page: items, id: \.id)
+        }) else { return }
         albums = al
         persist()
     }
 
     func refreshArtists() async {
-        guard let api, let ar = try? await api.artists() else { return }
+        guard let api, let ar = try? await api.artistsProgressively(onPage: { items, _, _ in
+            self.artists = Self.mergeCatalog(self.artists, page: items, id: \.id)
+        }) else { return }
         artists = ar
         persist()
+    }
+
+    private static func mergeCatalog<T>(_ current: [T], page: [T], id: KeyPath<T, String>) -> [T] {
+        var merged = current
+        var indexes = Dictionary(uniqueKeysWithValues: current.enumerated().map { ($0.element[keyPath: id], $0.offset) })
+        for item in page {
+            let key = item[keyPath: id]
+            if let index = indexes[key] { merged[index] = item }
+            else { indexes[key] = merged.count; merged.append(item) }
+        }
+        return merged
     }
 
     /// Re-read the layout unless one of our own changes is on its way (it would undo it).

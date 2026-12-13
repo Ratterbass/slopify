@@ -98,26 +98,41 @@ extension APIClient {
     func searchEverywhere(_ q: String) async throws -> EverywhereResults { try await get("api/gsearch", ["q": q], timeout: 35) }
 
     // §7 albums, artists, tracks, genres
-    func albums(sortAdded: Bool = false, limit: Int = 5000) async throws -> [Album] {
-        try await allPages(limit: limit) { offset in
-            try await self.get("api/albums", ["limit": String(limit), "offset": String(offset), "sort": sortAdded ? "added" : nil]) as Page<Album>
-        }
+    func albumPage(offset: Int = 0, limit: Int = 200, sortAdded: Bool = false) async throws -> Page<Album> {
+        try await get("api/albums", ["limit": String(limit), "offset": String(offset), "sort": sortAdded ? "added" : nil])
+    }
+    func albums(sortAdded: Bool = false, limit: Int = 200) async throws -> [Album] {
+        try await albumsProgressively(sortAdded: sortAdded, pageSize: limit) { _, _, _ in }
     }
     func album(_ id: String) async throws -> AlbumDetail { try await get("api/albums/\(id)") }
-    func artists(limit: Int = 5000) async throws -> [Artist] {
-        try await allPages(limit: limit) { offset in
-            try await self.get("api/artists", ["limit": String(limit), "offset": String(offset)]) as Page<Artist>
-        }
+    func artistPage(offset: Int = 0, limit: Int = 200) async throws -> Page<Artist> {
+        try await get("api/artists", ["limit": String(limit), "offset": String(offset)])
     }
-
-    private func allPages<T: Codable & Sendable>(limit: Int, fetch: (Int) async throws -> Page<T>) async throws -> [T] {
+    func artists(limit: Int = 200) async throws -> [Artist] {
+        try await artistsProgressively(pageSize: limit) { _, _, _ in }
+    }
+    func albumsProgressively(sortAdded: Bool = false, pageSize: Int = 200,
+                             onPage: @MainActor ([Album], Int, Int?) -> Void) async throws -> [Album] {
+        try await loadCatalogPages(pageSize: pageSize, fetch: { offset in
+            try await self.albumPage(offset: offset, limit: pageSize, sortAdded: sortAdded)
+        }, onPage: onPage)
+    }
+    func artistsProgressively(pageSize: Int = 200, onPage: @MainActor ([Artist], Int, Int?) -> Void) async throws -> [Artist] {
+        try await loadCatalogPages(pageSize: pageSize, fetch: { offset in
+            try await self.artistPage(offset: offset, limit: pageSize)
+        }, onPage: onPage)
+    }
+    private func loadCatalogPages<T: Decodable>(pageSize: Int,
+        fetch: (Int) async throws -> Page<T>, onPage: @MainActor ([T], Int, Int?) -> Void) async throws -> [T] {
         var result: [T] = []
         var total: Int?
         while total == nil || result.count < total! {
-            let page = try await fetch(result.count)
+            let offset = result.count
+            let page = try await fetch(offset)
             if page.items.isEmpty { break }
+            onPage(page.items, offset, page.total)
             result.append(contentsOf: page.items)
-            total = page.total ?? (result.count + (page.items.count == limit ? 1 : 0))
+            total = page.total ?? (result.count + (page.items.count == pageSize ? 1 : 0))
         }
         return result
     }

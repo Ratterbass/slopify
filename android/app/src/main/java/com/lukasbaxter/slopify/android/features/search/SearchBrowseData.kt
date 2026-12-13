@@ -1,8 +1,8 @@
 package com.lukasbaxter.slopify.android.features.search
 
 import com.lukasbaxter.slopify.android.core.api.ApiClient
-import com.lukasbaxter.slopify.android.core.api.albums
-import com.lukasbaxter.slopify.android.core.api.artists
+import com.lukasbaxter.slopify.android.core.api.albumPage
+import com.lukasbaxter.slopify.android.core.api.artistPage
 import com.lukasbaxter.slopify.android.core.api.browse
 import com.lukasbaxter.slopify.android.core.api.home
 import com.lukasbaxter.slopify.android.core.api.madeList
@@ -76,15 +76,15 @@ class SearchBrowseData(private val store: KeyValueStore) {
         val next = coroutineScope {
             val tiles = async { attempt { api.browse() } }
             val home = async { attempt { api.home() } }
-            val albums = async { attempt { api.albums(limit = 2) } }
-            val artists = async { attempt { api.artists(limit = 1) } }
+            val albums = async { attempt { api.albumPage(limit = 2) } }
+            val artists = async { attempt { api.artistPage(limit = 1) } }
             var s = mutable.value
             tiles.await()?.let { s = s.copy(tiles = it) }
             home.await()?.let { h ->
                 s = s.copy(topArtist = SearchLogic.topArtistIds(h.topTracks).firstOrNull(), chartsTop = h.topTracks.firstOrNull()?.albumId, recentAlbum = h.recentAlbums.firstOrNull()?.id)
             }
-            albums.await()?.let { s = s.copy(firstAlbums = it.map { a -> a.id }) }
-            artists.await()?.let { s = s.copy(firstArtist = it.firstOrNull()?.id) }
+            albums.await()?.let { s = s.copy(firstAlbums = it.items.map { a -> a.id }) }
+            artists.await()?.let { s = s.copy(firstArtist = it.items.firstOrNull()?.id) }
             s
         }
         // Another account signed in meanwhile: its copy is not ours to overwrite.

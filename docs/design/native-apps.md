@@ -24,6 +24,13 @@ should be reused; stable server and item IDs already exist. `GET /api/capabiliti
 now describes the API version and supported feature identifiers so clients can
 adapt to older servers.
 
+Native album and artist catalogs are fetched in 200-row pages. Library and Home
+stores publish each response page as it arrives, merging it into the saved
+catalog so cached entries remain visible during refresh. When the final page
+arrives, the store replaces the merged copy with the complete server result,
+which removes entries deleted since the cache was saved. Search browse fallback
+requests only the small first page it needs instead of walking the full catalog.
+
 ## Architecture options
 
 | Option | Reuse and background audio | Discovery and car integration | Build, license, maintenance |

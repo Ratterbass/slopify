@@ -53,8 +53,8 @@ final class SearchBrowseData {
     func refresh(api: APIClient) async {
         async let tiles = try? api.browse()
         async let home = try? api.home()
-        async let albums = try? api.albums(limit: 2)
-        async let artists = try? api.artists(limit: 1)
+        async let albums = try? api.albumPage(limit: 2)
+        async let artists = try? api.artistPage(limit: 1)
         let (t, h, al, ar) = await (tiles, home, albums, artists)
         if let t { saved.tiles = t }
         if let h {
@@ -62,8 +62,8 @@ final class SearchBrowseData {
             saved.chartsTop = h.topTracks.first?.albumId
             saved.recentAlbum = h.recentAlbums.first?.id
         }
-        if let al { saved.firstAlbums = al.map(\.id) }
-        if let ar { saved.firstArtist = ar.first?.id }
+        if let al { saved.firstAlbums = al.items.map(\.id) }
+        if let ar { saved.firstArtist = ar.items.first?.id }
         persist()
     }
 
