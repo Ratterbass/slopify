@@ -96,6 +96,15 @@ struct ArtistTourEvent: Codable, Hashable, Identifiable, Sendable {
 }
 struct ArtistTours: Codable, Hashable, Sendable { var items: [ArtistTourEvent]; var lastUpdated: Int64? }
 
+struct UpcomingConcert: Codable, Hashable, Identifiable, Sendable {
+    var id: String; var artistId: String; var artistName: String?; var artistImage: String?
+    var startsAt: String; var venue: String; var city: String?; var region: String?; var country: String?
+    var ticketLinks: [ArtistTicketLink] = []; var eventUrl: String?; var attribution: String?; var source: String?
+}
+struct UpcomingConcerts: Codable, Sendable {
+    var items: [UpcomingConcert] = []; var total: Int = 0; var locationRequired: Bool = false; var lastUpdated: Int64?
+}
+
 struct ArtistDetail: Codable, Hashable, Sendable {
     var artist: Artist
     var followed: Bool

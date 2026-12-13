@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -41,9 +43,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lukasbaxter.slopify.android.app.LocalAppModel
 import com.lukasbaxter.slopify.android.app.Route
@@ -102,7 +107,7 @@ fun HomeView() {
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val key = HomeStore.key(saved?.main, user?.id)
-    LaunchedEffect(key) { store.load(account.api, maxAgeMs = 60_000) }
+    LaunchedEffect(key, app.connectivity.offline.value) { store.load(account.api, maxAgeMs = 60_000, online = !app.connectivity.offline.value) }
 
     // A song that has played 8 s is in the play log (the server counts it then): ask for the
     // shortcuts again, so what was just picked shows without a relaunch. One request per song.
@@ -170,6 +175,9 @@ fun HomeView() {
                 }
             }
             item(key = "top") { Spacer(Modifier.height(16.dp)) }
+            if (!app.connectivity.offline.value && (st.data.upcomingConcerts.isNotEmpty() || st.data.concertsLocationRequired)) {
+                item(key = "upcoming-concerts") { UpcomingConcertShelf(st.data.upcomingConcerts, st.data.concertsLocationRequired) }
+            }
             for (s in st.data.sections(filter)) {
                 item(key = s.name) { Box(Modifier.padding(bottom = 24.dp)) { HomeSection(s, st.data) } }
             }
@@ -181,6 +189,33 @@ fun HomeView() {
                 .pressable(PressFeedback.Fade) { nav.setDrawerOpen(true) }
                 .semantics { contentDescription = label },
         ) { Avatar(user?.id, user?.name, size = 32.dp) }
+    }
+}
+
+@Composable
+private fun UpcomingConcertShelf(items: List<com.lukasbaxter.slopify.android.core.model.UpcomingConcert>, locationRequired: Boolean) {
+    val nav = LocalAppModel.current.nav
+    val theme = LocalTheme.current
+    val uri = LocalUriHandler.current
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(L("Upcoming concerts"), color = theme.fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        if (locationRequired) {
+            Text(L("Set a city or country in Settings to see nearby concerts."), color = theme.fgSub, fontSize = 13.sp)
+        } else {
+            items.forEach { event ->
+                Row(Modifier.fillMaxWidth().background(theme.card, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).clickable { nav.push(Route.Artist(event.artistId)) }.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(event.artistName ?: L("Artist"), color = theme.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(event.venue, color = theme.fg, fontSize = 13.sp)
+                        Text(listOfNotNull(event.startsAt, event.city, event.country).joinToString(" · "), color = theme.fgSub, fontSize = 11.sp)
+                        (event.attribution ?: event.source)?.let { Text(it, color = theme.fgSub, fontSize = 10.sp) }
+                    }
+                    event.ticketLinks.firstOrNull()?.let { link ->
+                        if (link.url.startsWith("https://", true)) Text(L("Tickets"), modifier = Modifier.clickable { uri.openUri(link.url) }.padding(start = 8.dp), color = theme.accent, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
     }
 }
 

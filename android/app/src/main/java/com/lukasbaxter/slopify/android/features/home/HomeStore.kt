@@ -11,6 +11,7 @@ import com.lukasbaxter.slopify.android.core.api.homeStations
 import com.lukasbaxter.slopify.android.core.api.playlists
 import com.lukasbaxter.slopify.android.core.api.radar
 import com.lukasbaxter.slopify.android.core.api.topSongYears
+import com.lukasbaxter.slopify.android.core.api.upcomingConcerts
 import com.lukasbaxter.slopify.android.core.attempt
 import com.lukasbaxter.slopify.android.core.auth.Account
 import com.lukasbaxter.slopify.android.core.model.Album
@@ -24,6 +25,7 @@ import com.lukasbaxter.slopify.android.core.model.Release
 import com.lukasbaxter.slopify.android.core.model.SlopifyJson
 import com.lukasbaxter.slopify.android.core.model.TopMix
 import com.lukasbaxter.slopify.android.core.model.TopSongYears
+import com.lukasbaxter.slopify.android.core.model.UpcomingConcert
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,6 +65,8 @@ data class HomeSnapshot(
     val stations: List<HomeStation> = emptyList(),
     /** Your top mixes: a mix of each genre the listener plays most. */
     val topMixes: List<TopMix> = emptyList(),
+    val upcomingConcerts: List<UpcomingConcert> = emptyList(),
+    val concertsLocationRequired: Boolean = false,
 ) {
     val shortcuts: List<HomeLogic.Shortcut> get() = HomeLogic.shortcuts(picks, playlists, albums)
     val mixSeeds: List<HomeLogic.RankedArtist> get() = HomeLogic.mixSeeds(topArtists, artists)
@@ -123,10 +127,11 @@ class HomeStore(
     }
 
     /** Refresh every source. `maxAgeMs`: skip when the last load is newer than this. */
-    suspend fun load(api: ApiClient, maxAgeMs: Long = 0) {
+    suspend fun load(api: ApiClient, maxAgeMs: Long = 0, online: Boolean = true) {
         loadedAt?.let { if (now() - it < maxAgeMs) return }
         inflight?.let { if (it.isActive) { it.join(); return } }
         val forKey = key
+        if (!online) return
         val job = scope.launch {
             launch { loadHome(api) }
             launch { loadTopMixes(api) }
@@ -135,6 +140,7 @@ class HomeStore(
             launch { loadPlaylists(api) }
             launch { loadAlbums(api) }
             launch { loadArtists(api) }
+            launch { loadUpcomingConcerts(api) }
         }
         inflight = job
         job.join()
@@ -148,6 +154,11 @@ class HomeStore(
         if (job.isCancelled || mixes.isCancelled || forKey != key) return
         loadedAt = now()
         persist()
+    }
+
+    private suspend fun loadUpcomingConcerts(api: ApiClient) {
+        val result = attempt { api.upcomingConcerts() } ?: return
+        mutable.update { state -> state.copy(data = state.data.copy(upcomingConcerts = result.items, concertsLocationRequired = result.locationRequired)) }
     }
 
     /**

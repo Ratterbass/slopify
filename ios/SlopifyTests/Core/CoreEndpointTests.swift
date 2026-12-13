@@ -80,6 +80,14 @@ final class CoreEndpointTests: XCTestCase {
         XCTAssertEqual(tours.items.first?.ticketLinks.first?.url, "https://tickets.test/x?app_id=a")
     }
 
+    func testUpcomingConcertsDecodePrivateFeed() throws {
+        let json = #"{"items":[{"id":"e1","artistId":"ar1","artistName":"Band","startsAt":"2026-12-20T20:00:00Z","venue":"Hall","city":"Berlin","ticketLinks":[],"source":"ticketmaster"}],"total":1,"locationRequired":false,"lastUpdated":1760000000000,"groups":[]}"#
+        let feed = try JSONDecoder().decode(UpcomingConcerts.self, from: Data(json.utf8))
+        XCTAssertEqual(feed.total, 1)
+        XCTAssertEqual(feed.items.first?.artistName, "Band")
+        XCTAssertFalse(feed.locationRequired)
+    }
+
     func testRequestAlbumPostsTheMbid() async throws {
         let api = CoreStubProtocol.client()
         CoreStubProtocol.answers = ["/api/requests": (200, #"{"status":"queued","id":12,"artist":"A","title":"T"}"#)]

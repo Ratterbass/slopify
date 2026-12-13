@@ -29,6 +29,8 @@ final class HomeStore {
         var stations: [HomeStation]? = nil
         /// Your top mixes (§14.3). Optional: older kept copies lack it.
         var topMixes: [HomeTopMix]? = nil
+        var upcomingConcerts: [UpcomingConcert]? = nil
+        var concertsLocationRequired: Bool? = nil
     }
 
     private(set) var data = Snapshot()
@@ -91,10 +93,10 @@ final class HomeStore {
     }
 
     /// Refresh every source. `maxAge`: skip when the last load is newer than this.
-    func load(api: APIClient, maxAge: TimeInterval = 0) async {
+    func load(api: APIClient, maxAge: TimeInterval = 0, online: Bool = true) async {
         if let at = loadedAt, Date().timeIntervalSince(at) < maxAge { return }
         if let inflight { await inflight.value; return }
-        let task = Task { await self.fetchAll(api); await self.fetchSeeded(api) }
+        let task = Task { if online { await self.fetchAll(api); await self.fetchSeeded(api); await self.loadUpcomingConcerts(api) } }
         inflight = task
         await task.value
         inflight = nil
@@ -193,6 +195,12 @@ final class HomeStore {
     private func loadArtists(_ api: APIClient) async {
         guard let a = try? await api.artists(), !Task.isCancelled else { return }
         data.artists = a
+    }
+
+    private func loadUpcomingConcerts(_ api: APIClient) async {
+        guard let result = try? await api.upcomingConcerts(), !Task.isCancelled else { return }
+        data.upcomingConcerts = result.items
+        data.concertsLocationRequired = result.locationRequired
     }
 
     /// Local patch after a request: the release shows its new state at once.

@@ -12,6 +12,7 @@ import com.lukasbaxter.slopify.android.core.model.ServerCapabilities
 import com.lukasbaxter.slopify.android.core.model.SlopifyJson
 import com.lukasbaxter.slopify.android.core.model.Track
 import com.lukasbaxter.slopify.android.core.model.User
+import com.lukasbaxter.slopify.android.core.model.UpcomingConcerts
 import com.lukasbaxter.slopify.android.core.model.asString
 import com.lukasbaxter.slopify.android.core.session.QueueItem
 import com.lukasbaxter.slopify.android.core.session.toTrack
@@ -80,6 +81,13 @@ class ModelDecodingTest {
             """{"items":[{"id":"e1","startsAt":"2026-12-20T20:00:00Z","venue":"Hall","city":"Berlin","ticketLinks":[{"url":"https://tickets.test/x?app_id=a","source":"Bandsintown"}],"eventUrl":"https://bandsintown.test/e1","attribution":"Bandsintown","latitude":52.5}],"lastUpdated":1760000000000}""")
         assertEquals("Hall", tours.items.single().venue)
         assertEquals("https://tickets.test/x?app_id=a", tours.items.single().ticketLinks.single().url)
+    }
+
+    @Test fun upcomingConcertsDecodePrivacyScopedResponse() {
+        val result = SlopifyJson.decodeFromString(UpcomingConcerts.serializer(),
+            """{"items":[{"id":"e1","artistId":"ar1","artistName":"Band","startsAt":"2026-12-20T20:00:00Z","venue":"Hall","city":"Berlin","ticketLinks":[],"source":"ticketmaster"}],"total":1,"locationRequired":false,"lastUpdated":1760000000000,"groups":[]}""")
+        assertEquals(1, result.total); assertEquals("Band", result.items.single().artistName)
+        assertFalse(result.locationRequired)
     }
 
     @Test fun prefsKeepUnknownKeys() {

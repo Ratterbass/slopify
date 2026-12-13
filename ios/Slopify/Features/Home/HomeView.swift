@@ -78,7 +78,7 @@ struct HomeView: View {
     private struct PlayedKey: Hashable { var id: String?; var playing: Bool }
 
     private func refresh(force: Bool) async {
-        await store.load(api: account.api, maxAge: force ? 0 : 60)
+        await store.load(api: account.api, maxAge: force ? 0 : 60, online: !Connectivity.shared.offline)
     }
 
     // MARK: Header
@@ -102,10 +102,40 @@ struct HomeView: View {
     @ViewBuilder private var content: some View {
         let sections = store.sections(filter)
         VStack(alignment: .leading, spacing: 0) {
+            if !Connectivity.shared.offline, store.data.concertsLocationRequired == true {
+                concertsShelf(items: [], locationRequired: true)
+            } else if let concerts = store.data.upcomingConcerts, !concerts.isEmpty {
+                concertsShelf(items: concerts, locationRequired: false)
+            }
             ForEach(sections, id: \.self) { s in
                 section(s).padding(.bottom, 24)
             }
         }
+    }
+
+    @ViewBuilder private func concertsShelf(items: [UpcomingConcert], locationRequired: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L("Upcoming concerts")).font(.headline).foregroundStyle(theme.fg)
+            if locationRequired {
+                Text(L("Set a city or country in Settings to see nearby concerts.")).font(.subheadline).foregroundStyle(theme.fgSub)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 12) {
+                        ForEach(items) { event in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(event.artistName ?? L("Artist")).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                Text(event.venue).font(.caption).lineLimit(1)
+                                Text(([event.startsAt, event.city, event.country].compactMap { $0 }).joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                                if let first = event.ticketLinks.first, let url = URL(string: first.url), url.scheme == "https" {
+                                    Link(L("Tickets · {source}", ["source": first.source]), destination: url).font(.caption)
+                                }
+                                if let source = event.attribution ?? event.source { Text(source).font(.caption2).foregroundStyle(.secondary) }
+                            }.frame(width: 190, alignment: .leading).padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+            }
+        }.padding(.bottom, 24)
     }
 
     @ViewBuilder private func section(_ s: HomeLogic.Section) -> some View {

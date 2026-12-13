@@ -117,6 +117,16 @@ data class Artist(
     val eventUrl: String? = null, val attribution: String? = null, val source: String? = null,
 )
 @Serializable data class ArtistTours(val items: List<ArtistTourEvent> = emptyList(), val lastUpdated: Long? = null)
+@Serializable data class UpcomingConcert(
+    val id: String, val artistId: String, val artistName: String? = null, val artistImage: String? = null,
+    val startsAt: String, val venue: String, val city: String? = null, val region: String? = null,
+    val country: String? = null, val ticketLinks: List<ArtistTicketLink> = emptyList(),
+    val eventUrl: String? = null, val attribution: String? = null, val source: String? = null,
+)
+@Serializable data class UpcomingConcerts(
+    val items: List<UpcomingConcert> = emptyList(), val total: Int = 0,
+    val locationRequired: Boolean = false, val lastUpdated: Long? = null,
+)
 
 @Serializable(with = ArtistDetailSerializer::class)
 data class ArtistDetail(

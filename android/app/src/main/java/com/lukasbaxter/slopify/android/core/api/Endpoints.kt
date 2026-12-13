@@ -8,6 +8,7 @@ import com.lukasbaxter.slopify.android.core.model.Artist
 import com.lukasbaxter.slopify.android.core.model.ArtistDetail
 import com.lukasbaxter.slopify.android.core.model.ArtistProfile
 import com.lukasbaxter.slopify.android.core.model.ArtistTours
+import com.lukasbaxter.slopify.android.core.model.UpcomingConcerts
 import com.lukasbaxter.slopify.android.core.model.BrowseTile
 import com.lukasbaxter.slopify.android.core.model.Created
 import com.lukasbaxter.slopify.android.core.model.DailyMixSummaries
@@ -160,6 +161,7 @@ suspend fun ApiClient.artists(limit: Int = 20000): List<Artist> = get<Page<Artis
 suspend fun ApiClient.artist(id: String): ArtistDetail = get("api/artists/$id")
 suspend fun ApiClient.artistProfile(id: String): ArtistProfile = get("api/artists/$id/profile", timeout = 8.0)
 suspend fun ApiClient.artistTours(id: String): ArtistTours = get("api/artists/$id/tours", timeout = 8.0)
+suspend fun ApiClient.upcomingConcerts(): UpcomingConcerts = get("api/me/tours/upcoming", mapOf("limit" to "16"), timeout = 8.0)
 
 suspend fun ApiClient.artistPopular(id: String): List<String> = get<IdsR>("api/artists/$id/popular", timeout = 15.0).ids
 
