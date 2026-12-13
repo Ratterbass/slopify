@@ -98,4 +98,22 @@ describe('native offline API', () => {
     expect(saved).toMatchObject({ at: event.startedAt, client_event_id: event.clientEventId, scrobble_eligible: track.durationMs > 30000 ? 1 : 0 });
     expect(saved.received_at).toBeGreaterThan(event.startedAt);
   });
+
+  it('rejects malformed and impossible play event values', async () => {
+    const album = (await request('GET', '/api/albums?limit=1')).json().items[0];
+    const track = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0];
+    const base = {
+      clientEventId: 'aa5db276-d5c2-48e8-a3a6-c56d7e5dfc73', trackId: track.id,
+      startedAt: Date.now() - 1000, listenedMs: 8000, durationMs: track.durationMs,
+      endMs: 8000, completed: false, source: 'offline',
+    };
+    const malformed = await request('POST', '/api/offline/play-events/v1', {
+      events: [{ ...base, clientEventId: 'not-a-uuid' }],
+    });
+    expect(malformed.statusCode).toBe(400);
+    const impossible = await request('POST', '/api/offline/play-events/v1', {
+      events: [{ ...base, listenedMs: track.durationMs + 300001 }],
+    });
+    expect(impossible.json().results).toEqual([{ clientEventId: base.clientEventId, status: 'rejected', reason: 'listened_time_exceeds_duration' }]);
+  });
 });

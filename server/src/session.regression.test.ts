@@ -57,7 +57,7 @@ describe('plays and play events of a song played again', () => {
   afterAll(async () => { await app.close(); });
   afterEach(() => { vi.restoreAllMocks(); });
   const plays = () => (db.prepare('SELECT COUNT(*) n FROM plays WHERE user_id = ? AND track_id = ?').get(user.uid, track) as any).n;
-  const events = () => db.prepare('SELECT ms_played, end_ms, reason FROM play_events WHERE user_id = ? AND track_id = ? ORDER BY at').all(user.uid, track) as any[];
+  const events = () => db.prepare('SELECT ms_played, end_ms, reason, client_event_id FROM play_events WHERE user_id = ? AND track_id = ? ORDER BY at').all(user.uid, track) as any[];
   const np = (position: number, playing = true) => ({ type: 'nowplaying', nowPlaying: { itemId: track, title: 'T', playing, position, duration: 172 } });
 
   it('repeat-one: every time the song comes round again is a play and its own listen', async () => {
@@ -81,6 +81,7 @@ describe('plays and play events of a song played again', () => {
     expect(ev.length).toBe(4);
     expect(ev[0].reason).toBe('ended');
     expect(ev[0].end_ms).toBeGreaterThan(160000);
+    expect(ev.every((e: any) => /^[0-9a-f-]{36}$/i.test(e.client_event_id))).toBe(true);
   }, 60000);
 
   it('the same listen reported twice (a second device, a reconnect) is still one play', async () => {

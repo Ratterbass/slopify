@@ -10,6 +10,7 @@ describe('play events of a song played again', () => {
     tr.close('c1');
     expect(out.map((e) => e.reason)).toEqual(['ended', 'ended', 'ended']);
     expect(out.every((e) => e.track_id === 'a' && e.ms_played <= 30000)).toBe(true);
+    expect(out.every((e) => /^[0-9a-f-]{36}$/i.test(e.client_event_id))).toBe(true);
     expect(out[1].at).toBe(30000);
   });
   it('a seek inside the song is still the same listen', () => {

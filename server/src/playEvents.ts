@@ -7,10 +7,13 @@
 // connection reports another one or the same one from the top again (ended
 // if it got near its end, else skipped), reports nothing, or disconnects (stopped).
 
+import { randomUUID } from 'node:crypto';
+
 export type NowPlaying = { itemId?: string; playing?: boolean; position?: number; duration?: number; shuffle?: string } | null;
 export type PlayEvent = {
   user_id: string; track_id: string; at: number; ms_played: number; end_ms: number;
   duration_ms: number | null; reason: 'ended' | 'skipped' | 'stopped'; shuffle: string | null; client: string;
+  client_event_id: string;
 };
 type Cur = { uid: string; client: string; id: string; at: number; played: number; pos: number; dur: number | null; playing: boolean; seen: number; shuffle: string | null; started: boolean };
 
@@ -39,6 +42,7 @@ export function playTracker(save: (e: PlayEvent) => void, now: () => number = Da
     save({
       user_id: c.uid, track_id: c.id, at: c.at, ms_played: Math.round(c.played), end_ms: Math.round(c.pos),
       duration_ms: c.dur, reason: nearEnd ? 'ended' : why === 'next' ? 'skipped' : 'stopped', shuffle: c.shuffle, client: c.client,
+      client_event_id: randomUUID(),
     });
   };
   return {

@@ -380,7 +380,7 @@ export function registerSession(app: FastifyInstance, db: DB, opts: SessionOptio
     if (!(last && last.track_id === trackId && Date.now() - last.at < 60000 && last.at >= listenStart - 2000)) { db.prepare('INSERT OR IGNORE INTO plays (user_id, track_id, at, client, src) VALUES (?, ?, ?, ?, ?)').run(uid, trackId, Date.now(), client, playSrc(db, uid, trackId, ctx, picked)); (app as any).scrobbleStart?.(uid, trackId, Date.now()); }
   };
   // How each song went (skips, play length): for the brain's learning.
-  const insEvent = db.prepare('INSERT INTO play_events (user_id, track_id, at, ms_played, end_ms, duration_ms, reason, shuffle, client) VALUES (@user_id, @track_id, @at, @ms_played, @end_ms, @duration_ms, @reason, @shuffle, @client)');
+  const insEvent = db.prepare('INSERT INTO play_events (user_id, track_id, at, ms_played, end_ms, duration_ms, reason, shuffle, client, client_event_id) VALUES (@user_id, @track_id, @at, @ms_played, @end_ms, @duration_ms, @reason, @shuffle, @client, @client_event_id)');
   const durOf = db.prepare('SELECT duration_ms FROM tracks WHERE id = ?');
   const plays = playTracker((e) => { if (forgotten.has(e.user_id)) return; try { insEvent.run(e); } catch (err: any) { app.log.warn(`play event: ${err.message}`); } });
   const durationOf = (id: string) => (durOf.get(id) as any)?.duration_ms ?? null;
