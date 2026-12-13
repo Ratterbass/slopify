@@ -67,6 +67,8 @@ class AccountSettingsLogicTest {
         assertEquals("Custom", AccountSettingsLogic.themeLabel(ThemeColors("#123456", "#000000", "#111111", "#ffffff")))
         assertFalse(AccountSettingsLogic.canReset(ThemeColors("#1ED760", "#121212", "#1f1f1f", "#FFFFFF")))
         assertTrue(AccountSettingsLogic.canReset(ThemePreset.all[1].colors))
+        assertEquals("0.1.218 (1218)", AccountSettingsLogic.appVersion("0.1.218", 1218))
+        assertEquals("Unknown", AccountSettingsLogic.appVersion(null, 0))
     }
 
     @Test fun aboutLinks() {

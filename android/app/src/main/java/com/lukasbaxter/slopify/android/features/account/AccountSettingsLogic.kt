@@ -126,6 +126,11 @@ internal object AccountSettingsLogic {
 
     /** "Reset to default" is off while the theme already is the default. */
     fun canReset(colors: ThemeColors): Boolean = !colors.matches(ThemeColors.Default)
+
+    fun appVersion(versionName: String?, versionCode: Long): String {
+        val version = versionName?.takeIf { it.isNotBlank() } ?: "Unknown"
+        return if (versionCode > 0) "$version ($versionCode)" else version
+    }
 }
 
 /** About (UI.md 7.6.3, web components/About.jsx), phone variant. */

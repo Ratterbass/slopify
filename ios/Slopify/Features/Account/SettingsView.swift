@@ -12,6 +12,12 @@ struct SettingsView: View {
     @State private var languagePick = Localizer.shared.userPick
     @State private var showIcons = false
     @State private var appIcon = AccountAppIcon.current
+    private var appVersion: String {
+        AccountSettingsLogic.appVersion(
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+        )
+    }
 
     var body: some View {
         let prefs = account.prefs
@@ -82,6 +88,8 @@ struct SettingsView: View {
             AccountSettingsCaption(L("Saved to your account and applied to every Slopify you have open."))
 
             // TODO(lead): "Server" › "Server address" row (UI.md 7.2.2 #17) needs a native address screen to open.
+            AccountSettingsHeading(L("About"))
+            AccountSettingsRow(title: L("App version"), subtitle: appVersion, chevron: false) {}
             AccountAboutBlock()
         }
         .accountSettingsSheet($sheet)

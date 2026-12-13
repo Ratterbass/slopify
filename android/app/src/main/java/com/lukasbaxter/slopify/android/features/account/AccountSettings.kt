@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +49,12 @@ internal fun AccountSettingsScreen() {
     val user by account.user.collectAsStateWithLifecycle()
     val colors by app.themeStore.colors.collectAsStateWithLifecycle()
     val manualOffline by app.connectivity.manual.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val appVersion = remember(context) {
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        AccountSettingsLogic.appVersion(info.versionName, info.longVersionCode)
+    }
     var sheet by remember { mutableStateOf<AccountSettingsSheet?>(null) }
     var languagePick by remember { mutableStateOf(Localizer.shared.userPick) }
     LaunchedEffect(prefs["language"]) { languagePick = Localizer.shared.userPick }
@@ -154,6 +161,8 @@ internal fun AccountSettingsScreen() {
         AccountSettingsCaption(L("Saved to your account and applied to every Slopify you have open."))
 
         // TODO(lead): "Server" › "Server address" row (UI.md 7.2.2 #17) needs a native address screen to open.
+        AccountSettingsHeading(L("About"))
+        AccountSettingsRow(L("App version"), appVersion, chevron = false) {}
         AccountAboutBlock()
     }
     AccountSettingsSheetHost(sheet) { sheet = null }

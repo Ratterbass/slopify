@@ -110,4 +110,12 @@ enum AccountSettingsLogic {
 
     /// "Reset to default" is disabled while the theme already is the default.
     static func canReset(_ colors: ThemeColors) -> Bool { !colors.matches(.default) }
+
+    static func appVersion(_ version: String?, build: String?) -> String {
+        let version = version?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let build = build?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = version.flatMap { $0.isEmpty ? nil : $0 } ?? "Unknown"
+        let buildNumber = build.flatMap { $0.isEmpty ? nil : $0 }
+        return buildNumber.map { "\(name) (\($0))" } ?? name
+    }
 }
