@@ -73,7 +73,7 @@ implementation and relevant checks have been inspected or run.
 - 2026-12-13: Extended the history scope switch across range totals, charts and top rankings. Unmatched plays now contribute imported track, artist and album metadata; optional genres are retained when present in exports. Server/web production builds, root ESLint and diff check pass; tests were not run.
 - 2026-12-13: Added manual matching controls to unmatched top track, album and artist cards. Card actions search the library using the latest contributing imported track and link all listens with that normalized title/artist in one operation. Server/web builds, root ESLint and diff check pass; tests were not run.
 
-- 2026-12-13: Corrected the top-card matching semantics after review: album and artist cards now select their corresponding library entity and reconcile only uniquely matching tracks belonging to that entity; track cards retain track matching. Updated transfer docs. Build/lint verification pending.
+- 2026-12-13: Corrected the top-card matching semantics after review: album and artist cards now select their corresponding library entity and reconcile only uniquely matching tracks belonging to that entity; track cards retain track matching. Updated transfer docs. Server/web builds, lint and diff check passed. Deployed NAS image `local/slopify:0.1.218-truenas-custom.20`; container is healthy.
 
 ## Artist info and tour dates
 
