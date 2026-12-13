@@ -6,6 +6,7 @@ import { LIKED_ID } from './Library.jsx';
 import { useLibraryDrag } from './libraryDrag.js';
 import { useOffline } from '../api/offline.js';
 import { useOfflineMode } from '../offline/net.js';
+import { isLiked } from '../api/likes.js';
 import { t } from '../i18n.js';
 
 const ICONS = {
@@ -297,7 +298,7 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
   const flat = Boolean(libFilter || q || offlineMode);
   const flatEntries = useMemo(() => top.flatMap((e) => (e.kind === 'folder' ? folderKids.get(e.id) || [] : [e])), [top, folderKids]);
   const shownEntries = flat
-    ? flatEntries.filter((e) => (!libFilter || e.kind === libFilter) && matches(e.item.Name) && (offlineMode || !likedOnly || e.kind === 'playlist' || (e.kind === 'album' ? savedAlbums.some((a) => a.Id === e.id) : e.kind === 'artist' ? followedArtists.some((a) => a.Id === e.id) : e.kind === 'track' ? e.item.UserData?.IsFavorite === true : false)) && (!offlineMode || (e.kind === 'track' ? offlineLib.tracks?.some((t) => t.Id === e.id) : e.offlineTracks?.length || downloaded.has(e.id))))
+    ? flatEntries.filter((e) => (!libFilter || e.kind === libFilter) && matches(e.item.Name) && (offlineMode || !likedOnly || e.kind === 'playlist' || (e.kind === 'album' ? savedAlbums.some((a) => a.Id === e.id) : e.kind === 'artist' ? followedArtists.some((a) => a.Id === e.id) : e.kind === 'track' ? isLiked(e.id) : false)) && (!offlineMode || (e.kind === 'track' ? offlineLib.tracks?.some((t) => t.Id === e.id) : e.offlineTracks?.length || downloaded.has(e.id))))
     : top.flatMap((e) => (e.kind === 'folder' && openFolders.has(e.id) && !shut ? [e, ...(folderKids.get(e.id) || []).map((k) => ({ ...k, parent: e.id }))] : [e]));
   // Artists cannot be downloaded: offline the chip goes, and a filter on it with it.
   useEffect(() => { if (offlineMode && libFilter === 'artist') setLibFilter(null); }, [offlineMode, libFilter]);

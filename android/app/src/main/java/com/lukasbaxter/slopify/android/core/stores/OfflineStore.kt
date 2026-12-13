@@ -85,6 +85,12 @@ class OfflineStore(
         .flatMap { saved -> listOfNotNull(saved.track.albumId.takeIf(String::isNotEmpty)) + saved.track.artistIds }
         .toSet()
 
+    /** Track metadata for every verified file, independent of collection/favorite membership. */
+    @Synchronized fun downloadedTracks(): List<Track> = index.entries.values
+        .filter { it.file.isNotEmpty() }
+        .map { it.track }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.id })
+
     /** Verify completed files before resuming the download queue; damaged copies become pending. */
     suspend fun repairFiles() = withContext(Dispatchers.IO) {
         val (dir, savedEntries) = synchronized(this@OfflineStore) { scopeDir to index.entries.toMap() }

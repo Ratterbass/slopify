@@ -23,8 +23,9 @@ struct LibraryEntry: Identifiable, Hashable {
 /// The chip filter (`libFilter`).
 enum LibraryFilter: String, CaseIterable, Hashable, Sendable {
     case playlist, album, artist
-    var kind: LibraryEntry.Kind {
-        switch self { case .playlist: .playlist; case .album: .album; case .artist: .artist }
+    case songs
+    var kind: LibraryEntry.Kind? {
+        switch self { case .playlist: .playlist; case .album: .album; case .artist: .artist; case .songs: nil }
     }
 }
 
@@ -84,6 +85,7 @@ struct LibraryArrangement {
 
     /// The rows to show, without Liked Songs.
     func shown(filter: LibraryFilter?, query: String, offline: Bool, downloaded: Set<String>, openFolders: Set<String>, shut: Bool) -> [LibraryEntry] {
+        if filter == .songs { return [] }
         if Self.isFlat(filter: filter, query: query, offline: offline) {
             return top.flatMap { $0.kind == .folder ? (kids[$0.id] ?? []) : [$0] }
                 .filter { e in

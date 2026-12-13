@@ -87,6 +87,7 @@ import com.lukasbaxter.slopify.android.design.components.Chip
 import com.lukasbaxter.slopify.android.design.components.ChipRow
 import com.lukasbaxter.slopify.android.design.components.PressFeedback
 import com.lukasbaxter.slopify.android.design.components.TrackMenu
+import com.lukasbaxter.slopify.android.design.components.TrackRow
 import com.lukasbaxter.slopify.android.design.components.pressable
 import com.lukasbaxter.slopify.android.design.components.shellContentPadding
 import com.lukasbaxter.slopify.android.design.icons.Icon
@@ -141,6 +142,7 @@ internal fun LibraryScreen() {
     val kv = remember(context) { SharedPrefsStore(context) }
 
     var filter by remember { mutableStateOf<LibraryFilter?>(null) }
+    var catalogTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var likedOnly by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var shufflingLibrary by remember { mutableStateOf(false) }
@@ -163,6 +165,15 @@ internal fun LibraryScreen() {
     val findFocus = remember { FocusRequester() }
 
     val downloaded = offlineCollectionIds(app.offline.collections(), offlineState.savedTrackIds) + app.offline.downloadedLibraryIds()
+    LaunchedEffect(offline, filter, app.account.api, offlineState.savedTrackIds) {
+        catalogTracks = if (offline) app.offline.downloadedTracks()
+        else if (filter == LibraryFilter.Songs) attempt { app.account.api.libraryTracks() } ?: emptyList()
+        else emptyList()
+    }
+    val songRows = if (filter == LibraryFilter.Songs || (offline && filter == null)) catalogTracks.filter {
+        (offline || !likedOnly || it.id in likes.tracks) &&
+            (it.title.contains(query, ignoreCase = true) || it.creditLine.contains(query, ignoreCase = true) || it.album.contains(query, ignoreCase = true))
+    } else emptyList()
     val pinnedList = LibraryContext.pinnedOf(prefs)
     val pinned = pinnedList.toSet()
     val arrangement = remember(st, pinnedList) { st.arrangement(pinnedList) }
@@ -479,7 +490,7 @@ internal fun LibraryScreen() {
                     LibraryDragSlot(drag, e.id, mod.pressable(PressFeedback.Row) { open(e) }) { content() }
                 }
             }
-            if (grid) {
+            if (grid && songRows.isEmpty()) {
                 val cells: List<LibraryRowModel?> = (if (showLiked) listOf(null) else emptyList()) + models
                 Box(Modifier.fillMaxSize().libraryDragHost(drag).verticalScroll(gridScroll)) {
                     // Not lazy: a drag measures every cell at the lift.
@@ -524,6 +535,12 @@ internal fun LibraryScreen() {
                     items(models, key = { it.id }) { m ->
                         entryRow(m, Modifier.padding(horizontal = Spacing.gutter)) { LibraryListRow(m) }
                     }
+                    items(songRows, key = { "library-song-${it.id}" }) { song ->
+                        TrackRow(song, showArt = true, isDownloaded = offline, onTap = {
+                            val index = songRows.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+                            app.player.play(songRows, index, "library-songs")
+                        })
+                    }
                     if (empty != null) item(key = "lib-empty") {
                         Box(Modifier.padding(horizontal = Spacing.gutter)) { LibraryEmptyBlock(empty) { openCreate() } }
                     }
@@ -546,6 +563,7 @@ private fun filterLabel(f: LibraryFilter): String = when (f) {
     LibraryFilter.Playlist -> L("Playlists")
     LibraryFilter.Album -> L("Albums")
     LibraryFilter.Artist -> L("Artists")
+    LibraryFilter.Songs -> L("Songs")
 }
 
 /** 40x40, 24 glyph `--fg`; `--accent-ink` while on. */

@@ -105,6 +105,14 @@ final class OfflineStore {
     func busy(_ id: String) -> OfflineProgress? { active?.id == id ? active : nil }
     func search(_ q: String) -> [Track] { index.search(q) }
     func downloadedTracks(of id: String) -> [Track] { index.downloadedTracks(of: id) }
+
+    /// Track metadata for every verified file, independent of collection/favorite membership.
+    var allDownloadedTracks: [Track] {
+        index.tracks.values.filter { $0.file != nil }.map(\.track).sorted {
+            let order = $0.title.localizedCaseInsensitiveCompare($1.title)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
     /// Collections holding at least one downloaded song (Your Library offline).
     var heldCollections: Set<String> { Set(index.collections.filter { (index.summary($0.id)?.have ?? 0) > 0 }.map(\.id)) }
     /// Album and artist ids represented by files on this device, including individually downloaded tracks.

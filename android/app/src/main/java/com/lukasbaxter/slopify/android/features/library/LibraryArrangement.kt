@@ -37,10 +37,11 @@ internal fun offlineCollectionIds(
     .mapTo(HashSet()) { it.id }
 
 /** The chip filter (`libFilter`). */
-enum class LibraryFilter(val kind: LibraryEntry.Kind) {
+enum class LibraryFilter(val kind: LibraryEntry.Kind?) {
     Playlist(LibraryEntry.Kind.Playlist),
     Album(LibraryEntry.Kind.Album),
     Artist(LibraryEntry.Kind.Artist),
+    Songs(null),
 }
 
 /**
@@ -86,6 +87,7 @@ class LibraryArrangement(playlists: List<Playlist>, albums: List<Album>, artists
 
     /** The rows to show, without Liked Songs. */
     fun shown(filter: LibraryFilter?, query: String, offline: Boolean, downloaded: Set<String>, openFolders: Set<String>, shut: Boolean): List<LibraryEntry> {
+        if (filter == LibraryFilter.Songs) return emptyList()
         if (isFlat(filter, query, offline)) {
             return top.flatMap { if (it.kind == LibraryEntry.Kind.Folder) kids[it.id].orEmpty() else listOf(it) }
                 .filter { e -> (filter == null || e.kind == filter.kind) && matches(e.name, query) && (!offline || e.id in downloaded) }

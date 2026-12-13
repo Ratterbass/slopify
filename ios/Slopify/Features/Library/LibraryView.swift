@@ -15,6 +15,7 @@ struct LibraryView: View {
 
     @State private var store = LibraryStore.shared
     @State private var filter: LibraryFilter?
+    @State private var catalogTracks: [Track] = []
     @State private var likedOnly = false
     @State private var searching = false
     @State private var shufflingLibrary = false
@@ -48,12 +49,17 @@ struct LibraryView: View {
         let downloaded = offlineStore.heldCollections.union(offlineStore.downloadedLibraryIds)
         let shown = arrangement.shown(filter: filter, query: query, offline: offline, downloaded: downloaded, openFolders: openFolders, shut: shut)
             .filter { offline || !likedOnly || ($0.kind == .album && likes.albums.contains($0.id)) || ($0.kind == .artist && likes.artists.contains($0.id)) }
+        let allTracks = offline ? offlineStore.allDownloadedTracks : catalogTracks
+        let songRows = (filter == .songs || (offline && filter == nil) ? allTracks : []).filter {
+            (offline || !likedOnly || likes.tracks[$0.id] != nil) &&
+            (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || TrackRow.artistLine($0).localizedCaseInsensitiveContains(query) || $0.album.localizedCaseInsensitiveContains(query))
+        }
         let showLiked = LibraryArrangement.showLiked(filter: filter, query: query, likedName: L("Liked Songs"), offline: offline, likedDownloaded: downloaded.contains(LibraryRowModel.likedId))
         VStack(spacing: 0) {
             header
             chips(offline: offline)
             if searching { findRow } else { sortRow }
-            list(arrangement: arrangement, shown: shown, showLiked: showLiked, flat: flat, offline: offline)
+            list(arrangement: arrangement, shown: shown, showLiked: showLiked, songRows: songRows, flat: flat, offline: offline)
         }
         .background(theme.bgBase.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -71,6 +77,10 @@ struct LibraryView: View {
         .task {
             ctx.attachStore()
             await store.refresh()
+        }
+        .task(id: filter == .songs && !offline) {
+            guard filter == .songs, !offline else { catalogTracks = []; return }
+            catalogTracks = (try? await account.api.libraryTracks()) ?? []
         }
         .task {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -156,7 +166,7 @@ struct LibraryView: View {
     }
 
     private func label(_ f: LibraryFilter) -> String {
-        switch f { case .playlist: L("Playlists"); case .album: L("Albums"); case .artist: L("Artists") }
+        switch f { case .playlist: L("Playlists"); case .album: L("Albums"); case .artist: L("Artists"); case .songs: L("Songs") }
     }
 
     // MARK: - Sort row (5.2.4) / find row (5.2.5)
@@ -228,7 +238,7 @@ struct LibraryView: View {
     private var likedCountKnown: Bool { !likes.tracks.isEmpty || !store.loading }
 
     @ViewBuilder
-    private func list(arrangement a: LibraryArrangement, shown: [LibraryEntry], showLiked: Bool, flat: Bool, offline: Bool) -> some View {
+    private func list(arrangement a: LibraryArrangement, shown: [LibraryEntry], showLiked: Bool, songRows: [Track], flat: Bool, offline: Bool) -> some View {
         let pinned = Set(ctx.pinned)
         let models = shown.map { rowModel($0, arrangement: a, pinned: pinned) }
         let empty = LibraryEmptyState.pick(offline: offline, showLiked: showLiked, shownCount: shown.count, query: query, filter: filter,
@@ -237,10 +247,10 @@ struct LibraryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(height: 0).id(topId)
-                    if grid {
+                    if grid && songRows.isEmpty {
                         gridBody(models: models, showLiked: showLiked, flat: flat, arrangement: a, shown: shown)
                     } else {
-                        listBody(models: models, showLiked: showLiked, flat: flat, arrangement: a, shown: shown)
+                        listBody(models: models, showLiked: showLiked, songRows: songRows, flat: flat, arrangement: a, shown: shown, offline: offline)
                     }
                     if let empty { emptyBlock(empty) }
                 }
@@ -263,11 +273,16 @@ struct LibraryView: View {
     }
 
     @ViewBuilder
-    private func listBody(models: [LibraryRowModel], showLiked: Bool, flat: Bool, arrangement a: LibraryArrangement, shown: [LibraryEntry]) -> some View {
+    private func listBody(models: [LibraryRowModel], showLiked: Bool, songRows: [Track], flat: Bool, arrangement a: LibraryArrangement, shown: [LibraryEntry], offline: Bool) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             if showLiked { likedRow { LibraryListRow(model: likedModel) } }
             ForEach(models) { m in
                 row(m, flat: flat, arrangement: a, shown: shown, showLiked: showLiked) { LibraryListRow(model: m) }
+            }
+            ForEach(Array(songRows.enumerated()), id: \.element.id) { index, track in
+                TrackRow(track: track, showArt: true, isDownloaded: offline, onTap: {
+                    player.play(songRows, startAt: index, context: "library-songs")
+                })
             }
         }
     }
