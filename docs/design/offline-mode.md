@@ -67,7 +67,9 @@ downloaded collection when a server request fails, so a never-opened saved
 playlist still renders its downloaded songs. Both use JSON rather than a local
 relational database. Both now persist UUID-backed offline play sessions with
 listened milliseconds, end/duration, context and metadata, but pause/seek/
-repeat recovery and full crash finalization remain incomplete. Android now
+repeat recovery and full crash finalization remain incomplete. Both
+offline-music screens show pending play-report counts and explicit sync errors;
+failed reports stay queued for a later authenticated flush. Android now
 attaches the local offline index before its
 server refresh and performs startup refresh, download resume, and pending play
 upload in a background job. It repeats that sync when connectivity returns.

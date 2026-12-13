@@ -39,6 +39,7 @@ class OfflineStoreTest {
             val store = OfflineStore(root)
             store.attach(server, user)
             assertEquals(3L, store.downloadedBytes())
+            assertEquals(1, store.state.value.pendingPlayCount)
             assertTrue(audio.exists())
 
             store.removeAll()
@@ -47,6 +48,7 @@ class OfflineStoreTest {
             assertTrue(store.collections().isEmpty())
             assertTrue(store.pendingIds().isEmpty())
             assertEquals(0L, store.downloadedBytes())
+            assertEquals(0, store.state.value.pendingPlayCount)
             assertTrue(store.state.value.savedTrackIds.isEmpty())
         } finally {
             root.deleteRecursively()

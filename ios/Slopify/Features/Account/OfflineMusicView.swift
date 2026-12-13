@@ -64,6 +64,14 @@ struct OfflineMusicView: View {
                 .font(.system(size: 16, weight: .semibold)).foregroundStyle(theme.fg)
             Text(L("Using {size}", ["size": Self.byteCount(offline.index.bytes)]))
                 .font(.system(size: 14)).foregroundStyle(theme.fgSub)
+            if offline.pendingPlayCount > 0 {
+                Text(L("{n} play reports waiting to sync", ["n": offline.pendingPlayCount]))
+                    .font(.system(size: 14)).foregroundStyle(theme.fgSub)
+            }
+            if let error = offline.playSyncError {
+                Text(L("Could not sync play history: {error}", ["error": error]))
+                    .font(.system(size: 14)).foregroundStyle(theme.danger)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)

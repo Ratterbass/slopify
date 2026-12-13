@@ -50,6 +50,8 @@ class OfflineStore(
         val completed: Int = 0,
         val total: Int = 0,
         val paused: Boolean = false,
+        val pendingPlayCount: Int = 0,
+        val playSyncError: String? = null,
     )
     class NoRoom(val need: Long, val free: Long) :
         IllegalStateException("Not enough room: needs about %.1f GB, %.1f GB free".format(need / 1e9, free / 1e9))
@@ -65,7 +67,10 @@ class OfflineStore(
     @Synchronized fun attach(server: String?, userId: String?) {
         scopeDir = if (server != null && userId != null) File(root, "${key(server)}/${key(userId)}").also { it.mkdirs() } else null
         index = load()
-        mutableState.value = Snapshot(downloadedIds(), total = index.entries.size, completed = downloadedIds().size)
+        mutableState.value = Snapshot(
+            downloadedIds(), total = index.entries.size, completed = downloadedIds().size,
+            pendingPlayCount = index.plays.size,
+        )
     }
 
     @Synchronized fun file(trackId: String): File? {
@@ -299,6 +304,7 @@ class OfflineStore(
             session.endMs, session.durationMs, session.completed, session.contextId, session.metadata,
         )).takeLast(500))
         persist()
+        mutableState.value = mutableState.value.copy(pendingPlayCount = index.plays.size)
     }
 
     suspend fun flushPlays(api: ApiClient) {
@@ -310,13 +316,17 @@ class OfflineStore(
                     play.listenedMs, play.endMs, play.durationMs, play.completed, "offline",
                     play.contextId, play.metadata,
                 )))
-            } catch (_: Exception) { return }
+            } catch (e: Exception) {
+                mutableState.value = mutableState.value.copy(playSyncError = e.message ?: e.toString())
+                return
+            }
             synchronized(this) {
                 if (index.plays.firstOrNull() == play) {
                     index = index.copy(plays = index.plays.drop(1))
                     persist()
                 }
             }
+            mutableState.value = mutableState.value.copy(pendingPlayCount = index.plays.size, playSyncError = null)
         }
     }
 

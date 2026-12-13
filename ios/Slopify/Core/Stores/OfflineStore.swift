@@ -23,6 +23,8 @@ final class OfflineStore {
     private(set) var paused = false
     /// Downloaded track ids (kept apart so rows read a Set, not the index).
     private(set) var downloaded: Set<String> = []
+    private(set) var pendingPlayCount = 0
+    private(set) var playSyncError: String?
 
     /// A collection finished (the completion toast).
     @ObservationIgnored var onFinished: ((OfflineProgress) -> Void)?
@@ -76,6 +78,7 @@ final class OfflineStore {
         scope = key
         index = load()
         refreshDownloaded()
+        pendingPlayCount = index.plays.count
     }
 
     /// Signed out: downloads stop, nothing of this account stays in memory; files stay.
@@ -86,6 +89,8 @@ final class OfflineStore {
         paused = false
         index = OfflineIndex()
         refreshDownloaded()
+        pendingPlayCount = 0
+        playSyncError = nil
     }
 
     // MARK: Queries
@@ -219,6 +224,8 @@ final class OfflineStore {
         persist()
         deleteUnheld(Array(files))
         refreshDownloaded()
+        pendingPlayCount = 0
+        playSyncError = nil
         paused = false
     }
 
@@ -250,6 +257,7 @@ final class OfflineStore {
             completed: session.completed, contextId: session.contextId, metadata: session.metadata,
         ))
         persist()
+        pendingPlayCount = index.plays.count
     }
 
     func recordPlay(_ trackId: String, at: Double) {
@@ -263,12 +271,17 @@ final class OfflineStore {
         defer { flushing = false }
         var upTo: Double?
         for p in index.plays.sorted(by: { $0.at < $1.at }) {
-            do { try await api.postPlayEvents([p.session]) } catch { break }
+            do { try await api.postPlayEvents([p.session]) } catch {
+                playSyncError = error.localizedDescription
+                break
+            }
             upTo = p.at
         }
         guard let upTo else { return }
         index.plays.removeAll { $0.at <= upTo }
         persist()
+        pendingPlayCount = index.plays.count
+        playSyncError = nil
     }
 
     // MARK: Downloading

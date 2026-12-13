@@ -43,6 +43,13 @@ internal fun OfflineMusicScreen() {
             Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(L("{n} songs saved on this device", "n" to state.savedTrackIds.size), color = theme.fg, fontWeight = FontWeight.SemiBold)
                 Text(L("Using {size}", "size" to byteCount), color = theme.fgSub)
+                if (state.pendingPlayCount > 0) Text(
+                    L("{n} play reports waiting to sync", "n" to state.pendingPlayCount),
+                    color = theme.fgSub,
+                )
+                state.playSyncError?.let {
+                    Text(L("Could not sync play history: {error}", "error" to it), color = theme.danger)
+                }
             }
         }
         if (state.downloading != null) item(key = "offline-active") {

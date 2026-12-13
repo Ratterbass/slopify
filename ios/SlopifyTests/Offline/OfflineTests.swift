@@ -367,9 +367,19 @@ final class OfflineTests: XCTestCase {
         store.recordPlay("a", at: 20)
         store.recordPlay("b", at: 10)
         XCTAssertEqual(store.index.plays.count, 2)
+        XCTAssertEqual(store.pendingPlayCount, 2)
         await store.flushPlays()
         XCTAssertTrue(store.index.plays.isEmpty)
         XCTAssertEqual(OfflineStubProtocol.seen.filter { $0.hasPrefix("/api/offline/play-events/v1") }.count, 2)
+    }
+
+    func testPlaySyncErrorIsVisibleAndPendingCountStays() async throws {
+        OfflineStubProtocol.failing = ["play-events"]
+        let store = makeStore()
+        store.recordPlay("a", at: 20)
+        await store.flushPlays()
+        XCTAssertEqual(store.pendingPlayCount, 1)
+        XCTAssertNotNil(store.playSyncError)
     }
 
     func testSearchOfflineUsesDownloadedSongs() async throws {
