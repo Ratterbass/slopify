@@ -7,10 +7,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const [version, ipa, minOS = '16.4'] = process.argv.slice(2);
+const [version, ipa, minOS = '16.4', bundleIdentifier] = process.argv.slice(2);
 const repo = process.env.GITHUB_REPOSITORY || 'lukasbaxter/slopify';
 const raw = `https://raw.githubusercontent.com/${repo}/main`;
 const app = JSON.parse(fs.readFileSync(new URL('./app.json', import.meta.url))).expo;
+const bundleID = bundleIdentifier || app.ios.bundleIdentifier;
 
 console.log(JSON.stringify({
   name: 'Slopify',
@@ -20,10 +21,10 @@ console.log(JSON.stringify({
   website: `https://github.com/${repo}`,
   tintColor: '#1ED760',
   nsfw: false,
-  featuredApps: [app.ios.bundleIdentifier],
+  featuredApps: [bundleID],
   apps: [{
     name: 'Slopify',
-    bundleIdentifier: app.ios.bundleIdentifier,
+    bundleIdentifier: bundleID,
     developerName: 'Slopify contributors',
     subtitle: 'Your music, on any speaker in the house.',
     localizedDescription: 'Your own Slopify server on your phone: your library, playlists and lyrics, one session shared with your other devices, and your speakers. Plays with the screen off; the volume buttons step a speaker\'s volume while the music is on it.',

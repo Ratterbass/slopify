@@ -94,11 +94,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: mobile/build-ipa.sh "${GITHUB_REF_NAME#v}"
+      - run: brew install xcodegen
+      - run: ios/build-ipa.sh "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@v4
         with:
           name: ios
-          path: mobile/dist/*
+          path: |
+            native-artifacts/*-ios-native-unsigned.ipa
+            native-artifacts/sidestore-source.json
           if-no-files-found: error
   publish:
     # always() so a broken/skipped android or ios job never blocks the desktop
