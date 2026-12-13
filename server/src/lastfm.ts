@@ -28,13 +28,23 @@ export function registerLastFm(app: FastifyInstance, db: DB, fetcher: typeof fet
     const input = Object.keys(params).sort().map((name) => name + params[name]).join('');
     const api_sig = createHash('md5').update(input + keys.secret, 'utf8').digest('hex');
     const fields = new URLSearchParams({ ...params, api_sig, format: 'json' });
-    const res = await fetcher(post ? API : `${API}?${fields}`, {
-      method: post ? 'POST' : 'GET', body: post ? fields : undefined,
-      signal: AbortSignal.timeout(10000), redirect: 'error',
-    });
-    const data = await res.json() as any;
-    if (!res.ok || data?.error) throw new LastFmError(data?.error);
-    return data;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await fetcher(post ? API : `${API}?${fields}`, {
+          method: post ? 'POST' : 'GET', body: post ? fields : undefined,
+          signal: AbortSignal.timeout(10000), redirect: 'error',
+        });
+        const data = await res.json() as any;
+        if (!res.ok || data?.error) throw new LastFmError(data?.error ?? res.status);
+        return data;
+      } catch (err) {
+        const code = err instanceof LastFmError ? err.code : undefined;
+        const retryable = code === undefined || code === 11 || code === 16 || code === 29 || code === 429 || (code !== undefined && code >= 500);
+        if (!retryable || attempt === 2) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
+      }
+    }
+    throw new LastFmError();
   }
 
   app.get('/api/lastfm', auth, async (req: any) => status(uid(req)));

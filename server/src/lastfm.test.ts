@@ -5,6 +5,7 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import { expect, it, vi } from 'vitest';
 import { openDb } from './db.js';
+import { registerLastFm } from './lastfm.js';
 import { registerScrobbling } from './explore.js';
 
 it('authorizes one account and sends eligible plays independently to Last.fm and ListenBrainz', async () => {
@@ -79,5 +80,31 @@ it('authorizes one account and sends eligible plays independently to Last.fm and
     await app.close();
     db.close();
     fs.rmSync(data, { force: true, recursive: true });
+  }
+});
+
+it('retries transient Last.fm scrobble failures', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'slopify-lastfm-retry-'));
+  const db = openDb(data);
+  const app = Fastify();
+  let attempts = 0;
+  const fetcher: typeof fetch = async (_input, init) => {
+    attempts++;
+    if (attempts < 3) return Response.json({ error: 11 });
+    const fields = init?.body instanceof URLSearchParams ? init.body : new URL(String(_input)).searchParams;
+    expect(fields.get('method')).toBe('track.scrobble');
+    return Response.json({ scrobbles: { '@attr': { accepted: 1 } } });
+  };
+  try {
+    db.prepare(`INSERT INTO users (id, name, pass_hash, role, created) VALUES ('one', 'one', 'x', 'user', 0)`).run();
+    db.prepare(`INSERT INTO lastfm_sessions (user_id, username, session_key, api_key) VALUES ('one', 'one', 'key', 'app-key')`).run();
+    const lastFm = registerLastFm(app, db, fetcher, { key: 'app-key', secret: 'app-secret' });
+    await lastFm.scrobble('one', { session_key: 'key' }, {
+      durationMs: 120000, artist: 'Artist', title: 'Song', album: 'Album',
+    }, 1770000000000);
+    expect(attempts).toBe(3);
+  } finally {
+    await app.close();
+    db.close();
   }
 });
