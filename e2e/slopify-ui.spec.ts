@@ -54,6 +54,23 @@ test('available quality sits beside queue state after the library title', async 
   expect(boxes.badge.x + boxes.badge.width).toBeLessThanOrEqual(boxes.line.x + boxes.line.width + 0.01);
 });
 
+test.describe('artist admin', () => {
+test.use({ serviceWorkers: 'block' });
+test('admin can manually link an unresolved artist identity', async ({ page }) => {
+  await page.route('**/api/admin/artists/unmatched*', (route) => route.fulfill({ json: { items: [{ id: 'artist-1', name: 'Example Artist', mbid: null }] } }));
+  let linked: any = null;
+  await page.route('**/api/admin/artists/artist-1/match', async (route) => { linked = route.request().postDataJSON(); await route.fulfill({ json: { artistId: 'artist-1', provider: linked.provider, linked: true, matchStatus: 'manual' } }); });
+  await login(page); await waitForLibrary(page);
+  await page.locator('.navbar-right .avatar').click();
+  await page.locator('.avatarmenu button', { hasText: 'Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Manual artist matching' })).toBeVisible();
+  await page.getByLabel('Provider').selectOption('musicbrainz');
+  await page.getByLabel('External artist ID').fill('a0e9f4d0-1234-4123-8123-a123456789ab');
+  await page.getByRole('button', { name: 'Link artist' }).click();
+  await expect.poll(() => linked?.externalId).toBe('a0e9f4d0-1234-4123-8123-a123456789ab');
+});
+});
+
 test('the Conduit UI logs in, shows the library, plays a song, likes it', async ({ page, isMobile }) => {
   const errors: string[] = []; page.on('pageerror', (e) => errors.push(e.message));
   await login(page); await waitForLibrary(page);

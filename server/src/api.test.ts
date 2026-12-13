@@ -409,6 +409,8 @@ describe('likes, playlists, plays, home, prefs', () => {
     const mbid = 'a0e9f4d0-1234-4123-8123-a123456789ab';
     expect((await send('PUT', `/api/admin/artists/${artist.id}/match`, { provider: 'musicbrainz', externalId: mbid })).json()).toMatchObject({ linked: true, matchStatus: 'manual' });
     expect((await send('PUT', `/api/admin/artists/${artist.id}/match`, { provider: 'musicbrainz', externalId: null })).json()).toMatchObject({ linked: false });
+    expect((await app.inject({ method: 'GET', url: '/api/admin/artists/unmatched' })).statusCode).toBe(401);
+    expect((await send('GET', '/api/admin/artists/unmatched?q=%25_%5C&limit=1000')).json().items).toEqual([]);
     expect((await app.inject({ method: 'POST', url: '/api/admin/artist-tours/cache/clear' })).statusCode).toBe(401);
     expect((await send('POST', '/api/admin/artist-tours/cache/clear', { artistId: 'invalid' })).statusCode).toBe(400);
   });

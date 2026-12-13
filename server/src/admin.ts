@@ -137,6 +137,15 @@ export function registerAdmin(app: FastifyInstance, db: DB, musicDir: string, da
       enriching,
     };
   });
+  app.get('/api/admin/artists/unmatched', admin, async (req: any) => {
+    const q = String(req.query?.q || '').trim().slice(0, 100);
+    const limit = Math.max(1, Math.min(100, Number(req.query?.limit) || 50));
+    const rows = db.prepare(`SELECT a.id, a.name, a.mbid FROM artists a
+      LEFT JOIN artist_profiles p ON p.artist_id=a.id
+      WHERE (p.artist_id IS NULL OR p.match_status NOT IN ('matched','manual'))
+      AND (?='' OR a.name LIKE ? ESCAPE '\\') ORDER BY a.name COLLATE NOCASE LIMIT ?`).all(q, `%${q.replace(/[\\%_]/g, '\\$&')}%`, limit) as any[];
+    return { items: rows.map((row) => ({ id: row.id, name: row.name, mbid: row.mbid || null })) };
+  });
   app.put('/api/admin/artists/:id/match', admin, async (req: any, reply) => {
     const artistId = String(req.params.id || '');
     if (!db.prepare('SELECT 1 FROM artists WHERE id=?').get(artistId)) return reply.code(404).send({ error: 'no such artist' });

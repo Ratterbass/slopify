@@ -241,6 +241,11 @@ export function AdminSettings({ jf, me, notify, phone = false }) {
   const synced = lyrics.synced || 0, plain = lyrics.plain || 0, instrumental = lyrics.instrumental || 0;
   const Row = ({ label, value }) => <div className="admin-stat"><span>{label}</span><b>{value}</b></div>;
 
+  const [unmatched, setUnmatched] = useState([]), [artistQ, setArtistQ] = useState(''), [artistId, setArtistId] = useState(''), [provider, setProvider] = useState('musicbrainz'), [externalId, setExternalId] = useState('');
+  const loadUnmatched = async (q = artistQ) => { const result = await jf.adminUnmatchedArtists({ q }); const items = result.items || []; setUnmatched(items); const selected = items.find((item) => item.id === artistId) || items[0]; if (selected) { setArtistId(selected.id); if (provider === 'musicbrainz') setExternalId(selected.mbid || ''); } else { setArtistId(''); setExternalId(''); } };
+  useEffect(() => { loadUnmatched('').catch(() => {}); }, [jf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveArtistMatch = () => run(t('Could not update artist match'), async () => { await jf.adminMatchArtist(artistId, provider, externalId.trim() || null); await loadUnmatched(); }, t('Artist match updated'));
+
   return (
     <>
       <section className="settings-section admin">
@@ -281,6 +286,22 @@ export function AdminSettings({ jf, me, notify, phone = false }) {
           <div className="settings-actions">
             <button type="button" className="btn-secondary" disabled={!!busy} onClick={() => run(t('Could not refresh artist data'), () => jf.adminArtistToursRefresh(), t('Artist data refresh started'))}>{t('Refresh artist data now')}</button>
             <button type="button" className="btn-secondary" disabled={!!busy} onClick={() => run(t('Could not clear artist data'), () => jf.adminArtistToursClearCache(), t('Artist data cache cleared'))}>{t('Clear artist data cache')}</button>
+          </div>
+          <div className="artist-match-editor">
+            <h3>{t('Manual artist matching')}</h3>
+            <p className="settings-hint">{t('Link a library artist to a verified provider ID. MusicBrainz IDs are UUIDs; Bandsintown IDs require provider authorization.')}</p>
+            <div className="settings-row">
+              <label className="settings-field"><span>{t('Find artist')}</span><input value={artistQ} onChange={(e) => setArtistQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') loadUnmatched().catch((x) => notify?.(x.message)); }} placeholder={t('Artist name')} /></label>
+              <button type="button" className="btn-secondary" onClick={() => loadUnmatched().catch((e) => notify?.(e.message))}>{t('Search')}</button>
+            </div>
+            <div className="settings-row">
+              <label className="settings-field"><span>{t('Library artist')}</span><select value={artistId} onChange={(e) => { const item = unmatched.find((x) => x.id === e.target.value); setArtistId(e.target.value); if (provider === 'musicbrainz') setExternalId(item?.mbid || ''); }}>
+                {unmatched.map((artist) => <option key={artist.id} value={artist.id}>{artist.name}</option>)}
+              </select></label>
+              <label className="settings-field"><span>{t('Provider')}</span><select value={provider} onChange={(e) => { setProvider(e.target.value); setExternalId(''); }}><option value="musicbrainz">MusicBrainz</option><option value="bandsintown">Bandsintown</option></select></label>
+              <label className="settings-field"><span>{t('External artist ID')}</span><input value={externalId} onChange={(e) => setExternalId(e.target.value)} maxLength={200} /></label>
+              <button type="button" className="btn-secondary" disabled={!artistId || !externalId.trim() || !!busy} onClick={saveArtistMatch}>{t('Link artist')}</button>
+            </div>
           </div>
           <div className="settings-hint" role="note">
             <b>{status.artistProviders.bandsintown.requirement}</b>{' '}
