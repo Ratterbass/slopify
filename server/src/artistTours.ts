@@ -1,4 +1,7 @@
 import type { DB } from './db.js';
+import type { FastifyInstance } from 'fastify';
+import type { EventProviderEvent } from './eventProviders.js';
+import { config } from './config.js';
 
 export type ArtistTourSettings = {
   enabled: boolean;
@@ -83,4 +86,57 @@ export function trackedArtists(db: DB, userId: string, settings = getTourSetting
 
 export function mutedArtistIds(db: DB, userId: string): Set<string> {
   return new Set((db.prepare('SELECT artist_id FROM artist_tour_mutes WHERE user_id=?').all(userId) as { artist_id: string }[]).map((x) => x.artist_id));
+}
+
+const safeHttps = (value: unknown) => {
+  if (typeof value !== 'string') return null;
+  try { const u = new URL(value); return u.protocol === 'https:' ? value : null; } catch { return null; }
+};
+
+export function cacheTourEvents(db: DB, events: EventProviderEvent[], now = Date.now(), ttlMs = 12 * 60 * 60_000): number {
+  const put = db.prepare(`INSERT INTO tour_events(provider,provider_event_id,artist_id,starts_at,timezone,venue,city,region,country,latitude,longitude,status,ticket_links_json,event_url,attribution,fetched_at,expires_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(provider,provider_event_id,artist_id) DO UPDATE SET starts_at=excluded.starts_at,timezone=excluded.timezone,venue=excluded.venue,city=excluded.city,region=excluded.region,country=excluded.country,latitude=excluded.latitude,longitude=excluded.longitude,status=excluded.status,ticket_links_json=excluded.ticket_links_json,event_url=excluded.event_url,attribution=excluded.attribution,fetched_at=excluded.fetched_at,expires_at=excluded.expires_at`);
+  let count = 0;
+  db.transaction(() => {
+    for (const event of events) {
+      const eventUrl = safeHttps(event.eventUrl); if (!eventUrl || !event.id || !event.artistId || !Number.isFinite(Date.parse(event.startsAt)) || !event.venue) continue;
+      const ticketLinks = event.ticketLinks.map((x) => ({ url: safeHttps(x.url), source: x.source })).filter((x): x is { url: string; source: typeof event.source } => !!x.url);
+      const ttl = event.source === 'bandsintown' ? Math.min(ttlMs, 12 * 60 * 60_000) : Math.min(ttlMs, 24 * 60 * 60_000);
+      put.run(event.source, event.id.slice(0, 300), event.artistId, event.startsAt, event.timezone || null, event.venue.slice(0, 300), event.city?.slice(0, 150) || null, event.region?.slice(0, 150) || null, event.country?.slice(0, 100) || null, Number.isFinite(event.latitude) ? event.latitude : null, Number.isFinite(event.longitude) ? event.longitude : null, event.status || 'unknown', JSON.stringify(ticketLinks), eventUrl, event.attribution.slice(0, 200), now, now + ttl);
+      count++;
+    }
+  })();
+  return count;
+}
+
+export function registerArtistTourRoutes(app: FastifyInstance, db: DB) {
+  const auth = { preHandler: (app as any).requireUser };
+  app.get('/api/me/tours/settings', auth, async (req) => getTourSettings(db, (req as any).user.id));
+  app.put('/api/me/tours/settings', auth, async (req) => putTourSettings(db, (req as any).user.id, (req as any).body));
+  app.get('/api/me/tours/tracked-artists', auth, async (req) => {
+    const userId = (req as any).user.id;
+    return { items: trackedArtists(db, userId, getTourSettings(db, userId)), muted: [...mutedArtistIds(db, userId)] };
+  });
+  app.put('/api/me/tours/mutes/:artistId', auth, async (req, reply) => {
+    if (!db.prepare('SELECT 1 FROM artists WHERE id=?').get((req.params as any).artistId)) return reply.code(404).send({ error: 'no such artist' });
+    db.prepare('INSERT OR IGNORE INTO artist_tour_mutes(user_id,artist_id,created_at) VALUES(?,?,?)').run((req as any).user.id, (req.params as any).artistId, Date.now());
+    return { muted: true };
+  });
+  app.delete('/api/me/tours/mutes/:artistId', auth, async (req) => {
+    db.prepare('DELETE FROM artist_tour_mutes WHERE user_id=? AND artist_id=?').run((req as any).user.id, (req.params as any).artistId);
+    return { muted: false };
+  });
+  app.get('/api/artists/:id/profile', auth, async (req, reply) => {
+    if (!config.artistTours.artistInfoEnabled) return reply.code(404).send({ error: 'artist profiles are disabled' });
+    const row = db.prepare(`SELECT p.*, a.name FROM artist_profiles p JOIN artists a ON a.id=p.artist_id WHERE p.artist_id=?`).get((req.params as any).id) as any;
+    if (!row) return reply.code(404).send({ error: 'no artist profile available' });
+    return { artistId: row.artist_id, name: row.name, mbid: row.mbid, bio: row.bio, bioLanguage: row.bio_language, bioSource: row.bio_source, bioLicense: row.bio_license, area: row.area, formed: row.formed, ended: row.ended, genres: JSON.parse(row.genres_json), links: JSON.parse(row.links_json), image: row.image_hash, attribution: row.attribution, matchStatus: row.match_status, fetchedAt: row.fetched_at, stale: row.expires_at !== null && row.expires_at < Date.now() };
+  });
+  app.get('/api/artists/:id/tours', auth, async (req, reply) => {
+    if (!config.artistTours.toursEnabled) return reply.code(404).send({ error: 'tour dates are disabled' });
+    const id = (req.params as any).id as string;
+    if (!db.prepare('SELECT 1 FROM artists WHERE id=?').get(id)) return reply.code(404).send({ error: 'no such artist' });
+    const events = db.prepare(`SELECT * FROM tour_events WHERE artist_id=? AND julianday(starts_at)>=julianday(?) AND expires_at>? ORDER BY julianday(starts_at) LIMIT 100`).all(id, new Date().toISOString(), Date.now()) as any[];
+    return { items: events.map((e) => ({ id: e.provider_event_id, startsAt: e.starts_at, timezone: e.timezone, venue: e.venue, city: e.city, region: e.region, country: e.country, latitude: e.latitude, longitude: e.longitude, status: e.status, ticketLinks: JSON.parse(e.ticket_links_json), eventUrl: e.event_url, attribution: e.attribution, source: e.provider, fetchedAt: e.fetched_at })), lastUpdated: events.length ? Math.max(...events.map((e) => e.fetched_at)) : null };
+  });
 }

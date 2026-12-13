@@ -451,6 +451,15 @@ export const MIGRATIONS: string[] = [
   // 49: private concert preferences and per-user artist mutes.
   `CREATE TABLE artist_tour_settings (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, json TEXT NOT NULL, updated_at INTEGER NOT NULL);
    CREATE TABLE artist_tour_mutes (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, artist_id TEXT NOT NULL REFERENCES artists(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY(user_id, artist_id));`,
+  // 50: provider event cache; only authenticated library endpoints expose it.
+  `CREATE TABLE tour_events (
+     provider TEXT NOT NULL, provider_event_id TEXT NOT NULL, artist_id TEXT NOT NULL REFERENCES artists(id) ON DELETE CASCADE,
+     starts_at TEXT NOT NULL, timezone TEXT, venue TEXT NOT NULL, city TEXT, region TEXT, country TEXT,
+     latitude REAL, longitude REAL, status TEXT NOT NULL DEFAULT 'unknown', ticket_links_json TEXT NOT NULL DEFAULT '[]',
+     event_url TEXT NOT NULL, attribution TEXT NOT NULL, fetched_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+     PRIMARY KEY(provider, provider_event_id, artist_id)
+   );
+   CREATE INDEX tour_events_artist_date ON tour_events(artist_id, starts_at);`,
 ];
 
 export type DB = Database.Database;

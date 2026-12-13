@@ -13,6 +13,7 @@ import { config } from './config.js';
 import { openDb, type DB } from './db.js';
 import { ensureAdmin, registerAuth } from './auth.js';
 import { registerLibrary } from './library.js';
+import { registerArtistTourRoutes } from './artistTours.js';
 import { registerRadio } from './radio.js';
 import { registerStream } from './stream.js';
 import { brainTask, isBrain, registerBrain, registerBrainAuth } from './brain.js';
@@ -121,6 +122,7 @@ export async function buildServer(opts: BuildOptions = {}) {
   await registerOidc(app, db);
   registerDemo(app, db, { enabled: opts.demo ?? config.demo, template: config.adminUser });
   registerLibrary(app, db, cacheDir);
+  registerArtistTourRoutes(app, db);
   registerShares(app, db);
   registerRadio(app, db);
   const songCache = new SongCache(db, cacheDir, config.songCacheGb * 1e9, (m) => app.log.warn(m));

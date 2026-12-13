@@ -61,6 +61,19 @@ describe('library API', () => {
     expect((await get('/api/tracks/nope/mix')).statusCode).toBe(404);
   });
   it('requires a login', async () => { expect((await app.inject({ method: 'GET', url: '/api/albums' })).statusCode).toBe(401); });
+  it('keeps tour preferences and artist mutes private and capability-gates profile routes', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/me/tours/settings' })).statusCode).toBe(401);
+    const settings = await get('/api/me/tours/settings');
+    expect(settings.json()).toMatchObject({ enabled: true, includeFollows: true, includeLikedTracks: true, includeFeatured: false });
+    const saved = await send('PUT', '/api/me/tours/settings', { countryCode: 'DE', city: 'Berlin', radiusKm: 70, includeFeatured: true });
+    expect(saved.json()).toMatchObject({ countryCode: 'DE', city: 'Berlin', radiusKm: 70, includeFeatured: true });
+    const artist = (await get('/api/artists?limit=1')).json().items[0];
+    expect((await send('PUT', `/api/me/tours/mutes/${artist.id}`)).json()).toEqual({ muted: true });
+    expect((await get('/api/me/tours/tracked-artists')).json().muted).toContain(artist.id);
+    expect((await send('DELETE', `/api/me/tours/mutes/${artist.id}`)).json()).toEqual({ muted: false });
+    expect((await get(`/api/artists/${artist.id}/profile`)).statusCode).toBe(404);
+    expect((await get(`/api/artists/${artist.id}/tours`)).statusCode).toBe(404);
+  });
   it('browse tiles and a genre hub keep their shapes (and the tracks answer is cached)', async () => {
     const b = (await get('/api/browse')).json();
     expect(Array.isArray(b.tiles)).toBe(true); expect(b.tiles.length).toBeGreaterThan(0);

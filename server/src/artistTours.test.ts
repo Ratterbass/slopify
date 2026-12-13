@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDb } from './db.js';
-import { getTourSettings, normalizeTourSettings, putTourSettings, trackedArtists } from './artistTours.js';
+import { cacheTourEvents, getTourSettings, normalizeTourSettings, putTourSettings, trackedArtists } from './artistTours.js';
 import { artistId } from './ids.js';
 
 describe('private concert preferences and tracked artists', () => {
@@ -34,5 +34,17 @@ describe('private concert preferences and tracked artists', () => {
     expect(trackedArtists(db, 'u').map((x) => x.id).sort()).toEqual([gunna, tyla].sort());
     expect(trackedArtists(db, 'u', { ...getTourSettings(db, 'u'), includeFollows: false, includeFeatured: true }).map((x) => x.id).sort()).toEqual([gunna, tyla].sort());
     expect(trackedArtists(db, 'u', { ...getTourSettings(db, 'u'), includeFollows: false, includeLikedTracks: false }).map((x) => x.id)).toEqual([]);
+  });
+
+  it('caches only secure event and ticket URLs with bounded retention', () => {
+    const count = cacheTourEvents(db, [
+      { id: 'show', artistId: artistId('Tyla'), startsAt: '2027-01-02T20:00:00Z', venue: 'Hall', eventUrl: 'https://tickets.example/show', attribution: 'Ticketmaster', source: 'ticketmaster', ticketLinks: [{ source: 'ticketmaster', url: 'https://tickets.example/tickets' }] },
+      { id: 'bad', artistId: artistId('Tyla'), startsAt: '2027-01-03T20:00:00Z', venue: 'Hall', eventUrl: 'http://unsafe.example/show', attribution: 'Ticketmaster', source: 'ticketmaster', ticketLinks: [] },
+    ], now, 7 * 86400000);
+    expect(count).toBe(1);
+    const row = db.prepare('SELECT event_url,ticket_links_json,expires_at FROM tour_events WHERE provider_event_id=?').get('show') as any;
+    expect(row.event_url).toBe('https://tickets.example/show');
+    expect(JSON.parse(row.ticket_links_json)[0].url).toBe('https://tickets.example/tickets');
+    expect(row.expires_at).toBe(now + 86400000);
   });
 });
