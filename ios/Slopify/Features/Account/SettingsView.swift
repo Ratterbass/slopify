@@ -15,7 +15,7 @@ struct SettingsView: View {
     private var appVersion: String {
         AccountSettingsLogic.appVersion(
             Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-            Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+            build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
         )
     }
 
