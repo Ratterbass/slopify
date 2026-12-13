@@ -7,8 +7,8 @@ because the desktop shells include the web UI. Outputs are placed in
 
 | Command | Target | Output |
 | --- | --- | --- |
-| `npm run build:android` | Kotlin/Compose Android app | `Slopify-<version>-android-debug.apk` |
-| `npm run build:ios` | SwiftUI iOS app | `Slopify-<version>-ios-native-unsigned.ipa` and `sidestore-source.json` |
+| `npm run build:android` | Kotlin/Compose Android app | `Slopify-<version>-build1-android-debug.apk` |
+| `npm run build:ios` | SwiftUI iOS app | `Slopify-<version>-build1-ios-native-unsigned.ipa` and `sidestore-source.json` |
 | `npm run build:ios:webview` | Expo/WebView mobile shell | `Slopify-<version>-ios-webview.ipa` |
 | `npm run build:mac` | Electron macOS app | DMG and macOS ZIP |
 | `npm run build:windows` | Electron Windows app | Windows installer and portable EXE |
@@ -26,3 +26,9 @@ Linux and may require platform-specific system libraries.
 missing. Build only the platforms supported by the current machine with the
 individual commands. The Expo/WebView IPA is kept separate so it cannot be
 mistaken for the native SwiftUI client.
+
+Android and SwiftUI iOS app version labels append `-build1` by default so they
+are distinguishable from the web release version. Set `SLOPIFY_BUILD_SUFFIX`
+for Android or `NATIVE_BUILD_SUFFIX` for iOS before building to increment the
+label (for example, `build2`). The numeric Android version code and iOS bundle
+build number remain based on the project version.

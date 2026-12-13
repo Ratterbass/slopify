@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "npm run dev -w server",
     "build": "npm run build -w server && npm run build -w web",
-    "build:android": "mkdir -p native-artifacts && cd android && ./gradlew :app:assembleDebug --no-daemon && cp app/build/outputs/apk/debug/app-debug.apk ../native-artifacts/Slopify-$(node -p \"require('../package.json').version\")-android-debug.apk",
+    "build:android": "mkdir -p native-artifacts && BUILD_SUFFIX=${SLOPIFY_BUILD_SUFFIX:-build1} && cd android && ./gradlew :app:assembleDebug -PslopifyBuildSuffix=$BUILD_SUFFIX --no-daemon && cp app/build/outputs/apk/debug/app-debug.apk ../native-artifacts/Slopify-$(node -p \"require('../package.json').version\")-$BUILD_SUFFIX-android-debug.apk",
     "build:ios": "ios/build-ipa.sh",
     "build:ios:webview": "mkdir -p native-artifacts && mobile/build-ipa.sh && cp mobile/dist/Slopify-*.ipa native-artifacts/Slopify-$(node -p \"require('./package.json').version\")-ios-webview.ipa",
     "build:mac": "mkdir -p native-artifacts && npm ci --prefix desktop && cd desktop && npm run dist:mac -- --publish never && cp release/*.dmg release/*-mac.zip ../native-artifacts/",

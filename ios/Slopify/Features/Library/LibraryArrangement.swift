@@ -89,12 +89,17 @@ struct LibraryArrangement {
         if Self.isFlat(filter: filter, query: query, offline: offline) {
             return top.flatMap { $0.kind == .folder ? (kids[$0.id] ?? []) : [$0] }
                 .filter { e in
-                    (filter == nil || e.kind == filter!.kind) && Self.matches(e.name, query: query) && (!offline || downloaded.contains(e.id))
+                    (filter != nil ? e.kind == filter!.kind : (offline || e.kind == .playlist)) && Self.matches(e.name, query: query) && (!offline || downloaded.contains(e.id))
                 }
         }
         return top.flatMap { e -> [LibraryEntry] in
-            guard e.kind == .folder, openFolders.contains(e.id), !shut else { return [e] }
-            return [e] + (kids[e.id] ?? []).map { var k = $0; k.parent = e.id; return k }
+            if e.kind == .folder {
+                let playlistKids = (kids[e.id] ?? []).filter { $0.kind == .playlist }
+                guard !playlistKids.isEmpty else { return [] }
+                guard openFolders.contains(e.id), !shut else { return [e] }
+                return [e] + playlistKids.map { var k = $0; k.parent = e.id; return k }
+            }
+            return e.kind == .playlist ? [e] : []
         }
     }
 

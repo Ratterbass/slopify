@@ -112,6 +112,5 @@ struct ActionRow<Leading: View, Trailing: View>: View {
             }
             .allowsHitTesting(false)
         }
-        .zIndex(-1)
     }
 }

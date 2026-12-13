@@ -16,9 +16,10 @@ android {
         targetSdk = 36
         // The release tag sets these (-PslopifyVersion=0.1.179 -> versionCode 1179, the Expo app's scheme).
         val version = (findProperty("slopifyVersion") as String?) ?: "0.1.218"
+        val buildSuffix = (findProperty("slopifyBuildSuffix") as String?) ?: "build1"
         val (a, b, c) = version.split(".").map { it.toInt() }
         versionCode = a * 1_000_000 + b * 1_000 + c
-        versionName = version
+        versionName = "$version-$buildSuffix"
     }
 
     // The release keystore (the Expo app's key, alias "conduit"); only CI has it. Without it, release is unsigned.

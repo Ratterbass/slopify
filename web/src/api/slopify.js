@@ -379,8 +379,22 @@ export class Slopify {
     return this._formats.get(id);
   }
   async libraryTracks() { return ((await this._fetch('/api/library/tracks')).items || []).map(rowTrack); }
-  _albums() { return this._cachedFor('albums', 10 * 60 * 1000, async () => ((await this._fetch('/api/albums?limit=20000')).items || []).map(rowAlbum)); }
-  _artists() { return this._cachedFor('artists', 10 * 60 * 1000, async () => ((await this._fetch('/api/artists?limit=20000')).items || []).map(rowArtist)); }
+  async _allPages(path, params = {}) {
+    const pageSize = 5000;
+    const items = [];
+    let total = Infinity;
+    while (items.length < total) {
+      const query = new URLSearchParams({ ...params, limit: String(pageSize), offset: String(items.length) });
+      const page = await this._fetch(`${path}?${query}`);
+      const rows = page.items || [];
+      items.push(...rows);
+      total = Number.isFinite(Number(page.total)) ? Number(page.total) : items.length;
+      if (!rows.length) break;
+    }
+    return items;
+  }
+  _albums() { return this._cachedFor('albums', 10 * 60 * 1000, async () => (await this._allPages('/api/albums')).map(rowAlbum)); }
+  _artists() { return this._cachedFor('artists', 10 * 60 * 1000, async () => (await this._allPages('/api/artists')).map(rowArtist)); }
   async albums({ limit, startIndex = 0, search = null } = {}) {
     if (search) { const r = await this.search(search, limit || 40); return { items: r.albums, total: r.albums.length }; }
     const all = await this._albums();

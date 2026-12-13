@@ -17,6 +17,7 @@ struct LibraryView: View {
     @State private var filter: LibraryFilter?
     @State private var catalogTracks: [Track] = []
     @State private var likedOnly = false
+    @State private var catalogSort = "title"
     @State private var searching = false
     @State private var shufflingLibrary = false
     @State private var query = ""
@@ -47,7 +48,8 @@ struct LibraryView: View {
         let arrangement = store.arrangement(pinned: ctx.pinned)
         let flat = LibraryArrangement.isFlat(filter: filter, query: query, offline: offline)
         let downloaded = offlineStore.heldCollections.union(offlineStore.downloadedLibraryIds)
-        let shown = arrangement.shown(filter: filter, query: query, offline: offline, downloaded: downloaded, openFolders: openFolders, shut: shut)
+        let unsorted = arrangement.shown(filter: filter, query: query, offline: offline, downloaded: downloaded, openFolders: openFolders, shut: shut)
+        let shown = sortedCatalog(unsorted)
             .filter { offline || !likedOnly || ($0.kind == .album && likes.albums.contains($0.id)) || ($0.kind == .artist && likes.artists.contains($0.id)) }
         let allTracks = offline ? offlineStore.allDownloadedTracks : catalogTracks
         let songRows = (filter == .songs || (offline && filter == nil) ? allTracks : []).filter {
@@ -174,7 +176,17 @@ struct LibraryView: View {
     private var sortRow: some View {
         HStack(spacing: 6) {
             IconView(.sort, size: 16)
-            Text(L("Recents")).font(.system(size: 13, weight: .semibold))
+            if filter == .album || filter == .artist {
+                Menu {
+                    Button(L("Alphabetically")) { catalogSort = "title" }
+                    Button(L(filter == .artist ? "Recently updated" : "Recently added")) { catalogSort = "recent" }
+                } label: {
+                    HStack(spacing: 5) { Text(catalogSort == "recent" ? L(filter == .artist ? "Recently updated" : "Recently added") : L("Alphabetically")); Image(systemName: "chevron.down") }
+                        .font(.system(size: 13, weight: .semibold))
+                }
+            } else {
+                Text(L("Recents")).font(.system(size: 13, weight: .semibold))
+            }
             Spacer(minLength: 0)
             Button { grid.toggle() } label: {
                 IconView(grid ? .list : .grid, size: 20).frame(width: 40, height: 40).contentShape(Circle())
@@ -187,6 +199,23 @@ struct LibraryView: View {
         .frame(minHeight: 40)
         .padding(.horizontal, Spacing.gutter)
         .padding(.vertical, 8)
+    }
+
+    @MainActor private func sortedCatalog(_ entries: [LibraryEntry]) -> [LibraryEntry] {
+        guard catalogSort == "recent", filter == .album || filter == .artist else { return entries }
+        let latestByArtist = Dictionary(grouping: store.albums.compactMap { album -> (String, Double)? in
+            guard let artistId = album.artistId else { return nil }
+            return (artistId, album.addedAt ?? 0)
+        }, by: \.0).mapValues { $0.map(\.1).max() ?? 0 }
+        return entries.sorted { lhs, rhs in
+            func updated(_ entry: LibraryEntry) -> Double {
+                if let album = entry.album { return album.addedAt ?? 0 }
+                guard let artist = entry.artist else { return 0 }
+                return latestByArtist[artist.id] ?? 0
+            }
+            let l = updated(lhs), r = updated(rhs)
+            return l == r ? lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending : l > r
+        }
     }
 
     private var findRow: some View {

@@ -153,12 +153,25 @@ suspend fun ApiClient.searchEverywhere(q: String): EverywhereResults = get("api/
 
 // §7 albums, artists, tracks, genres
 
-suspend fun ApiClient.albums(sortAdded: Boolean = false, limit: Int = 20000): List<Album> =
-    get<Page<Album>>("api/albums", mapOf("limit" to limit.toString(), "sort" to if (sortAdded) "added" else null)).items
+suspend fun ApiClient.albums(sortAdded: Boolean = false, limit: Int = 5000): List<Album> =
+    allPages(limit) { offset -> get<Page<Album>>("api/albums", mapOf("limit" to limit.toString(), "offset" to offset.toString(), "sort" to if (sortAdded) "added" else null)) }
 
 suspend fun ApiClient.album(id: String): AlbumDetail = get("api/albums/$id")
 
-suspend fun ApiClient.artists(limit: Int = 20000): List<Artist> = get<Page<Artist>>("api/artists", mapOf("limit" to limit.toString())).items
+suspend fun ApiClient.artists(limit: Int = 5000): List<Artist> =
+    allPages(limit) { offset -> get<Page<Artist>>("api/artists", mapOf("limit" to limit.toString(), "offset" to offset.toString())) }
+
+private suspend fun <T> allPages(pageSize: Int, fetch: suspend (Int) -> Page<T>): List<T> {
+    val result = mutableListOf<T>()
+    var total: Int? = null
+    while (total == null || result.size < total) {
+        val page = fetch(result.size)
+        if (page.items.isEmpty()) break
+        result += page.items
+        total = page.total ?: (result.size + if (page.items.size == pageSize) 1 else 0)
+    }
+    return result
+}
 
 suspend fun ApiClient.artist(id: String): ArtistDetail = get("api/artists/$id")
 suspend fun ApiClient.artistProfile(id: String): ArtistProfile = get("api/artists/$id/profile", timeout = 8.0)

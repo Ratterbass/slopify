@@ -90,11 +90,17 @@ class LibraryArrangement(playlists: List<Playlist>, albums: List<Album>, artists
         if (filter == LibraryFilter.Songs) return emptyList()
         if (isFlat(filter, query, offline)) {
             return top.flatMap { if (it.kind == LibraryEntry.Kind.Folder) kids[it.id].orEmpty() else listOf(it) }
-                .filter { e -> (filter == null || e.kind == filter.kind) && matches(e.name, query) && (!offline || e.id in downloaded) }
+                .filter { e -> (if (filter != null) e.kind == filter.kind else offline || e.kind == LibraryEntry.Kind.Playlist) && matches(e.name, query) && (!offline || e.id in downloaded) }
         }
         return top.flatMap { e ->
-            if (e.kind != LibraryEntry.Kind.Folder || e.id !in openFolders || shut) listOf(e)
-            else listOf(e) + kids[e.id].orEmpty().map { it.copy(parent = e.id) }
+            if (e.kind == LibraryEntry.Kind.Folder) {
+                val playlistKids = kids[e.id].orEmpty().filter { it.kind == LibraryEntry.Kind.Playlist }
+                when {
+                    playlistKids.isEmpty() -> emptyList()
+                    e.id in openFolders && !shut -> listOf(e) + playlistKids.map { it.copy(parent = e.id) }
+                    else -> listOf(e)
+                }
+            } else if (e.kind == LibraryEntry.Kind.Playlist) listOf(e) else emptyList()
         }
     }
 

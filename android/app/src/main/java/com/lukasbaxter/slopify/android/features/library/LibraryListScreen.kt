@@ -144,6 +144,7 @@ internal fun LibraryScreen() {
     var filter by remember { mutableStateOf<LibraryFilter?>(null) }
     var catalogTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var likedOnly by remember { mutableStateOf(false) }
+    var catalogSort by remember { mutableStateOf("title") }
     var searching by remember { mutableStateOf(false) }
     var shufflingLibrary by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -178,9 +179,18 @@ internal fun LibraryScreen() {
     val pinned = pinnedList.toSet()
     val arrangement = remember(st, pinnedList) { st.arrangement(pinnedList) }
     val flat = LibraryArrangement.isFlat(filter, query, offline)
-    val shown = arrangement.shown(filter, query, offline, downloaded, openFolders, shut).filter { entry ->
+    val visible = arrangement.shown(filter, query, offline, downloaded, openFolders, shut).filter { entry ->
         offline || !likedOnly || (entry.kind == LibraryEntry.Kind.Album && entry.id in likes.albums) || (entry.kind == LibraryEntry.Kind.Artist && entry.id in likes.artists)
     }
+    val shown = if (catalogSort == "recent" && (filter == LibraryFilter.Album || filter == LibraryFilter.Artist)) {
+        visible.sortedWith(compareByDescending<LibraryEntry> { entry ->
+            when (entry.kind) {
+                LibraryEntry.Kind.Album -> entry.album?.addedAt ?: 0.0
+                LibraryEntry.Kind.Artist -> st.albums.filter { it.artistId == entry.artist?.id }.maxOfOrNull { it.addedAt ?: 0.0 } ?: 0.0
+                else -> 0.0
+            }
+        }.thenBy { it.name.lowercase() })
+    } else visible
     val likedName = L("Liked Songs")
     val showLiked = LibraryArrangement.showLiked(filter, query, likedName, offline, LibraryRowModel.LIKED_ID in downloaded)
     val likedCountKnown = likes.tracks.isNotEmpty() || !st.loading
@@ -467,7 +477,20 @@ internal fun LibraryScreen() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconView(Icon.Sort, size = 16.dp, tint = theme.fg)
-                Text(L("Recents"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = theme.fg, modifier = Modifier.weight(1f))
+                if (filter == LibraryFilter.Album || filter == LibraryFilter.Artist) {
+                    val recentLabel = if (filter == LibraryFilter.Artist) L("Recently updated") else L("Recently added")
+                    Text(
+                        if (catalogSort == "recent") recentLabel else L("Alphabetically"),
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = theme.fg,
+                        modifier = Modifier.weight(1f).pressable(PressFeedback.Fade) {
+                            val other = if (filter == LibraryFilter.Artist) L("Recently updated") else L("Recently added")
+                            menu = MenuSheet(items = listOf(
+                                MenuItem(L("Alphabetically")) { catalogSort = "title" },
+                                MenuItem(other) { catalogSort = "recent" },
+                            ))
+                        }.semantics { contentDescription = L("Sort options") },
+                    )
+                } else Text(L("Recents"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = theme.fg, modifier = Modifier.weight(1f))
                 val label = if (grid) L("List view") else L("Grid view")
                 Box(
                     Modifier.offset(x = 10.dp).size(40.dp).pressable(PressFeedback.Fade) { grid = !grid; LibraryViewMemory.grid = grid }

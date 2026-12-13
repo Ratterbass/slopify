@@ -98,11 +98,29 @@ extension APIClient {
     func searchEverywhere(_ q: String) async throws -> EverywhereResults { try await get("api/gsearch", ["q": q], timeout: 35) }
 
     // §7 albums, artists, tracks, genres
-    func albums(sortAdded: Bool = false, limit: Int = 20000) async throws -> [Album] {
-        try await (get("api/albums", ["limit": String(limit), "sort": sortAdded ? "added" : nil]) as Page<Album>).items
+    func albums(sortAdded: Bool = false, limit: Int = 5000) async throws -> [Album] {
+        try await allPages(limit: limit) { offset in
+            try await self.get("api/albums", ["limit": String(limit), "offset": String(offset), "sort": sortAdded ? "added" : nil]) as Page<Album>
+        }
     }
     func album(_ id: String) async throws -> AlbumDetail { try await get("api/albums/\(id)") }
-    func artists(limit: Int = 20000) async throws -> [Artist] { try await (get("api/artists", ["limit": String(limit)]) as Page<Artist>).items }
+    func artists(limit: Int = 5000) async throws -> [Artist] {
+        try await allPages(limit: limit) { offset in
+            try await self.get("api/artists", ["limit": String(limit), "offset": String(offset)]) as Page<Artist>
+        }
+    }
+
+    private func allPages<T: Codable & Sendable>(limit: Int, fetch: (Int) async throws -> Page<T>) async throws -> [T] {
+        var result: [T] = []
+        var total: Int?
+        while total == nil || result.count < total! {
+            let page = try await fetch(result.count)
+            if page.items.isEmpty { break }
+            result.append(contentsOf: page.items)
+            total = page.total ?? (result.count + (page.items.count == limit ? 1 : 0))
+        }
+        return result
+    }
     func artist(_ id: String) async throws -> ArtistDetail { try await get("api/artists/\(id)") }
     func artistProfile(_ id: String) async throws -> ArtistProfile { try await get("api/artists/\(id)/profile", timeout: 8) }
     func artistTours(_ id: String) async throws -> ArtistTours { try await get("api/artists/\(id)/tours", timeout: 8) }
