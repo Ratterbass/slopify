@@ -25,6 +25,8 @@ import { StatusBar } from 'expo-status-bar';
 import { AppState, BackHandler, KeyboardAvoidingView, Linking, Platform, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View, ActivityIndicator } from 'react-native';
 import * as Device from 'expo-device';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Crypto from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
 import NetInfo from '@react-native-community/netinfo';
 import { WebView } from 'react-native-webview';
 import { VolumeManager } from 'react-native-volume-manager';
@@ -261,6 +263,29 @@ export default function App() {
   };
   const keepServers = (next) => { serversRef.current = next; setServers(next); store(SERVERS_KEY, next); };
 
+  const nativeOidcStart = useCallback(async () => {
+    const s = serversRef.current;
+    const base = apiRef.current || s?.main;
+    if (!base) return;
+    try {
+      const random = await Crypto.getRandomBytesAsync(32);
+      const verifier = Array.from(random, (b) => b.toString(16).padStart(2, '0')).join('');
+      const digest = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier, { encoding: Crypto.CryptoEncoding.BASE64 });
+      const challenge = digest.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+      const r = await fetch(`${base}/api/auth/oidc/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ native: true, device: DEVICE_NAME, challenge }),
+      });
+      const data = await r.json();
+      if (!r.ok || !data?.url) throw new Error('Single sign-on could not start.');
+      await SecureStore.setItemAsync('slopify.oidc.pending', JSON.stringify({ base, verifier }));
+      await Linking.openURL(data.url);
+    } catch (e) {
+      showError(e?.message || 'Single sign-on could not start.');
+    }
+  }, []);
+
   // Signed in: ask the server for the key, its home address and its internet
   // addresses (every few hours, they rarely change).
   const learn = useCallback(async (force) => {
@@ -278,6 +303,50 @@ export default function App() {
     if (lan && cur && !cur.homeOff && (!cur.home || cur.homeAuto) && originOf(lan) !== originOf(cur.main) && lan !== cur.home) keepServers({ ...cur, home: lan, homeAuto: true });
     evaluate('learned');
   }, [evaluate]);
+
+  const nativeOidcExchange = useCallback(async (ticket) => {
+    let pending;
+    try { pending = JSON.parse(await SecureStore.getItemAsync('slopify.oidc.pending')); } catch { pending = null; }
+    const base = cleanAddress(pending?.base) ? pending.base : null;
+    if (!base || typeof pending?.verifier !== 'string' || !ticket) {
+      showError('This sign-in link has expired. Please try again.');
+      return;
+    }
+    try {
+      const r = await fetch(`${base}/api/auth/oidc/exchange`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticket, verifier: pending.verifier }),
+      });
+      const data = await r.json();
+      if (!r.ok || !data?.token || !data?.user?.id) throw new Error('This sign-in link has expired. Please try again.');
+      const session = JSON.stringify({ baseUrl: base, token: data.token, userId: data.user.id });
+      keepSignin(session);
+      await SecureStore.deleteItemAsync('slopify.oidc.pending');
+      inject(`try { localStorage.setItem('slopify.session', ${JSON.stringify(session)}); location.reload(); } catch (e) {}`);
+      learn(true);
+    } catch (e) {
+      showError(e?.message || 'Single sign-on failed.');
+    }
+  }, [learn]);
+
+  useEffect(() => {
+    const handle = ({ url }) => {
+      try {
+        if (/%(?![0-9a-f]{2})/i.test(url)) return;
+        const u = new URL(url);
+        if (u.protocol !== 'slopify:' || u.hostname !== 'oidc' || u.pathname !== '/complete' || u.username || u.password || u.port || u.hash) return;
+        const errors = u.searchParams.getAll('error');
+        const tickets = u.searchParams.getAll('ticket');
+        if (errors.length) { SecureStore.deleteItemAsync('slopify.oidc.pending').catch(() => {}); showError('Single sign-on failed. Please try again.'); return; }
+        if (tickets.length !== 1 || !tickets[0] || tickets[0].length > 256) return;
+        nativeOidcExchange(tickets[0]);
+      } catch { /* unrelated deep link */ }
+    };
+    const sub = Linking.addEventListener('url', handle);
+    Linking.getInitialURL().then((url) => { if (url) handle({ url }); }).catch(() => {});
+    return () => sub.remove();
+  }, [nativeOidcExchange]);
 
   useEffect(() => {
     (async () => {
@@ -348,7 +417,15 @@ export default function App() {
     if (u.startsWith('about:') || u.startsWith('blob:') || u.startsWith('data:')) return true;
     const s = serversRef.current;
     const o = originOf(u);
-    if (o && s && (o === originOf(s.main) || (s.home && o === originOf(s.home)))) return true;
+    if (o && s && (o === originOf(s.main) || (s.home && o === originOf(s.home)))) {
+      try {
+        if (new URL(u).pathname === '/auth/oidc/start') {
+          nativeOidcStart();
+          return false;
+        }
+      } catch { /* keep server navigation */ }
+      return true;
+    }
     if (/^https?:/i.test(u) && req.isTopFrame !== false) Linking.openURL(u).catch(() => {});
     return false;
   };

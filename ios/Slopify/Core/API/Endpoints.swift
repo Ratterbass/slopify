@@ -15,14 +15,14 @@ extension APIClient {
     struct OIDCConfig: Decodable { let enabled: Bool; let providerName: String?; let passwordLoginEnabled: Bool }
     struct OIDCStart: Decodable { let url: URL }
     func oidcConfig() async throws -> OIDCConfig { try await get("api/auth/oidc/config") }
-    func startNativeOIDC(device: String) async throws -> URL {
-        struct B: Encodable { let native: Bool; let device: String }
-        let response: OIDCStart = try await send("POST", "api/auth/oidc/start", body: B(native: true, device: device))
+    func startNativeOIDC(device: String, challenge: String) async throws -> URL {
+        struct B: Encodable { let native: Bool; let device: String; let challenge: String }
+        let response: OIDCStart = try await send("POST", "api/auth/oidc/start", body: B(native: true, device: device, challenge: challenge))
         return response.url
     }
-    func exchangeOIDCTicket(_ ticket: String) async throws -> LoginResponse {
-        struct B: Encodable { let ticket: String }
-        return try await send("POST", "api/auth/oidc/exchange", body: B(ticket: ticket))
+    func exchangeOIDCTicket(_ ticket: String, verifier: String? = nil) async throws -> LoginResponse {
+        struct B: Encodable { let ticket: String; let verifier: String? }
+        return try await send("POST", "api/auth/oidc/exchange", body: B(ticket: ticket, verifier: verifier))
     }
     func createPublicShare(type: String, resourceId: String) async throws -> PublicShareLink {
         struct B: Encodable { let resourceType: String; let resourceId: String }

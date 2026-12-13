@@ -1,6 +1,8 @@
 import Foundation
 import Network
 import UIKit
+import CryptoKit
+import Security
 
 /// The signed-in account: server addresses, token, user, prefs. Owns the APIClient and
 /// moves it between the main and the home address (API.md §4.4).
@@ -37,6 +39,8 @@ final class Account {
     private let monitor = NWPathMonitor()
     private var path: NWPath?
     private static let key = "account"
+    private struct PendingOIDC: Codable { let base: String; let verifier: String }
+    private static let oidcPendingKey = "oidc.pending"
 
     init() {
         api = APIClient(baseURL: URL(string: "http://localhost")!)
@@ -108,10 +112,29 @@ final class Account {
         adopt(r, base: base, main: main ?? base)
     }
 
+    func startOIDC(base: URL) async throws -> URL {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            throw NSError(domain: "SlopifyOIDC", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not prepare secure sign-in."])
+        }
+        let verifier = Self.base64URL(Data(bytes))
+        let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+        let start = try await APIClient(baseURL: base, session: api.session).startNativeOIDC(device: "Slopify · \(Self.deviceName)", challenge: challenge)
+        Keychain.save(PendingOIDC(base: base.absoluteString, verifier: verifier), for: Self.oidcPendingKey)
+        return start
+    }
+
     func completeOIDC(ticket: String, base: URL, main: URL? = nil) async throws {
+        let pending = Keychain.load(PendingOIDC.self, for: Self.oidcPendingKey)
+        let verifier = pending?.base == base.absoluteString ? pending?.verifier : nil
         api.baseURL = base; api.token = nil
-        let r = try await api.exchangeOIDCTicket(ticket)
+        let r = try await api.exchangeOIDCTicket(ticket, verifier: verifier)
         adopt(r, base: base, main: main ?? base)
+        if verifier != nil { Keychain.delete(Self.oidcPendingKey) }
+    }
+
+    private static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
     /// Invite sign-up, then the normal sign-in so the token carries this device's name.

@@ -2,6 +2,7 @@
   "expo": {
     "name": "Slopify",
     "slug": "slopify",
+    "scheme": "slopify",
     "version": "0.1.218",
     "orientation": "portrait",
     "icon": "./assets/icon.png",

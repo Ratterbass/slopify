@@ -7,6 +7,7 @@ import com.lukasbaxter.slopify.android.core.api.healthzOK
 import com.lukasbaxter.slopify.android.core.api.login
 import com.lukasbaxter.slopify.android.core.api.logout
 import com.lukasbaxter.slopify.android.core.api.exchangeOidc
+import com.lukasbaxter.slopify.android.core.api.startNativeOidc
 import com.lukasbaxter.slopify.android.core.api.me
 import com.lukasbaxter.slopify.android.core.api.patchPrefs
 import com.lukasbaxter.slopify.android.core.api.pair
@@ -35,6 +36,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import java.security.MessageDigest
+import java.security.SecureRandom
+import android.util.Base64
 
 enum class AccountState { SignedOut, PasswordChange, SignedIn }
 
@@ -139,10 +143,23 @@ class Account(
         adopt(r, base, main ?: base)
     }
 
-    suspend fun completeOidc(ticket: String, base: String, main: String? = null) {
-        api.baseUrl = base; api.token = null
-        adopt(api.exchangeOidc(ticket), base, main ?: base)
+    suspend fun startOidc(base: String): String {
+        val verifier = ByteArray(32).also { SecureRandom().nextBytes(it) }.base64Url()
+        val challenge = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.UTF_8)).base64Url()
+        val url = ApiClient(base, http = api.http).startNativeOidc("Slopify · $deviceName", challenge)
+        store.save("oidc.pending", "$base\n$verifier")
+        return url
     }
+
+    suspend fun completeOidc(ticket: String, base: String, main: String? = null) {
+        val pending = store.load("oidc.pending")?.split('\n', limit = 2)
+        val proof = pending?.takeIf { it.size == 2 && it[0] == base }?.get(1)
+        api.baseUrl = base; api.token = null
+        adopt(api.exchangeOidc(ticket, proof), base, main ?: base)
+        if (proof != null) store.delete("oidc.pending")
+    }
+
+    private fun ByteArray.base64Url(): String = Base64.encodeToString(this, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
     /** Invite sign-up, then the normal sign-in so the token carries this device's name. */
     suspend fun register(base: String, main: String? = null, invite: String, username: String, password: String) {

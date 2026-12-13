@@ -424,6 +424,9 @@ export const MIGRATIONS: string[] = [
    ALTER TABLE play_events ADD COLUMN metadata_json TEXT;
    ALTER TABLE play_events ADD COLUMN context_id TEXT;
    CREATE UNIQUE INDEX play_events_client_id ON play_events(user_id, client_event_id) WHERE client_event_id IS NOT NULL;`,
+  // 46: bind native OIDC exchange tickets to a verifier held by the initiating app.
+  `ALTER TABLE oidc_transactions ADD COLUMN native_challenge TEXT;
+   ALTER TABLE oidc_tickets ADD COLUMN client_challenge TEXT;`,
 ];
 
 export type DB = Database.Database;

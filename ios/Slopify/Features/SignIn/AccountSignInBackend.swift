@@ -27,8 +27,7 @@ final class AccountSignInBackend: SignInBackend {
         return (config.enabled, config.providerName)
     }
     func oidcSignIn(base: URL, main: URL?) async throws {
-        let client = APIClient(baseURL: base)
-        let start = try await client.startNativeOIDC(device: "Slopify · \(Account.deviceName)")
+        let start = try await account.startOIDC(base: base)
         let callback = try await NativeOIDC.shared.authenticate(start)
         switch NativeOIDCCallback.parse(callback) {
         case .providerError:

@@ -11,6 +11,7 @@ import { passwordLoginEnabled, setRuntimePasswordRecovery } from './security-set
 const TX_TTL = 10 * 60_000;
 const TICKET_TTL = 60_000;
 const hash = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+const oidcChallenge = (s: string) => crypto.createHash('sha256').update(s).digest('base64url');
 const safeReturn = (s: unknown) => typeof s === 'string' && s.startsWith('/') && !s.startsWith('//') && !/[\\\r\n]/.test(s) ? s : '/';
 const claim = (claims: Record<string, unknown>, key: string) => typeof claims[key] === 'string' ? String(claims[key]).trim() : '';
 const groups = (claims: Record<string, unknown>, key: string): string[] => Array.isArray(claims[key]) ? (claims[key] as unknown[]).filter((x): x is string => typeof x === 'string') : [];
@@ -121,8 +122,12 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
         // eslint-disable-next-line no-control-regex -- strip non-printable client labels before persistence
         .replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 80) || 'Slopify mobile'
       : null;
+    const nativeChallenge = nativeDevice && typeof body?.challenge === 'string' && /^[A-Za-z0-9_-]{43}$/.test(body.challenge)
+      ? body.challenge
+      : null;
+    if (nativeDevice && body?.challenge != null && !nativeChallenge) throw new Error('invalid native OIDC challenge');
     const returnTo = nativeDevice ? '/__native_oidc__' : safeReturn((req.query as any)?.returnTo ?? body?.returnTo);
-    db.prepare('INSERT INTO oidc_transactions (state, nonce, verifier, intent, user_id, return_to, browser_hash, created_at, native_device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(state, nonce, verifier, intent, user?.id ?? null, returnTo, hash(browser), Date.now(), nativeDevice);
+    db.prepare('INSERT INTO oidc_transactions (state, nonce, verifier, intent, user_id, return_to, browser_hash, created_at, native_device, native_challenge) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(state, nonce, verifier, intent, user?.id ?? null, returnTo, hash(browser), Date.now(), nativeDevice, nativeChallenge);
     const url = oidc.buildAuthorizationUrl(c, {
       redirect_uri: redirectUri, response_type: 'code', scope: config.oidc.scopes.join(' '), state, nonce,
       code_challenge: await oidc.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256',
@@ -227,7 +232,7 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
       }
       const device = native ? tx.native_device : 'OIDC browser login', kind = native ? 'phone' : 'web';
       const ticket = newToken();
-      db.prepare('INSERT INTO oidc_tickets (ticket_hash,user_id,device,kind,expires_at) VALUES (?,?,?,?,?)').run(hash(ticket), uid!, device, kind, now + TICKET_TTL);
+      db.prepare('INSERT INTO oidc_tickets (ticket_hash,user_id,device,kind,expires_at,client_challenge) VALUES (?,?,?,?,?,?)').run(hash(ticket), uid!, device, kind, now + TICKET_TTL, tx.native_challenge || null);
       db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(now, uid!);
       auditEvent(db, req, 'auth.oidc.success', uid!, null, uid!, { issuer });
       if (native) return reply.redirect(`slopify://oidc/complete?ticket=${encodeURIComponent(ticket)}`);
@@ -235,18 +240,28 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
     } catch {
       app.log.warn({ state: state.slice(0, 8) }, 'OIDC callback failed validation');
       auditEvent(db, req, 'auth.oidc.failure', null, null, null, { reason: 'callback validation failed' });
-      return reply.redirect('/login?error=sso');
+      return reply.redirect(native ? 'slopify://oidc/complete?error=sso' : '/login?error=sso');
     }
   });
 
   app.post('/api/auth/oidc/exchange', async (req, reply) => {
-    const ticket = String((req.body as any)?.ticket || '');
+    const body = req.body as any;
+    const ticket = String(body?.ticket || '');
     if (!ticket || ticket.length > 256) return reply.code(401).send({ error: 'invalid or expired sign-in' });
-    const row = db.prepare('SELECT t.user_id,t.device,t.kind,u.id,u.name,u.role,u.must_change_pw FROM oidc_tickets t JOIN users u ON u.id=t.user_id WHERE t.ticket_hash=? AND t.expires_at>?').get(hash(ticket), Date.now()) as any;
-    db.prepare('DELETE FROM oidc_tickets WHERE ticket_hash=?').run(hash(ticket));
-    if (!row) return reply.code(401).send({ error: 'invalid or expired sign-in' });
+    const verifier = typeof body?.verifier === 'string' && /^[A-Za-z0-9._~-]{43,128}$/.test(body.verifier) ? body.verifier : null;
     const token = newToken();
-    db.prepare('INSERT INTO tokens (token,user_id,device,kind,created,last_seen) VALUES (?,?,?,?,?,?)').run(token, row.user_id, row.device, row.kind, Date.now(), Date.now());
+    const exchange = db.transaction(() => {
+      const row = db.prepare('SELECT t.user_id,t.device,t.kind,t.client_challenge,u.id,u.name,u.role,u.must_change_pw FROM oidc_tickets t JOIN users u ON u.id=t.user_id WHERE t.ticket_hash=? AND t.expires_at>?').get(hash(ticket), Date.now()) as any;
+      if (!row) return null;
+      // Older native clients did not send a proof. Keep those tickets working;
+      // all current native builds bind the exchange to a secret kept in secure storage.
+      if (row.client_challenge && (!verifier || oidcChallenge(verifier) !== row.client_challenge)) return null;
+      db.prepare('DELETE FROM oidc_tickets WHERE ticket_hash=?').run(hash(ticket));
+      db.prepare('INSERT INTO tokens (token,user_id,device,kind,created,last_seen) VALUES (?,?,?,?,?,?)').run(token, row.user_id, row.device, row.kind, Date.now(), Date.now());
+      return row;
+    });
+    const row = exchange();
+    if (!row) return reply.code(401).send({ error: 'invalid or expired sign-in' });
     return { token, user: publicUser(row) };
   });
   app.post('/api/auth/oidc/logout', { preHandler: (app as any).requireUser }, async (req) => {

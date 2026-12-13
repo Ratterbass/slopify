@@ -89,8 +89,10 @@ describe('OIDC authorization code flow', () => {
     expect((await app.inject({ method: 'POST', url: '/api/auth/oidc/exchange', payload: { ticket } })).statusCode).toBe(401);
   });
 
-  it('uses PKCE for native login and issues a single-use phone ticket without a browser cookie', async () => {
-    const start = await app.inject({ method: 'POST', url: '/api/auth/oidc/start', payload: { native: true, device: 'Slopify · test phone' } });
+  it('binds native tickets to the initiating app proof and issues a single-use phone token', async () => {
+    const verifier = 'a'.repeat(64); // Expo shell uses a hex-encoded 32-byte verifier.
+    const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+    const start = await app.inject({ method: 'POST', url: '/api/auth/oidc/start', payload: { native: true, device: 'Slopify · test phone', challenge } });
     expect(start.statusCode).toBe(200);
     const authUrl = new URL(start.json().url);
     expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256');
@@ -104,11 +106,26 @@ describe('OIDC authorization code flow', () => {
     expect(landing.pathname).toBe('/complete');
     const ticket = landing.searchParams.get('ticket')!;
     expect(ticket).toBeTruthy();
-    const exchange = await app.inject({ method: 'POST', url: '/api/auth/oidc/exchange', payload: { ticket } });
+    const deniedExchange = await app.inject({ method: 'POST', url: '/api/auth/oidc/exchange', payload: { ticket, verifier: 'x'.repeat(64) } });
+    expect(deniedExchange.statusCode).toBe(401);
+    const exchange = await app.inject({ method: 'POST', url: '/api/auth/oidc/exchange', payload: { ticket, verifier } });
     expect(exchange.statusCode).toBe(200);
     const device = (app as any).db.prepare('SELECT kind, device FROM tokens WHERE token=?').get(exchange.json().token);
     expect(device).toEqual({ kind: 'phone', device: 'Slopify · test phone' });
-    expect((await app.inject({ method: 'POST', url: '/api/auth/oidc/exchange', payload: { ticket } })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'POST', url: '/api/auth/oidc/exchange', payload: { ticket, verifier } })).statusCode).toBe(401);
+  });
+
+  it('returns a native callback error when native identity validation fails', async () => {
+    tokenClaimOverrides = { email_verified: false };
+    const verifier = 'n'.repeat(43);
+    const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+    const start = await app.inject({ method: 'POST', url: '/api/auth/oidc/start', payload: { native: true, device: 'Slopify test', challenge } });
+    const authUrl = new URL(start.json().url);
+    expectedChallenge = authUrl.searchParams.get('code_challenge')!;
+    lastNonce = authUrl.searchParams.get('nonce')!;
+    const callback = await app.inject({ url: `/auth/oidc/callback?state=${encodeURIComponent(authUrl.searchParams.get('state')!)}&code=mock-code` });
+    expect(callback.headers.location).toBe('slopify://oidc/complete?error=sso');
+    tokenClaimOverrides = {};
   });
 
   it('links an identity only through an authenticated account flow', async () => {
