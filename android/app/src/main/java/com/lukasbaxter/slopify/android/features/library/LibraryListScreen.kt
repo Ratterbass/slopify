@@ -135,6 +135,7 @@ internal fun LibraryScreen() {
     val prefs by app.account.prefs.collectAsStateWithLifecycle()
     val user by app.account.user.collectAsStateWithLifecycle()
     val offline by app.connectivity.offline.collectAsStateWithLifecycle()
+    val offlineState by app.offline.state.collectAsStateWithLifecycle()
     val likes by app.likes.state.collectAsStateWithLifecycle()
     val navState by app.nav.state.collectAsStateWithLifecycle()
     val kv = remember(context) { SharedPrefsStore(context) }
@@ -160,8 +161,7 @@ internal fun LibraryScreen() {
     var listWidthPx by remember { mutableIntStateOf(0) }
     val findFocus = remember { FocusRequester() }
 
-    // TODO(lead): offline store: kept collections (ids, `__liked__`) and per-collection summaries.
-    val downloaded = emptySet<String>()
+    val downloaded = offlineCollectionIds(app.offline.collections(), offlineState.savedTrackIds)
     val pinnedList = LibraryContext.pinnedOf(prefs)
     val pinned = pinnedList.toSet()
     val arrangement = remember(st, pinnedList) { st.arrangement(pinnedList) }

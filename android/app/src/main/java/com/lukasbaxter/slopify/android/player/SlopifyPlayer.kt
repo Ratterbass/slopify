@@ -161,6 +161,7 @@ class SlopifyPlayer(
     private val trackCache = HashMap<String, Track>()
     private val resolving = HashSet<String>()
     private var queueSaveTask: Job? = null
+    private var offlineMode = false
     private val prewarmedAt = HashMap<String, Double>()
     private var sessionJob: Job? = null
     private var lastLiked: Boolean? = null
@@ -176,7 +177,12 @@ class SlopifyPlayer(
     )
 
     override fun offlineChanged(offline: Boolean) {
+        offlineMode = offline
         if (!offline) return
+        transformOfflineQueue()
+    }
+
+    private fun transformOfflineQueue() {
         model = offlineQueue(
             model,
             available = { localFile?.invoke(it) != null },
@@ -1329,6 +1335,7 @@ class SlopifyPlayer(
         if (!model.isEmpty || loadedId != null) return
         val saved = s.load() ?: return
         model = saved.queue; modelVersion++
+        if (offlineMode) transformOfflineQueue()
         savedAt = saved.at
         saved.volume?.let { volume = it; localVolume = it }
         showLocal()

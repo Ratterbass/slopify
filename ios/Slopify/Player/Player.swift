@@ -155,6 +155,7 @@ final class Player {
     @ObservationIgnored private var trackCache: [String: Track] = [:]
     @ObservationIgnored private var resolving: Set<String> = []
     @ObservationIgnored private var queueSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var offlineMode = false
     @ObservationIgnored private var notes: [NSObjectProtocol] = []
     @ObservationIgnored private var prewarmedAt: [String: Double] = [:]
 
@@ -172,7 +173,12 @@ final class Player {
 
     /// Snapshot/filter/persist the queue when automatic or manual offline mode changes.
     func offlineChanged(_ offline: Bool) {
+        offlineMode = offline
         guard offline else { return }
+        transformOfflineQueue()
+    }
+
+    private func transformOfflineQueue() {
         model.offline(
             available: { localFile?($0) != nil },
             contextTracks: offlineContextTracks?(model.context) ?? [],
@@ -1259,6 +1265,7 @@ final class Player {
         store = s
         guard model.isEmpty, loadedId == nil, let saved = s.load() else { return }
         model = saved.queue; modelVersion += 1
+        if offlineMode { transformOfflineQueue() }
         savedAt = saved.at
         if let v = saved.volume { volume = v; localVolume = v }
         showLocal()

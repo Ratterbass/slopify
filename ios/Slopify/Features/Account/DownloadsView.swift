@@ -78,7 +78,7 @@ struct DownloadsView: View {
 
     var body: some View {
         DetailScaffold(title: L("Downloads")) {
-            if let model { AccountDownloadsContent(model: model, onOpen: open, onPlay: play) }
+            if let model { AccountDownloadsContent(model: model, onOpen: open, onPlay: play) { nav.open(.offlineMusic) } }
         }
         .task {
             if model == nil { model = AccountDownloadsModel(source: source ?? AccountServerDownloadsSource(api: account.api)) }
@@ -111,6 +111,7 @@ private struct AccountDownloadsContent: View {
     let model: AccountDownloadsModel
     var onOpen: (DownloadsPage.Item) -> Void
     var onPlay: (DownloadsPage.Item) -> Void
+    var onOffline: () -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -119,6 +120,8 @@ private struct AccountDownloadsContent: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(L("Downloads")).textStyle(.pageTitle).foregroundStyle(theme.fg)
                     .padding(.top, 8).accessibilityAddTraits(.isHeader)
+                Button(L("Offline music")) { onOffline() }
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.accentInk)
                 head
                 if let line = AccountDownloadsLogic.watcherLine(model.data?.watcher, now: now) {
                     Text(line).font(.system(size: 13)).foregroundStyle(theme.fgDim).padding(.top, -4).padding(.bottom, 14)

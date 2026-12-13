@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -101,7 +102,7 @@ internal fun AccountDownloadsScreen(source: AccountDownloadsSource? = null) {
     }
 
     DetailScaffold(L("Downloads")) {
-        item(key = "head") { DownloadsHead(state, now, model::setScope) }
+        item(key = "head") { DownloadsHead(state, now, model::setScope) { nav.open(Route.Offline) } }
         val data = state.data
         if (data != null) {
             if (data.items.isEmpty()) item(key = "empty") { DownloadsEmpty(state.scope) }
@@ -130,10 +131,11 @@ internal fun AccountDownloadsScreen(source: AccountDownloadsSource? = null) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DownloadsHead(state: AccountDownloadsModel.State, now: Double, setScope: (DownloadScope) -> Unit) {
+private fun DownloadsHead(state: AccountDownloadsModel.State, now: Double, setScope: (DownloadScope) -> Unit, onOffline: () -> Unit) {
     val theme = LocalTheme.current
     Column(Modifier.padding(horizontal = Spacing.gutter)) {
         Text(L("Downloads"), style = TextStyles.pageTitle, color = theme.fg, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+        TextButton(onClick = onOffline) { Text(L("Offline music"), color = theme.accentInk) }
         Column(Modifier.padding(top = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip(L("Yours"), on = state.scope == DownloadScope.Mine) { setScope(DownloadScope.Mine) }

@@ -4,6 +4,7 @@ import com.lukasbaxter.slopify.android.core.model.Album
 import com.lukasbaxter.slopify.android.core.model.Artist
 import com.lukasbaxter.slopify.android.core.model.LibraryLayout
 import com.lukasbaxter.slopify.android.core.model.Playlist
+import com.lukasbaxter.slopify.android.core.stores.OfflineStore
 
 /** One row of Your Library (Sidebar.jsx `all` / folder entries). */
 data class LibraryEntry(
@@ -25,7 +26,15 @@ data class LibraryEntry(
         fun of(a: Album) = LibraryEntry(a.id, Kind.Album, a.name, album = a)
         fun of(a: Artist) = LibraryEntry(a.id, Kind.Artist, a.name, artist = a)
     }
+
 }
+
+internal fun offlineCollectionIds(
+    collections: List<OfflineStore.Collection>,
+    savedTrackIds: Set<String>,
+): Set<String> = collections
+    .filter { collection -> collection.trackIds.any { it in savedTrackIds } }
+    .mapTo(HashSet()) { it.id }
 
 /** The chip filter (`libFilter`). */
 enum class LibraryFilter(val kind: LibraryEntry.Kind) {

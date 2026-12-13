@@ -164,6 +164,7 @@ class AppModel(
         // must still expose downloaded music immediately, even if the cached token has expired.
         offline.attach(account.saved.value?.main, account.user.value?.id)
         offline.repairFiles()
+        player.offlineChanged(connectivity.offline.value)
         syncOnline()
     }
 

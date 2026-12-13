@@ -75,6 +75,7 @@ final class AppModel {
             offline.attach(api: account.api, server: OfflineStore.serverKey(main), userId: uid, prefs: { account.prefs })
         }
         await offline.repairFiles()
+        player.offlineChanged(Connectivity.shared.offline)
         if !started, let base = account.activeBase {
             started = true
             session.connect(base: base, token: token)

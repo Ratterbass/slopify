@@ -8,6 +8,7 @@ import com.lukasbaxter.slopify.android.core.model.LibraryLayout
 import com.lukasbaxter.slopify.android.core.model.Playlist
 import com.lukasbaxter.slopify.android.core.model.PlaylistDetail
 import com.lukasbaxter.slopify.android.core.model.Track
+import com.lukasbaxter.slopify.android.core.stores.OfflineStore
 import com.lukasbaxter.slopify.android.core.storage.MemoryStore
 import com.lukasbaxter.slopify.android.design.L
 import com.lukasbaxter.slopify.android.design.i18n.Localizer
@@ -42,6 +43,17 @@ class LibraryArrangementTest {
         val a = LibraryArrangement(listOf(pl("p1"), pl("p2")), emptyList(), emptyList(), layout, emptyList())
         assertEquals(listOf("p1"), a.kids["f1"]?.map { it.id })
         assertEquals(listOf("p2"), a.kids["f2"]?.map { it.id })
+    }
+
+    class OfflineCollectionIdsTest {
+        @Test fun onlyCollectionsWithSavedTracksAreHeld() {
+            val collections = listOf(
+                OfflineStore.Collection("p1", "P1", "playlist", listOf("a", "b")),
+                OfflineStore.Collection("p2", "P2", "playlist", listOf("c")),
+            )
+            assertEquals(setOf("p1"), offlineCollectionIds(collections, setOf("b")))
+            assertEquals(emptySet<String>(), offlineCollectionIds(collections, emptySet()))
+        }
     }
 
     @Test fun treeAndFlatShown() {
