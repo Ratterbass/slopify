@@ -289,13 +289,15 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
   ].filter(Boolean);
   const q = libQuery.trim().toLowerCase();
   const matches = (n) => !q || (n || '').toLowerCase().includes(q);
+  // Offline always means every local download is available in the library,
+  // regardless of the online liked-only preference.
   const showLiked = (!libFilter || libFilter === 'playlist') && matches(t('Liked Songs')) && !offlineMode && !likedOnly;
   // A filter, a search or no connection: one flat list, what is in folders
   // included (and no dragging: the order shown is not the whole library).
   const flat = Boolean(libFilter || q || offlineMode);
   const flatEntries = useMemo(() => top.flatMap((e) => (e.kind === 'folder' ? folderKids.get(e.id) || [] : [e])), [top, folderKids]);
   const shownEntries = flat
-    ? flatEntries.filter((e) => (!libFilter || e.kind === libFilter) && matches(e.item.Name) && (!likedOnly || e.kind === 'playlist' || (e.kind === 'album' ? savedAlbums.some((a) => a.Id === e.id) : e.kind === 'artist' ? followedArtists.some((a) => a.Id === e.id) : false)) && (!offlineMode || (e.kind === 'track' ? offlineLib.tracks?.some((t) => t.Id === e.id) : e.offlineTracks?.length || downloaded.has(e.id))))
+    ? flatEntries.filter((e) => (!libFilter || e.kind === libFilter) && matches(e.item.Name) && (offlineMode || !likedOnly || e.kind === 'playlist' || (e.kind === 'album' ? savedAlbums.some((a) => a.Id === e.id) : e.kind === 'artist' ? followedArtists.some((a) => a.Id === e.id) : e.kind === 'track' ? e.item.UserData?.IsFavorite === true : false)) && (!offlineMode || (e.kind === 'track' ? offlineLib.tracks?.some((t) => t.Id === e.id) : e.offlineTracks?.length || downloaded.has(e.id))))
     : top.flatMap((e) => (e.kind === 'folder' && openFolders.has(e.id) && !shut ? [e, ...(folderKids.get(e.id) || []).map((k) => ({ ...k, parent: e.id }))] : [e]));
   // Artists cannot be downloaded: offline the chip goes, and a filter on it with it.
   useEffect(() => { if (offlineMode && libFilter === 'artist') setLibFilter(null); }, [offlineMode, libFilter]);
@@ -394,7 +396,7 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
           {[['playlist', t('Playlists')], ['album', t('Albums')], ['artist', t('Artists')], ['track', t('Songs')]].map(([k, label]) => (!libFilter || libFilter === k) && (
             <button key={k} className={`pill ${libFilter === k ? 'on' : ''}`} onClick={() => setLibFilter(libFilter === k ? null : k)}>{label}</button>
           ))}
-          <button className={`pill ${likedOnly ? 'on' : ''}`} aria-pressed={likedOnly} onClick={() => { const next = !likedOnly; setLikedOnly(next); localStorage.setItem('slopify.libraryLikedOnly', String(next)); }}>{t('Liked only')}</button>
+          <button className={`pill ${likedOnly && !offlineMode ? 'on' : ''}`} aria-pressed={likedOnly && !offlineMode} disabled={offlineMode} title={offlineMode ? t('Offline mode shows all downloaded music') : undefined} onClick={() => { const next = !likedOnly; setLikedOnly(next); localStorage.setItem('slopify.libraryLikedOnly', String(next)); }}>{t('Liked only')}</button>
         </div>
         {searching && phone ? (
           <div className="libsearch">

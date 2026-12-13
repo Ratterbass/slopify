@@ -168,7 +168,7 @@ internal fun LibraryScreen() {
     val arrangement = remember(st, pinnedList) { st.arrangement(pinnedList) }
     val flat = LibraryArrangement.isFlat(filter, query, offline)
     val shown = arrangement.shown(filter, query, offline, downloaded, openFolders, shut).filter { entry ->
-        !likedOnly || (entry.kind == LibraryEntry.Kind.Album && entry.id in likes.albums) || (entry.kind == LibraryEntry.Kind.Artist && entry.id in likes.artists)
+        offline || !likedOnly || (entry.kind == LibraryEntry.Kind.Album && entry.id in likes.albums) || (entry.kind == LibraryEntry.Kind.Artist && entry.id in likes.artists)
     }
     val likedName = L("Liked Songs")
     val showLiked = LibraryArrangement.showLiked(filter, query, likedName, offline, LibraryRowModel.LIKED_ID in downloaded)
@@ -416,7 +416,7 @@ internal fun LibraryScreen() {
                 if (offline && f == LibraryFilter.Artist) continue
                 if (filter == null || filter == f) Chip(filterLabel(f), on = filter == f, small = true) { filter = if (filter == f) null else f }
             }
-            Chip(L("Liked only"), on = likedOnly, small = true) { likedOnly = !likedOnly }
+            Chip(L("Liked only"), on = likedOnly && !offline, small = true) { if (!offline) likedOnly = !likedOnly }
         }
         if (searching) {
             // Find row (5.2.5)

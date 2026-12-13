@@ -47,7 +47,7 @@ struct LibraryView: View {
         let flat = LibraryArrangement.isFlat(filter: filter, query: query, offline: offline)
         let downloaded = offlineStore.heldCollections.union(offlineStore.downloadedLibraryIds)
         let shown = arrangement.shown(filter: filter, query: query, offline: offline, downloaded: downloaded, openFolders: openFolders, shut: shut)
-            .filter { !likedOnly || ($0.kind == .album && likes.albums.contains($0.id)) || ($0.kind == .artist && likes.artists.contains($0.id)) }
+            .filter { offline || !likedOnly || ($0.kind == .album && likes.albums.contains($0.id)) || ($0.kind == .artist && likes.artists.contains($0.id)) }
         let showLiked = LibraryArrangement.showLiked(filter: filter, query: query, likedName: L("Liked Songs"), offline: offline, likedDownloaded: downloaded.contains(LibraryRowModel.likedId))
         VStack(spacing: 0) {
             header
@@ -150,7 +150,7 @@ struct LibraryView: View {
                     Chip(label(f), on: filter == f, small: true) { filter = filter == f ? nil : f }
                 }
             }
-            Chip(L("Liked only"), on: likedOnly, small: true) { likedOnly.toggle() }
+            Chip(L("Liked only"), on: likedOnly && !offline, small: true) { if !offline { likedOnly.toggle() } }
         }
         .padding(.vertical, 8)
     }
