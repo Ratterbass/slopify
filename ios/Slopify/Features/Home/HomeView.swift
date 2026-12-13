@@ -103,9 +103,11 @@ struct HomeView: View {
         let sections = store.sections(filter)
         VStack(alignment: .leading, spacing: 0) {
             if !Connectivity.shared.offline, store.data.concertsLocationRequired == true {
-                concertsShelf(items: [], locationRequired: true)
+                concertsShelf(items: [], locationRequired: true, refreshFailed: store.data.concertsRefreshFailed == true)
             } else if let concerts = store.data.upcomingConcerts, !concerts.isEmpty {
-                concertsShelf(items: concerts, locationRequired: false)
+                concertsShelf(items: concerts, locationRequired: false, refreshFailed: store.data.concertsRefreshFailed == true)
+            } else if store.data.concertsRefreshFailed == true {
+                concertsShelf(items: [], locationRequired: false, refreshFailed: true)
             }
             ForEach(sections, id: \.self) { s in
                 section(s).padding(.bottom, 24)
@@ -113,12 +115,13 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder private func concertsShelf(items: [UpcomingConcert], locationRequired: Bool) -> some View {
+    @ViewBuilder private func concertsShelf(items: [UpcomingConcert], locationRequired: Bool, refreshFailed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L("Upcoming concerts")).font(.headline).foregroundStyle(theme.fg)
             if locationRequired {
                 Text(L("Set a city or country in Settings to see nearby concerts.")).font(.subheadline).foregroundStyle(theme.fgSub)
             } else {
+                if refreshFailed { Text(L("Could not refresh concert dates. Showing saved results if available; pull to refresh.")).font(.caption).foregroundStyle(theme.fgSub) }
                 ScrollView(.horizontal) {
                     HStack(spacing: 12) {
                         ForEach(items) { event in

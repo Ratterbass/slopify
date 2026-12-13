@@ -28,6 +28,7 @@ class HomeStoreTest {
             "/api/artists" to """{"items":[{"id":"z","name":"Zed","trackCount":1,"albumCount":1,"image":null,"banner":null}],"total":1}""",
             "/api/home/stations" to """{"items":[{"id":"s1","name":"Station","with":[{"id":"w1","name":"W1"},{"id":"w2","name":"W2"}],"color":"#1e3264","art":"art_${"a".repeat(40)}"}]}""",
             "/api/home/mixes" to """{"items":[{"genre":"Hip-Hop","name":"Hip-Hop Mix","artists":[{"id":"b","name":"High"},{"id":"a","name":"Low"}],"color":"#e8115b","art":"art_${"b".repeat(40)}","day":"2026-11-17"}]}""",
+            "/api/me/tours/upcoming" to """{"items":[{"id":"event1","artistId":"b","artistName":"High","startsAt":"2026-12-20T20:00:00Z","venue":"Hall","city":"Berlin","ticketLinks":[],"source":"ticketmaster"}],"total":1,"locationRequired":false,"lastUpdated":1760000000000}""",
         )
     }
 
@@ -71,6 +72,20 @@ class HomeStoreTest {
             assertEquals(2, store.data.radar.size)
             assertNotNull(store.state.value.radarError)
             assertEquals("boom", store.state.value.radarError)
+        }
+    }
+
+    @Test fun concertFeedKeepsCachedResultsAndReportsRefreshFailure() = runTest {
+        StubServer().use { s ->
+            s.serve()
+            val store = HomeStore(backgroundScope)
+            store.load(s.client())
+            assertEquals("event1", store.data.upcomingConcerts.single().id)
+            assertFalse(store.data.concertsRefreshFailed)
+            s.serve(failing = setOf("/api/me/tours/upcoming"))
+            store.load(s.client())
+            assertEquals("event1", store.data.upcomingConcerts.single().id)
+            assertTrue(store.data.concertsRefreshFailed)
         }
     }
 

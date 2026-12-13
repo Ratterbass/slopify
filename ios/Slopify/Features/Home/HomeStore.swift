@@ -31,6 +31,7 @@ final class HomeStore {
         var topMixes: [HomeTopMix]? = nil
         var upcomingConcerts: [UpcomingConcert]? = nil
         var concertsLocationRequired: Bool? = nil
+        var concertsRefreshFailed: Bool? = nil
     }
 
     private(set) var data = Snapshot()
@@ -198,9 +199,13 @@ final class HomeStore {
     }
 
     private func loadUpcomingConcerts(_ api: APIClient) async {
-        guard let result = try? await api.upcomingConcerts(), !Task.isCancelled else { return }
+        guard let result = try? await api.upcomingConcerts(), !Task.isCancelled else {
+            data.concertsRefreshFailed = true
+            return
+        }
         data.upcomingConcerts = result.items
         data.concertsLocationRequired = result.locationRequired
+        data.concertsRefreshFailed = false
     }
 
     /// Local patch after a request: the release shows its new state at once.

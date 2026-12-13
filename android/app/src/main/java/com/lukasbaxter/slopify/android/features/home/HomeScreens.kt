@@ -175,8 +175,8 @@ fun HomeView() {
                 }
             }
             item(key = "top") { Spacer(Modifier.height(16.dp)) }
-            if (!app.connectivity.offline.value && (st.data.upcomingConcerts.isNotEmpty() || st.data.concertsLocationRequired)) {
-                item(key = "upcoming-concerts") { UpcomingConcertShelf(st.data.upcomingConcerts, st.data.concertsLocationRequired) }
+            if (!app.connectivity.offline.value && (st.data.upcomingConcerts.isNotEmpty() || st.data.concertsLocationRequired || st.data.concertsRefreshFailed)) {
+                item(key = "upcoming-concerts") { UpcomingConcertShelf(st.data.upcomingConcerts, st.data.concertsLocationRequired, st.data.concertsRefreshFailed) }
             }
             for (s in st.data.sections(filter)) {
                 item(key = s.name) { Box(Modifier.padding(bottom = 24.dp)) { HomeSection(s, st.data) } }
@@ -193,7 +193,7 @@ fun HomeView() {
 }
 
 @Composable
-private fun UpcomingConcertShelf(items: List<com.lukasbaxter.slopify.android.core.model.UpcomingConcert>, locationRequired: Boolean) {
+private fun UpcomingConcertShelf(items: List<com.lukasbaxter.slopify.android.core.model.UpcomingConcert>, locationRequired: Boolean, refreshFailed: Boolean) {
     val nav = LocalAppModel.current.nav
     val theme = LocalTheme.current
     val uri = LocalUriHandler.current
@@ -202,6 +202,7 @@ private fun UpcomingConcertShelf(items: List<com.lukasbaxter.slopify.android.cor
         if (locationRequired) {
             Text(L("Set a city or country in Settings to see nearby concerts."), color = theme.fgSub, fontSize = 13.sp)
         } else {
+            if (refreshFailed) Text(L("Could not refresh concert dates. Showing saved results if available; pull to refresh."), color = theme.fgSub, fontSize = 12.sp)
             items.forEach { event ->
                 Row(Modifier.fillMaxWidth().background(theme.card, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).clickable { nav.push(Route.Artist(event.artistId)) }.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

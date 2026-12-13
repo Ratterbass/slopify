@@ -67,6 +67,7 @@ data class HomeSnapshot(
     val topMixes: List<TopMix> = emptyList(),
     val upcomingConcerts: List<UpcomingConcert> = emptyList(),
     val concertsLocationRequired: Boolean = false,
+    val concertsRefreshFailed: Boolean = false,
 ) {
     val shortcuts: List<HomeLogic.Shortcut> get() = HomeLogic.shortcuts(picks, playlists, albums)
     val mixSeeds: List<HomeLogic.RankedArtist> get() = HomeLogic.mixSeeds(topArtists, artists)
@@ -157,8 +158,11 @@ class HomeStore(
     }
 
     private suspend fun loadUpcomingConcerts(api: ApiClient) {
-        val result = attempt { api.upcomingConcerts() } ?: return
-        mutable.update { state -> state.copy(data = state.data.copy(upcomingConcerts = result.items, concertsLocationRequired = result.locationRequired)) }
+        val result = attempt { api.upcomingConcerts() }
+        mutable.update { state ->
+            state.copy(data = if (result == null) state.data.copy(concertsRefreshFailed = true)
+            else state.data.copy(upcomingConcerts = result.items, concertsLocationRequired = result.locationRequired, concertsRefreshFailed = false))
+        }
     }
 
     /**

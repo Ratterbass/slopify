@@ -46,6 +46,7 @@ final class HomeStoreTests: XCTestCase {
             "/api/playlists": #"{"items":[{"id":"pl_1","name":"Mine","userId":"u","created":1,"updated":1,"trackCount":2,"cover":null,"aiPrompt":null}]}"#,
             "/api/albums": #"{"items":[{"id":"l1","name":"Lib","artist":"Y","artistId":null,"year":null,"trackCount":1,"durationMs":1,"cover":null,"addedAt":1}],"total":1}"#,
             "/api/artists": #"{"items":[{"id":"z","name":"Zed","trackCount":1,"albumCount":1,"image":null,"banner":null}],"total":1}"#,
+            "/api/me/tours/upcoming": #"{"items":[{"id":"event1","artistId":"b","artistName":"High","startsAt":"2026-12-20T20:00:00Z","venue":"Hall","city":"Berlin","ticketLinks":[],"source":"ticketmaster"}],"total":1,"locationRequired":false,"lastUpdated":1760000000000}"#,
         ]
     }
 
@@ -60,6 +61,17 @@ final class HomeStoreTests: XCTestCase {
         // No last-played dates in /api/home: Jump back in stays hidden, as on the web. No Recently
         // played (the shortcuts are what was played last); Your Top Songs at the bottom.
         XCTAssertEqual(store.sections(.all), [.shortcuts, .madeForYou, .stations, .topMixes, .radar, .topArtists, .topSongs])
+    }
+
+    func testConcertFeedKeepsCachedResultsAndReportsRefreshFailure() async {
+        let store = HomeStore(); store.cacheDir = nil
+        await store.load(api: api())
+        XCTAssertEqual(store.data.upcomingConcerts?.first?.id, "event1")
+        XCTAssertEqual(store.data.concertsRefreshFailed, false)
+        HomeStubProtocol.failing = ["/api/me/tours/upcoming"]
+        await store.load(api: api())
+        XCTAssertEqual(store.data.upcomingConcerts?.first?.id, "event1")
+        XCTAssertEqual(store.data.concertsRefreshFailed, true)
     }
 
     func testStationsAndTopMixesDecodeAndSkipTheMixSeeds() async throws {
