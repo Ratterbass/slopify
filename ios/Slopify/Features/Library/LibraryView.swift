@@ -279,8 +279,9 @@ struct LibraryView: View {
             ForEach(models) { m in
                 row(m, flat: flat, arrangement: a, shown: shown, showLiked: showLiked) { LibraryListRow(model: m) }
             }
-            ForEach(Array(songRows.enumerated()), id: \.element.id) { index, track in
+            ForEach(songRows, id: \.id) { track in
                 TrackRow(track: track, showArt: true, isDownloaded: offline, onTap: {
+                    let index = songRows.firstIndex(of: track) ?? 0
                     player.play(songRows, startAt: index, context: "library-songs")
                 })
             }
