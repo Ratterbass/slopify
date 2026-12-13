@@ -21,8 +21,10 @@ Re-imports are safe: matched listens use the existing `(user, timestamp,
 track)` key; unmatched listens use `(user, timestamp, normalized title,
 normalized artist)`. If a later import can match an existing unmatched listen,
 Slopify moves it into the library-linked history instead of adding a second
-listen. After library changes, Slopify also retries matching unresolved listens
-in bounded batches as the user browses or exports history. Koito and
+listen. When a library scan imports or retags a track, Slopify immediately
+checks the indexed normalized title/artist key and promotes matching listens
+for every user. A bounded-batch reconciliation remains as a fallback for
+existing unresolved records when users browse or export history. Koito and
 ListenBrainz exports include retained unmatched listens.
 
 Reset history deletes the signed-in user's matched and unmatched play history

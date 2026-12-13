@@ -18,12 +18,11 @@ import { Readable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { Zip, ZipPassThrough, Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
 import { KoitoHistoryJsonReader } from './koitoHistoryJson.js';
+import { historyMatchKey } from './historyMatch.js';
 
 export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, cacheDir: string = dataDir) {
   const auth = { preHandler: (app as any).requireUser };
   const uid = (req: any) => req.user.id as string;
-  const normalizeHistoryName = (s: unknown) => String(s || '').normalize('NFKC').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  const historyMatchKey = (title: unknown, artist: unknown) => JSON.stringify([normalizeHistoryName(title), normalizeHistoryName(artist)]);
   let cachedLibraryMatches: { version: string; tracks: Map<string, string> } | null = null;
   const libraryMatches = (version: string) => {
     if (cachedLibraryMatches?.version === version) return cachedLibraryMatches.tracks;

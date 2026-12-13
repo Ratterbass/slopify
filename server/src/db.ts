@@ -477,6 +477,8 @@ export const MIGRATIONS: string[] = [
      library_version TEXT NOT NULL, cursor_at INTEGER NOT NULL DEFAULT -1,
      cursor_key TEXT NOT NULL DEFAULT '', complete INTEGER NOT NULL DEFAULT 0
    );`,
+  // 53: efficiently promote listens as soon as matching tracks are imported.
+  `CREATE INDEX unmatched_plays_match_key ON unmatched_plays(dedupe_key, user_id, at);`,
 ];
 
 export type DB = Database.Database;

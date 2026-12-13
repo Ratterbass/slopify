@@ -13,6 +13,7 @@ import { buildHead, headOf, reconcileHeads } from './heads.js';
 import { dropGenreCache } from './genres.js';
 import { adoptGone, pruneGone, remapTrackId, retireTrack } from './remap.js';
 import { checkedLength } from './damage.js';
+import { reconcileUnmatchedForTracks } from './historyMatch.js';
 
 export const AUDIO_EXT = new Set(['.flac', '.mp3', '.m4a', '.aac', '.ogg', '.opus', '.wav', '.aiff', '.aif', '.wma', '.ape', '.wv']);
 export const COVER_NAMES = ['cover', 'folder', 'front', 'album', 'artwork'];
@@ -112,6 +113,7 @@ async function scan(db: DB, opts: ScanOptions, t0: number, scanId: number): Prom
   const seen = new Set<string>();
   const seenIds = new Set<string>(); // ids met under some path this scan (a renamed file keeps its id)
   const newIds: string[] = []; // ids this scan put in the library for the first time
+  const reconciledIds: string[] = []; // newly indexed or retagged tracks to match immediately
   // Where the cached heads and whole-song copies live (the scanner's dataDir is the cache dir).
   const cacheDir = opts.heads?.cacheDir ?? opts.dataDir;
   const coverCache = new Map<string, string | null>();
@@ -283,6 +285,7 @@ async function scan(db: DB, opts: ScanOptions, t0: number, scanId: number): Prom
     if (replaced) db.prepare("UPDATE tracks SET path = path || '#replaced' WHERE id = ?").run(replaced);
     tx();
     claimed.add(rec); dupMemo.delete(rec);
+    reconciledIds.push(id);
     if (replaced) { remapTrackId(db, replaced, id, cacheDir); db.prepare('DELETE FROM tracks WHERE id = ?').run(replaced); }
     else if (isNew) newIds.push(id);
     seenIds.add(id);
@@ -329,6 +332,10 @@ async function scan(db: DB, opts: ScanOptions, t0: number, scanId: number): Prom
   // can never quietly return the wrong songs for long.
   if (fullScan) { try { db.exec("INSERT INTO tracks_fts(tracks_fts) VALUES('rebuild')"); } catch (e: any) { log(`search index rebuild failed: ${e.message}`); } }
   bumpLibraryVersion(db);
+  if (reconciledIds.length) {
+    const promoted = reconcileUnmatchedForTracks(db, reconciledIds);
+    if (promoted) log(`matched ${promoted} imported history listens to newly indexed tracks`);
+  }
   if (added || changed || removed) dropGenreCache(); // new or gone tags shift the live genre vote
   const ms = Date.now() - t0;
   db.prepare('UPDATE scans SET finished = ?, files = ?, added = ?, changed = ?, removed = ?, error = ? WHERE id = ?').run(Date.now(), files, added, changed, removed, removalSkipped ?? null, scanId);

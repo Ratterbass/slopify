@@ -191,7 +191,7 @@ const shortDay = (iso) => { const d = new Date(`${iso}T00:00:00`); return d.toLo
 function LineChart({ title, points, cumulative = false }) {
   const [hover, setHover] = useState(null);
   const W = 640, H = 220, PL = 44, PR = 12, PT = 12, PB = 28;
-  const rows = points.map((p, i) => ({ ...p })); // {label, streams, minutes}
+  const rows = points.map((p) => ({ ...p })); // {label, streams, minutes}
   if (cumulative) { let a = 0, b = 0; for (const r of rows) { a += r.streams; b += r.minutes; r.streams = a; r.minutes = b; } }
   const n = rows.length;
   const max = Math.max(1, ...rows.map((r) => Math.max(r.streams, r.minutes)));
@@ -252,10 +252,14 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
   const [showAll, setShowAll] = useState(false);
   const [more, setMore] = useState(false);
   const [done, setDone] = useState(false);
-  const [recentFilter, setRecentFilter] = useState('all');
+  const [recentFilter, setRecentFilter] = useState('library');
   const [transfer, setTransfer] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const importRef = useRef(null);
+  const toggleRecentFilter = () => {
+    setRecentFilter((current) => current === 'missing' ? 'library' : 'missing');
+    setRecent(null); setShowAll(false); setDone(false);
+  };
   const refreshHistory = () => {
     setData({}); setRecent(null); setDone(false);
     relayHistory(jf, { range }).then((r) => setData((d) => ({ ...d, [range]: r }))).catch((e) => setData((d) => ({ ...d, [range]: { error: e.message } })));
@@ -277,20 +281,20 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
     try { await jf._fetch('/api/history', { method: 'DELETE' }); refreshHistory(); setTransfer(t('Listening history reset')); }
     catch (e) { setTransfer(t('Reset failed: {error}', { error: e.message })); }
   };
-  useEffect(() => { try { localStorage.setItem('conduit.histRange2', range); } catch {} }, [range]);
+  useEffect(() => { try { localStorage.setItem('conduit.histRange2', range); } catch { /* storage can be disabled */ } }, [range]);
   useEffect(() => {
     if (data[range]) return undefined;
     let alive = true;
     relayHistory(jf, { range }).then((r) => { if (alive) setData((d) => ({ ...d, [range]: r })); })
       .catch((e) => { if (alive) setData((d) => ({ ...d, [range]: { error: e.message } })); });
     return () => { alive = false; };
-  }, [range, jf]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [range, jf]);
   useEffect(() => {
     if (recent) return undefined;
     let alive = true;
     relayHistory(jf, { recent: 1, scope: recentFilter }).then((r) => { if (alive) setRecent(r.listens || []); }).catch(() => { if (alive) setRecent([]); });
     return () => { alive = false; };
-  }, [jf, recentFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [jf, recentFilter]);
   const loadMore = async () => {
     if (!recent?.length || more) return;
     setMore(true);
@@ -306,7 +310,7 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
     const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) loadMore(); }, { root: el.closest('.content'), rootMargin: '2000px 0px' });
     io.observe(el);
     return () => io.disconnect();
-  }, [showAll, done, recent]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showAll, done, recent]);
 
   const st = data[range];
   const suffix = (RANGES.find((r) => r[0] === range) || RANGES[2])[2];
@@ -356,7 +360,7 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
   const albums = Carousel({ items: st?.topAlbums || [], itemHeight: 255, render: albumCard });
 
   // Recent streams grouped by calendar day, newest first, with a sticky day label.
-  const filteredRecent = (recent || []).filter((listen) => recentFilter === 'all' || (recentFilter === 'library' ? listen.inLibrary !== false : listen.inLibrary === false));
+  const filteredRecent = (recent || []).filter((listen) => recentFilter === 'missing' ? listen.inLibrary === false : listen.inLibrary !== false);
   const shownRecent = showAll ? filteredRecent : filteredRecent.slice(0, 8);
   const groups = [];
   for (const l of shownRecent) { const day = LL(l.ts); const g = groups[groups.length - 1]; if (g && g.day === day) g.rows.push(l); else groups.push({ day, rows: [l] }); }
@@ -410,6 +414,16 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
               <button className="sf-history-action danger" onClick={() => void resetHistory()}>{t('Reset')}</button></div>
           </div>}
         </section>
+        <div className="sf-history-scope">
+          <div>
+            <h2>{t('Recent streams')}</h2>
+            <p>{t('Showing {scope}', { scope: recentFilter === 'missing' ? t('Not in library') : t('In library') })}</p>
+          </div>
+          <button type="button" className="sf-history-toggle" role="switch" aria-checked={recentFilter === 'missing'} aria-label={t('Show listens not in the library')} onClick={toggleRecentFilter}>
+            <span>{recentFilter === 'missing' ? t('Not in library') : t('In library')}</span>
+            <span className="sf-history-toggle-track" aria-hidden="true"><span /></span>
+          </button>
+        </div>
         {/* Range listbox (right on desktop) + the six text-only stat cards. */}
         <section className="sf-stats-row">
           {phone ? (
@@ -489,11 +503,6 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
               </div>
             </Section>
             <Section title={t('Recent streams')} description={t('Your recently played tracks')}>
-              <div className="sf-history-filter" role="group" aria-label={t('Filter recent streams')}>
-                {[
-                  ['all', t('All')], ['library', t('In library')], ['missing', t('Not in library')],
-                ].map(([key, label]) => <button key={key} type="button" className={recentFilter === key ? 'selected' : ''} disabled={recentFilter === key} aria-pressed={recentFilter === key} onClick={() => { setRecentFilter(key); setRecent(null); setShowAll(false); setDone(false); }}>{label}</button>)}
-              </div>
               {recent === null ? (
                 <ul className="sf-streams">{[0, 1, 2, 3].map((i) => <li key={i} className="sf-stream-skel"><span className="sf-skel-img" /><span className="sf-skel-text" style={{ width: '15rem' }} /><span className="sf-skel-text sf-right" style={{ width: '4rem' }} /></li>)}</ul>
               ) : filteredRecent.length === 0 ? (
