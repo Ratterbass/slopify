@@ -439,6 +439,15 @@ export const MIGRATIONS: string[] = [
      PRIMARY KEY (artist_id, provider), UNIQUE (provider, external_id)
    );
    CREATE INDEX artist_external_ids_provider ON artist_external_ids(provider, external_id);`,
+  // 48: licensed, attributable artist profile snapshots.
+  `CREATE TABLE artist_profiles (
+     artist_id TEXT PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE,
+     mbid TEXT, bio TEXT, bio_language TEXT, bio_source TEXT, bio_license TEXT,
+     area TEXT, formed TEXT, ended TEXT, genres_json TEXT NOT NULL DEFAULT '[]',
+     links_json TEXT NOT NULL DEFAULT '[]', image_hash TEXT, image_source TEXT,
+     image_license TEXT, attribution TEXT, fetched_at INTEGER, expires_at INTEGER,
+     match_status TEXT NOT NULL DEFAULT 'not_found'
+   );`,
 ];
 
 export type DB = Database.Database;
