@@ -42,6 +42,12 @@ export const PROFILES: Record<string, { bitrate: string }> = { 'aac-320': { bitr
 // (2026-10-16: 2.7 s to start on the home Wi-Fi, 20-30 s on hotel Wi-Fi).
 export const LOSSLESS = 'alac';
 const COPY = 'copy';
+const safeFilename = (value: unknown) => String(value || '')
+  .replace(/[\\/:*?"<>|]+/g, '-')
+  .replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')
+  .replace(/\s+/g, ' ').trim().slice(0, 120);
+const contentDisposition = (filename: string) =>
+  `attachment; filename="${filename.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 const BANDWIDTH: Record<string, number> = { 'aac-96': 125000, 'aac-160': 200000, 'aac-320': 400000, alac: 1500000 };
 const bitrateOf = (profile: string) => Number.parseInt(PROFILES[profile]?.bitrate ?? '320k', 10) * 1000;
 export const isLossless = (p: string) => p === LOSSLESS;
@@ -678,15 +684,13 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     const src = await srcOf(id);
     if (!t || !src) return reply.code(404).send({ error: 'no such track' });
     const q = req.query as any;
-    const safe = (x: string) => String(x || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
-    const base = safe(q.name) || safe(`${t.artist} - ${t.title}`);
+    const base = safeFilename(q.name) || safeFilename(`${t.artist} - ${t.title}`);
     const fmt = String(q.fmt || 'original');
-    const disposition = (name: string) => `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
     if (fmt === 'original' || !Object.hasOwn(DL, fmt)) {
       const ext = path.extname(t.path).toLowerCase();
       let stamp = 0; try { stamp = fs.statSync(src.file).mtimeMs; } catch { /* use source metadata */ }
       const etag = `"${crypto.createHash('sha256').update(`${id}|${t.path}|${stamp}|${src.size}`).digest('hex')}"`;
-      reply.header('Content-Disposition', disposition(`${base}${ext}`));
+      reply.header('Content-Disposition', contentDisposition(`${base}${ext}`));
       return sendRanged(req, reply, src.file, MIME[ext] || 'application/octet-stream', 'private, no-cache', src, 0, etag);
     }
     const d = DL[fmt];
@@ -696,7 +700,7 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     ff.on('exit', () => slot());
     ff.on('error', (e) => { slot(); log(`download ${id}: ffmpeg: ${e.message}`); if (!reply.raw.headersSent) reply.code(503); ff.stdout?.destroy(e); });
     reply.raw.on('close', () => { try { ff.kill('SIGKILL'); } catch { /* gone */ } });
-    reply.header('Content-Disposition', disposition(`${base}.${d.ext}`)).type(d.mime);
+    reply.header('Content-Disposition', contentDisposition(`${base}.${d.ext}`)).type(d.mime);
     return reply.send(ff.stdout);
   });
 
@@ -707,10 +711,9 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
       if (!src) return reply.code(404).send({ error: 'no such track' });
       const meta = db.prepare('SELECT path, title, artist FROM tracks WHERE id=?').get(id) as any;
       const ext = path.extname(src.name).toLowerCase();
-      const safe = (x: string) => String(x || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
       let stamp = 0; try { stamp = fs.statSync(src.file).mtimeMs; } catch { /* fallback */ }
       const etag = `"${crypto.createHash('sha256').update(`${id}|${meta?.path}|${stamp}|${src.size}`).digest('hex')}"`;
-      reply.header('Content-Disposition', `attachment; filename="${safe(`${meta?.artist} - ${meta?.title}`)}${ext}"`);
+      reply.header('Content-Disposition', contentDisposition(`${safeFilename(`${meta?.artist} - ${meta?.title}`)}${ext}`));
       return sendRanged(req, reply, src.file, MIME[ext] || 'application/octet-stream', 'private, no-cache', src, 0, etag);
     }
     const norm = requestedNorm === 'track' || requestedNorm === 'album' ? requestedNorm : null;
@@ -732,9 +735,8 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
       } catch (e: any) { log(`whole ${id}:${profile}: ${e.message}`); return reply.code(503).send({ error: e instanceof Busy ? 'busy' : 'transcode failed' }); }
     }
     const meta = db.prepare('SELECT title, artist FROM tracks WHERE id=?').get(id) as any;
-    const safe = (x: string) => String(x || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
     const st = fs.statSync(out), etag = `"${crypto.createHash('sha256').update(`${id}|${profile}|${requestedNorm}|${st.mtimeMs}|${st.size}`).digest('hex')}"`;
-    reply.header('Content-Disposition', `attachment; filename="${safe(`${meta?.artist} - ${meta?.title}`)}.m4a"`);
+    reply.header('Content-Disposition', contentDisposition(`${safeFilename(`${meta?.artist} - ${meta?.title}`)}.m4a`));
     return sendRanged(req, reply, out, 'audio/mp4', 'private, no-cache', undefined, 0, etag);
   };
 

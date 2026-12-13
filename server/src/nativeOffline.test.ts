@@ -66,6 +66,23 @@ describe('native offline API', () => {
     expect((await request('GET', `/api/offline/tracks/${trackId}/download?quality=bad`)).statusCode).toBe(403);
   });
 
+  it('encodes non-ASCII and strips control characters from download filenames', async () => {
+    const album = (await request('GET', '/api/albums?limit=1')).json().items[0];
+    const trackId = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0].id;
+    const db = (app as any).db;
+    const previous = db.prepare('SELECT title, artist FROM tracks WHERE id=?').get(trackId);
+    try {
+      db.prepare('UPDATE tracks SET title=?, artist=? WHERE id=?').run('Song\u0001\nTitle 🎵', 'Artist 世界', trackId);
+      const response = await request('GET', `/api/offline/tracks/${trackId}/download?quality=original`);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-disposition']).toContain("filename*=UTF-8''");
+      expect(response.headers['content-disposition']).toContain('%F0%9F%8E%B5');
+      expect(/[\x00-\x1f\x7f-\x9f]/.test(response.headers['content-disposition'])).toBe(false);
+    } finally {
+      db.prepare('UPDATE tracks SET title=?, artist=? WHERE id=?').run(previous.title, previous.artist, trackId);
+    }
+  });
+
   it('applies per-user download enablement, quality allowlists, and per-track size limits', async () => {
     const album = (await request('GET', '/api/albums?limit=1')).json().items[0];
     const trackId = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0].id;
