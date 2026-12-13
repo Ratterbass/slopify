@@ -118,6 +118,9 @@ struct ArtistDetail: Codable, Hashable, Sendable {
     var albums: [Album]
     var appearsOn: [Album]
     var tracks: [Track]
+    init(artist: Artist, followed: Bool = false, albums: [Album] = [], appearsOn: [Album] = [], tracks: [Track] = []) {
+        self.artist = artist; self.followed = followed; self.albums = albums; self.appearsOn = appearsOn; self.tracks = tracks
+    }
     init(from decoder: Decoder) throws {
         artist = try Artist(from: decoder)
         let c = try decoder.container(keyedBy: K.self)
