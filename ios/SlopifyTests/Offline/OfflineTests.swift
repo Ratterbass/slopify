@@ -18,7 +18,7 @@ final class OfflineStubProtocol: URLProtocol {
         let id = parts.count > 4 && parts[1] == "offline" ? parts[3] : parts.count > 2 ? parts[2] : ""
         Self.lock.lock(); Self.requests.append(url.path + "?" + (url.query ?? "")); if request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer ") == true { Self.bearerRequests += 1 }; let fail = Self.failing.contains(id); let down = Self.unreachable.contains(id); Self.lock.unlock()
         if down { client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)); return }
-        if url.path == "/api/plays" {
+        if url.path == "/api/plays" || url.path == "/api/offline/play-events/v1" {
             let r = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
             client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(#"{"ok":true}"#.utf8))
@@ -369,7 +369,7 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(store.index.plays.count, 2)
         await store.flushPlays()
         XCTAssertTrue(store.index.plays.isEmpty)
-        XCTAssertEqual(OfflineStubProtocol.seen.filter { $0.hasPrefix("/api/plays") }.count, 2)
+        XCTAssertEqual(OfflineStubProtocol.seen.filter { $0.hasPrefix("/api/offline/play-events/v1") }.count, 2)
     }
 
     func testSearchOfflineUsesDownloadedSongs() async throws {

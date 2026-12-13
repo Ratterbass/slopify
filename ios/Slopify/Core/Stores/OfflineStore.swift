@@ -242,10 +242,18 @@ final class OfflineStore {
 
     // MARK: Offline plays
 
-    func recordPlay(_ trackId: String, at: Double) {
+    func recordPlay(_ session: PlaySession) {
         guard scope != nil else { return }
-        index.plays.append(OfflinePlay(id: trackId, at: at))
+        index.plays.append(OfflinePlay(
+            id: session.trackId, at: Double(session.startedAt), eventId: session.clientEventId,
+            listenedMs: session.listenedMs, endMs: session.endMs, durationMs: session.durationMs,
+            completed: session.completed, contextId: session.contextId, metadata: session.metadata,
+        ))
         persist()
+    }
+
+    func recordPlay(_ trackId: String, at: Double) {
+        recordPlay(PlaySession(trackId: trackId, startedAt: Int64(at)))
     }
 
     /// `flushOfflinePlays`: oldest first, stop at the first failure, drop what was sent.
@@ -255,7 +263,7 @@ final class OfflineStore {
         defer { flushing = false }
         var upTo: Double?
         for p in index.plays.sorted(by: { $0.at < $1.at }) {
-            do { try await api.postPlay(trackId: p.id, at: p.at, client: "offline") } catch { break }
+            do { try await api.postPlayEvents([p.session]) } catch { break }
             upTo = p.at
         }
         guard let upTo else { return }

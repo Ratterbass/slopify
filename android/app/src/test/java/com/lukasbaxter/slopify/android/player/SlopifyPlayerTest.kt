@@ -379,7 +379,7 @@ class SlopifyPlayerTest {
     @Test fun offlinePlayGoesToTheHook() = runTest {
         val r = makePlayer()
         val queued = mutableListOf<String>()
-        r.p.onOfflinePlay = { id, _ -> queued += id }
+        r.p.onOfflinePlay = { session -> queued += session.trackId }
         r.l.edit { it.copy(connection = SessionConnection.Disconnected) }
         r.b.offline = true
         r.p.play(playerTracks("a"))

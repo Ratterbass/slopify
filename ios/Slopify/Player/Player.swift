@@ -89,7 +89,7 @@ final class Player {
     @ObservationIgnored var likes: Likes?
     /// A play the server could not be told about (no network): queue it for POST /api/plays
     /// with `client: "offline"` later (§13, §15.1). Offline task sets it.
-    @ObservationIgnored var onOfflinePlay: ((_ trackId: String, _ at: Double) -> Void)?
+    @ObservationIgnored var onOfflinePlay: ((PlaySession) -> Void)?
     /// Downloaded tracks and the current context, used to transform the queue offline.
     @ObservationIgnored var offlineTracks: (() -> [Track])?
     @ObservationIgnored var offlineContextTracks: ((String?) -> [Track])?
@@ -139,7 +139,7 @@ final class Player {
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var lastTickAt: Double = 0
     @ObservationIgnored private var lastHeadSave: Double = 0
-    @ObservationIgnored private var listen = Listen(id: "", playedFor: 0, logged: true, startedAt: 0)
+    @ObservationIgnored private var listen = Listen(id: "", playedFor: 0, logged: true, startedAt: 0, eventId: "", durationMs: nil, metadata: nil)
     @ObservationIgnored private var localVolume: Double = 100
     @ObservationIgnored private var stepper = VolumeStepper()
     @ObservationIgnored private var likedOverride: [String: Bool] = [:]
@@ -158,7 +158,15 @@ final class Player {
     @ObservationIgnored private var notes: [NSObjectProtocol] = []
     @ObservationIgnored private var prewarmedAt: [String: Double] = [:]
 
-    private struct Listen { var id: String; var playedFor: Double; var logged: Bool; var startedAt: Double }
+    private struct Listen {
+        var id: String
+        var playedFor: Double
+        var logged: Bool
+        var startedAt: Double
+        var eventId: String
+        var durationMs: Int64?
+        var metadata: PlayMetadata?
+    }
 
     init() {}
 
@@ -1089,7 +1097,10 @@ final class Player {
     }
 
     private func newListen(_ id: String) {
-        listen = Listen(id: id, playedFor: 0, logged: false, startedAt: now)
+        let track = model.entries.first { $0.track.id == id }?.track
+        listen = Listen(id: id, playedFor: 0, logged: false, startedAt: now, eventId: UUID().uuidString,
+                        durationMs: track.map { Int64($0.duration * 1000) },
+                        metadata: track.map { PlayMetadata(title: $0.title, artist: $0.artist, album: $0.album) })
     }
 
     /// The server logs a play after 8 s of `playing` reports. Without a socket we POST it.
@@ -1102,7 +1113,17 @@ final class Player {
         let id = listen.id, at = listen.startedAt, client = playClient
         lastTask = Task { [weak self] in
             do { try await backend.postPlay(trackId: id, at: at, client: client) }
-            catch APIError.offline { self?.onOfflinePlay?(id, at) }
+            catch APIError.offline {
+                guard let self else { return }
+                self.onOfflinePlay?(PlaySession(
+                    trackId: id, startedAt: Int64(self.listen.startedAt),
+                    listenedMs: Int64(self.listen.playedFor * 1000),
+                    endMs: Int64(self.positionNow() * 1000),
+                    durationMs: self.listen.durationMs, completed: false,
+                    source: "offline", contextId: self.model.context, metadata: self.listen.metadata,
+                    clientEventId: self.listen.eventId
+                ))
+            }
             catch {}
         }
     }

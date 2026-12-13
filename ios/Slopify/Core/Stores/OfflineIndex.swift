@@ -26,11 +26,6 @@ struct OfflineTrack: Codable, Hashable, Sendable {
 }
 
 /// A play the server could not be told about; sent later with `client: "offline"`.
-struct OfflinePlay: Codable, Hashable, Sendable {
-    var id: String
-    var at: Double
-}
-
 /// `{have}/{total}` of one collection.
 struct OfflineSummary: Hashable, Sendable {
     var have: Int
@@ -44,6 +39,31 @@ struct OfflineProgress: Hashable, Sendable {
     var done: Int
     var total: Int
     var failed: Int
+}
+
+struct OfflinePlay: Codable, Hashable, Sendable {
+    var id: String
+    var at: Double
+    var eventId: String?
+    var listenedMs: Int64?
+    var endMs: Int64?
+    var durationMs: Int64?
+    var completed: Bool?
+    var contextId: String?
+    var metadata: PlayMetadata?
+
+    init(id: String, at: Double, eventId: String? = nil, listenedMs: Int64 = 0, endMs: Int64 = 0,
+         durationMs: Int64? = nil, completed: Bool = false, contextId: String? = nil, metadata: PlayMetadata? = nil) {
+        self.id = id; self.at = at; self.eventId = eventId; self.listenedMs = listenedMs
+        self.endMs = endMs; self.durationMs = durationMs; self.completed = completed
+        self.contextId = contextId; self.metadata = metadata
+    }
+
+    var session: PlaySession {
+        PlaySession(trackId: id, startedAt: Int64(at), listenedMs: listenedMs ?? 0, endMs: endMs ?? 0,
+                    durationMs: durationMs, completed: completed ?? false, contextId: contextId,
+                    metadata: metadata, clientEventId: eventId ?? UUID().uuidString)
+    }
 }
 
 /// One account's offline library as plain data (web store.js upsert / remove / summary), kept

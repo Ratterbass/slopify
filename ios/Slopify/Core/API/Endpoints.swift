@@ -283,6 +283,10 @@ extension APIClient {
         struct B: Encodable { var trackId: String; var at: Double?; var client: String }
         let _: OK = try await send("POST", "api/plays", body: B(trackId: trackId, at: at, client: client))
     }
+    func postPlayEvents(_ events: [PlaySession]) async throws {
+        struct B: Encodable { var events: [PlaySession] }
+        let _: OK = try await send("POST", "api/offline/play-events/v1", body: B(events: events))
+    }
 
     // §16 prefs
     func prefs() async throws -> [String: JSONValue] { try await get("api/prefs") }

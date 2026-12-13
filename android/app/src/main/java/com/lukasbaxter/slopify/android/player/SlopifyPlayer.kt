@@ -5,6 +5,8 @@ import com.lukasbaxter.slopify.android.core.attempt
 import com.lukasbaxter.slopify.android.core.auth.Account
 import com.lukasbaxter.slopify.android.core.model.Prefs
 import com.lukasbaxter.slopify.android.core.model.Track
+import com.lukasbaxter.slopify.android.core.model.PlaySession
+import com.lukasbaxter.slopify.android.core.model.PlayMetadata
 import com.lukasbaxter.slopify.android.core.session.Command
 import com.lukasbaxter.slopify.android.core.session.LanDevice
 import com.lukasbaxter.slopify.android.core.session.NowPlaying
@@ -72,7 +74,7 @@ class SlopifyPlayer(
     override var localFile: ((String) -> File?)? = null
     override var localNormalizationBaked: ((String) -> Boolean)? = null
     override var likes: Likes? = null
-    override var onOfflinePlay: ((String, Double) -> Unit)? = null
+    override var onOfflinePlay: ((PlaySession) -> Unit)? = null
     override var offlineTracks: (() -> List<Track>)? = null
     override var offlineContextTracks: ((String?) -> List<Track>)? = null
 
@@ -142,7 +144,7 @@ class SlopifyPlayer(
     private var ticker: Job? = null
     private var lastTickAt = 0.0
     private var lastHeadSave = 0.0
-    private var listen = Listen("", 0.0, true, 0.0)
+    private var listen = Listen("", 0.0, true, 0.0, "", 0L, null)
     private var localVolume = 100.0
     private val stepper = VolumeStepper()
     private val likedOverride = HashMap<String, Boolean>()
@@ -163,7 +165,15 @@ class SlopifyPlayer(
     private var sessionJob: Job? = null
     private var lastLiked: Boolean? = null
 
-    private data class Listen(val id: String, var playedFor: Double, var logged: Boolean, val startedAt: Double)
+    private data class Listen(
+        val id: String,
+        var playedFor: Double,
+        var logged: Boolean,
+        val startedAt: Double,
+        val eventId: String,
+        val durationMs: Long,
+        val metadata: PlayMetadata?,
+    )
 
     override fun offlineChanged(offline: Boolean) {
         if (!offline) return
@@ -1162,7 +1172,12 @@ class SlopifyPlayer(
     }
 
     private fun newListen(id: String) {
-        listen = Listen(id, 0.0, false, now())
+        val track = model.entries.firstOrNull { it.track.id == id }?.track
+        listen = Listen(
+            id, 0.0, false, now(), java.util.UUID.randomUUID().toString(),
+            track?.duration?.let { (it * 1000).toLong() } ?: 0L,
+            track?.let { PlayMetadata(it.title, it.artist, it.album) },
+        )
     }
 
     /** The server logs a play after 8 s of `playing` reports. Without a socket we POST it. */
@@ -1174,18 +1189,23 @@ class SlopifyPlayer(
         if (link?.state?.value?.connection == SessionConnection.Connected) return
         val backend = backend ?: return
         val id = listen.id
-        val at = listen.startedAt
         val client = playClient
         // What it was picked from, as the report would have said (server: playsrc.ts).
         val ctx = model.context
         val picked = model.picked == id
         lastTask = scope.launch {
             try {
-                backend.postPlay(id, at, client, ctx, picked)
+                backend.postPlay(id, listen.startedAt, client, ctx, picked)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: ApiError.Offline) {
-                onOfflinePlay?.invoke(id, at)
+                onOfflinePlay?.invoke(
+                    PlaySession(
+                        listen.eventId, id, listen.startedAt.toLong(), (listen.playedFor * 1000).toLong(),
+                        (positionNow() * 1000).toLong(), listen.durationMs.takeIf { it > 0 },
+                        false, "offline", ctx, listen.metadata,
+                    )
+                )
             } catch (_: Exception) {
             }
         }

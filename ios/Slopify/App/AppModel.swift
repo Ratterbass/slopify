@@ -31,7 +31,7 @@ final class AppModel {
         OfflineStore.shared = offline
         player.localFile = { [weak offline] id in offline?.localFile(id) }
         player.localNormalizationBaked = { [weak offline] id in offline?.normalizationBaked(id) ?? false }
-        player.onOfflinePlay = { [weak offline] id, at in offline?.recordPlay(id, at: at) }
+        player.onOfflinePlay = { [weak offline] session in offline?.recordPlay(session) }
         player.offlineTracks = { [weak offline] in
             offline?.index.tracks.values.compactMap { $0.file == nil ? nil : $0.track } ?? []
         }

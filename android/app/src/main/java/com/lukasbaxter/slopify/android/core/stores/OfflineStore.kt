@@ -1,7 +1,9 @@
 package com.lukasbaxter.slopify.android.core.stores
 
 import com.lukasbaxter.slopify.android.core.api.ApiClient
-import com.lukasbaxter.slopify.android.core.api.postPlay
+import com.lukasbaxter.slopify.android.core.api.postPlayEvents
+import com.lukasbaxter.slopify.android.core.model.PlaySession
+import com.lukasbaxter.slopify.android.core.model.PlayMetadata
 import com.lukasbaxter.slopify.android.core.model.Track
 import com.lukasbaxter.slopify.android.core.model.asBool
 import com.lukasbaxter.slopify.android.core.model.asString
@@ -25,7 +27,17 @@ class OfflineStore(
 ) {
     @Serializable data class Entry(val track: Track, val quality: String, val norm: String?, val file: String, val bytes: Long = 0, val sha256: String? = null, val etag: String? = null)
     @Serializable data class Collection(val id: String, val name: String, val kind: String, val trackIds: List<String>)
-    @Serializable data class Play(val id: String, val at: Double)
+    @Serializable data class Play(
+        val id: String,
+        val at: Double,
+        val eventId: String? = null,
+        val listenedMs: Long = 0,
+        val endMs: Long = 0,
+        val durationMs: Long? = null,
+        val completed: Boolean = false,
+        val contextId: String? = null,
+        val metadata: PlayMetadata? = null,
+    )
     @Serializable data class Index(
         val entries: Map<String, Entry> = emptyMap(),
         val collections: List<Collection> = emptyList(),
@@ -281,15 +293,24 @@ class OfflineStore(
         mutableState.value = Snapshot(downloadedIds(), total = index.entries.size, completed = downloadedIds().size)
     }
 
-    @Synchronized fun recordPlay(trackId: String, at: Double) {
-        index = index.copy(plays = (index.plays + Play(trackId, at)).takeLast(500))
+    @Synchronized fun recordPlay(session: PlaySession) {
+        index = index.copy(plays = (index.plays + Play(
+            session.trackId, session.startedAt.toDouble(), session.eventId, session.listenedMs,
+            session.endMs, session.durationMs, session.completed, session.contextId, session.metadata,
+        )).takeLast(500))
         persist()
     }
 
     suspend fun flushPlays(api: ApiClient) {
         while (true) {
             val play = synchronized(this) { index.plays.firstOrNull() } ?: return
-            try { api.postPlay(play.id, play.at, "offline") } catch (_: Exception) { return }
+            try {
+                api.postPlayEvents(listOf(PlaySession(
+                    play.eventId ?: java.util.UUID.randomUUID().toString(), play.id, play.at.toLong(),
+                    play.listenedMs, play.endMs, play.durationMs, play.completed, "offline",
+                    play.contextId, play.metadata,
+                )))
+            } catch (_: Exception) { return }
             synchronized(this) {
                 if (index.plays.firstOrNull() == play) {
                     index = index.copy(plays = index.plays.drop(1))

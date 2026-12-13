@@ -2,6 +2,7 @@ package com.lukasbaxter.slopify.android.player
 
 import com.lukasbaxter.slopify.android.core.auth.Account
 import com.lukasbaxter.slopify.android.core.model.Track
+import com.lukasbaxter.slopify.android.core.model.PlaySession
 import com.lukasbaxter.slopify.android.core.session.LanDevice
 import com.lukasbaxter.slopify.android.core.session.SessionClient
 import com.lukasbaxter.slopify.android.core.stores.Likes
@@ -24,7 +25,7 @@ class NoopPlayer : Player {
     override var localFile: ((String) -> File?)? = null
     override var localNormalizationBaked: ((String) -> Boolean)? = null
     override var likes: Likes? = null
-    override var onOfflinePlay: ((String, Double) -> Unit)? = null
+    override var onOfflinePlay: ((PlaySession) -> Unit)? = null
     override var offlineTracks: (() -> List<Track>)? = null
     override var offlineContextTracks: ((String?) -> List<Track>)? = null
 

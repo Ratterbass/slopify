@@ -2,6 +2,7 @@ package com.lukasbaxter.slopify.android.player
 
 import com.lukasbaxter.slopify.android.core.auth.Account
 import com.lukasbaxter.slopify.android.core.model.Track
+import com.lukasbaxter.slopify.android.core.model.PlaySession
 import com.lukasbaxter.slopify.android.core.session.LanDevice
 import com.lukasbaxter.slopify.android.core.session.OutputDevice
 import com.lukasbaxter.slopify.android.core.session.SessionClient
@@ -82,7 +83,7 @@ interface Player {
     /** Hearts for NowPlaying reports, queue items and the media session's like command. */
     var likes: Likes?
     /** A play the server could not be told about: queue it for POST /api/plays (`client: "offline"`). */
-    var onOfflinePlay: ((trackId: String, at: Double) -> Unit)?
+    var onOfflinePlay: ((session: PlaySession) -> Unit)?
     /** Downloaded tracks and the current context, used to transform the queue offline. */
     var offlineTracks: (() -> List<Track>)?
     var offlineContextTracks: ((context: String?) -> List<Track>)?

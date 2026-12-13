@@ -22,6 +22,7 @@ import com.lukasbaxter.slopify.android.core.model.HistoryStats
 import com.lukasbaxter.slopify.android.core.model.HomeData
 import com.lukasbaxter.slopify.android.core.model.HomeStation
 import com.lukasbaxter.slopify.android.core.model.HomeStations
+import com.lukasbaxter.slopify.android.core.model.PlaySession
 import com.lukasbaxter.slopify.android.core.model.ItemLookup
 import com.lukasbaxter.slopify.android.core.model.Items
 import com.lukasbaxter.slopify.android.core.model.LibraryInfo
@@ -354,6 +355,11 @@ suspend fun ApiClient.postPlay(trackId: String, at: Double? = null, client: Stri
     send("POST", "api/plays", buildJsonObject {
         put("trackId", trackId); at?.let { put("at", it) }; put("client", client)
         ctx?.let { put("ctx", it) }; picked?.let { put("picked", it) }
+    })
+
+suspend fun ApiClient.postPlayEvents(events: List<PlaySession>) =
+    send("POST", "api/offline/play-events/v1", buildJsonObject {
+        putJsonArray("events") { events.forEach { add(SlopifyJson.encodeToJsonElement(PlaySession.serializer(), it)) } }
     })
 
 // §16 prefs
