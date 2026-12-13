@@ -670,7 +670,9 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     aac: { args: ['-c:a', 'aac', '-b:a', '256k', '-f', 'adts'], mime: 'audio/aac', ext: 'aac' },
     ogg: { args: ['-c:a', 'libvorbis', '-b:a', '320k', '-f', 'ogg'], mime: 'audio/ogg', ext: 'ogg' },
   };
-  app.get('/api/download/:id', auth, async (req, reply) => {
+  // Bulk native downloads are authenticated and transcodes are concurrency
+  // bounded below; do not apply the shared reverse-proxy IP limiter per track.
+  app.get('/api/download/:id', { ...auth, config: { rateLimit: false } }, async (req, reply) => {
     const id = (req.params as any).id as string;
     const t = db.prepare('SELECT path, title, artist FROM tracks WHERE id = ?').get(id) as any;
     const src = await srcOf(id);

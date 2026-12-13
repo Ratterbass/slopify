@@ -14,7 +14,12 @@ const manifestEtag = (value: string) => `"${crypto.createHash('sha256').update(v
 /** Native offline download contracts. All audio delivery remains on the existing
  * ranged stream/download endpoints; the redirect is same-origin and keeps bearer auth. */
 export function registerNativeOffline(app: FastifyInstance, db: DB, srcOf: (id: string) => Promise<Source | undefined>) {
+  // Bulk transfers make two requests per track (manifest-gated redirect + file
+  // transfer). The app-wide per-IP limiter is shared behind reverse proxies and
+  // can reject ordinary albums; the authenticated endpoint and bounded transcode
+  // slots remain the abuse controls for this route.
   const auth = { preHandler: (app as any).requireUser };
+  const downloadAuth = { ...auth, config: { rateLimit: false } };
   const userPrefs = (uid: string) => JSON.parse((db.prepare('SELECT json FROM prefs WHERE user_id = ?').get(uid) as any)?.json ?? '{}');
   const enabled = (uid: string) => config.offlineDownloadsEnabled && userPrefs(uid).offlineDownloadsEnabled !== false;
   const rawById = db.prepare(`SELECT t.id, t.path, t.mtime, t.size, t.title, t.artist, t.album, t.album_artist,
@@ -94,7 +99,7 @@ export function registerNativeOffline(app: FastifyInstance, db: DB, srcOf: (id: 
     return { collection: { id, kind, name, cover, updatedAt, version, trackCount: ids.length }, items };
   });
 
-  app.get('/api/offline/tracks/:id/download', auth, async (req, reply) => {
+  app.get('/api/offline/tracks/:id/download', downloadAuth, async (req, reply) => {
     const id = String((req.params as any).id), q = req.query as any;
     if (!idPattern.test(id)) return reply.code(404).send({ error: 'no such track' });
     if (!enabled(req.user!.id)) return reply.code(403).send({ error: 'downloads disabled' });

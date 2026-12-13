@@ -9,6 +9,7 @@ struct AccountDrawer: View {
     @Environment(Navigator.self) private var nav
     @Environment(Account.self) private var account
     @Environment(\.theme) private var theme
+    @State private var connectivity = Connectivity.shared
     @State private var appeared = false
     @State private var drag: CGFloat = 0
 
@@ -43,6 +44,17 @@ struct AccountDrawer: View {
                 row(.drawerHistory, L("Listening history")) { nav.open(.history) }
                 row(.drawerDownloads, L("Downloads")) { nav.open(.downloads) }
                 row(.download, L("Offline music")) { nav.open(.offlineMusic) }
+                HStack(spacing: 16) {
+                    IconView(.download, size: 24)
+                    Toggle(L("Offline mode"), isOn: Binding(
+                        get: { connectivity.manual },
+                        set: { connectivity.setManual($0) }
+                    ))
+                    .tint(theme.accent)
+                    .font(.system(size: 16))
+                }
+                .foregroundStyle(theme.fg)
+                .padding(.vertical, 10).padding(.horizontal, 20)
                 row(.drawerSettings, L("Settings")) { nav.open(.settings) }
                 Spacer(minLength: 0)
                 row(.drawerLogOut, L("Log out")) { logOut() }

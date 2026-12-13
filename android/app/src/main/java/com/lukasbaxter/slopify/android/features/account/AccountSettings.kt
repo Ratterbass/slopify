@@ -48,7 +48,6 @@ internal fun AccountSettingsScreen() {
     val prefs by account.prefs.collectAsStateWithLifecycle()
     val user by account.user.collectAsStateWithLifecycle()
     val colors by app.themeStore.colors.collectAsStateWithLifecycle()
-    val manualOffline by app.connectivity.manual.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val appVersion = remember(context) {
         @Suppress("DEPRECATION")
@@ -98,11 +97,6 @@ internal fun AccountSettingsScreen() {
             if (AccountSettingsLogic.normalizeOn(prefs)) L("On: every song at the same loudness") else L("Off"),
             chevron = false,
         ) { save(AccountSettingsLogic.togglePatch("normalize", prefs)) }
-        AccountSettingsRow(
-            L("Force offline"),
-            if (manualOffline) L("On") else L("Off"),
-            chevron = false,
-        ) { app.connectivity.setManual(!manualOffline) }
         // DECISIONS 3: crossfade and gapless run natively, so no "Not on iPhone yet".
         AccountSettingsRow(L("Crossfade"), AccountSettingsLogic.crossfadeLabel(AccountSettingsLogic.crossfade(prefs))) {
             sheet = crossfadeSheet(prefs, ::save)

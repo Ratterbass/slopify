@@ -7,9 +7,16 @@ struct OfflineFetched: Sendable, Equatable {
     var bytes: Int64
 }
 
-enum OfflineFetchError: Error, Equatable {
+enum OfflineFetchError: LocalizedError, Equatable {
     case http(Int)
     case noFile
+
+    var errorDescription: String? {
+        switch self {
+        case .http(let status): return L("Download failed (HTTP {status})", ["status": String(status)])
+        case .noFile: return L("The server returned no download file")
+        }
+    }
 }
 
 /// Fetches one file to `base` + the extension the server names (`.flac`, `.m4a`...). The

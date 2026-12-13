@@ -52,8 +52,8 @@ final class AccountSettingsLogicTests: XCTestCase {
         XCTAssertEqual(AccountSettingsLogic.themeLabel(ThemeColors(accent: "#123456", bg: "#000000", surface: "#111111", fg: "#ffffff")), "Custom")
         XCTAssertFalse(AccountSettingsLogic.canReset(ThemeColors(accent: "#1ED760", bg: "#121212", surface: "#1f1f1f", fg: "#FFFFFF")))
         XCTAssertTrue(AccountSettingsLogic.canReset(ThemePreset.all[1].colors))
-        XCTAssertEqual(AccountSettingsLogic.appVersion("0.1.218", "1218"), "0.1.218 (1218)")
-        XCTAssertEqual(AccountSettingsLogic.appVersion(nil, nil), "Unknown")
+        XCTAssertEqual(AccountSettingsLogic.appVersion("0.1.218", build: "1218"), "0.1.218 (1218)")
+        XCTAssertEqual(AccountSettingsLogic.appVersion(nil, build: nil), "Unknown")
     }
 
     func testAboutLinks() {

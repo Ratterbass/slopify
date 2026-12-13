@@ -39,6 +39,7 @@ struct OfflineProgress: Hashable, Sendable {
     var done: Int
     var total: Int
     var failed: Int
+    var failureReason: String? = nil
 }
 
 struct OfflinePlay: Codable, Hashable, Sendable {

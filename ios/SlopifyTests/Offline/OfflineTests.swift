@@ -210,6 +210,7 @@ final class OfflineTests: XCTestCase {
         await settle(store)
         XCTAssertEqual(finished?.failed, 1)
         XCTAssertEqual(finished?.done, 1)
+        XCTAssertEqual(store.downloadError, "Download failed (HTTP 503)")
         XCTAssertEqual(OfflineStubProtocol.seen.filter { $0.hasPrefix("/api/offline/tracks/b/download") }.count, 3, "3 tries")
         XCTAssertEqual(store.glyph("p", pageTotal: 2), .part)
         OfflineStubProtocol.failing = []
@@ -264,7 +265,7 @@ final class OfflineTests: XCTestCase {
         let store = makeStore()
         store.freeSpace = { 1 }
         XCTAssertThrowsError(try store.save(id: "p", name: "P", kind: .playlist, tracks: tracks("a"))) {
-            guard case OfflineStore.Failure.noRoom(let need, let free) = $0 as? OfflineStore.Failure else {
+            guard case OfflineStore.Failure.noRoom(let need, let free)? = $0 as? OfflineStore.Failure else {
                 return XCTFail("expected no-room failure")
             }
             XCTAssertGreaterThan(need, free)

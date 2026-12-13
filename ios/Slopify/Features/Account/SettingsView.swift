@@ -39,11 +39,6 @@ struct SettingsView: View {
                         chevron: false) {
                 save(AccountSettingsLogic.togglePatch("normalize", prefs: prefs))
             }
-            AccountSettingsRow(title: L("Force offline"),
-                        subtitle: Connectivity.shared.manual ? L("On") : L("Off"),
-                        chevron: false) {
-                Connectivity.shared.setManual(!Connectivity.shared.manual)
-            }
             // DECISIONS 3: crossfade and gapless run natively, so no "Not on iPhone yet".
             AccountSettingsRow(title: L("Crossfade"), subtitle: AccountSettingsLogic.crossfadeLabel(AccountSettingsLogic.crossfade(prefs))) {
                 sheet = crossfadeSheet(prefs: prefs)

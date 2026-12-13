@@ -9,6 +9,7 @@ const MUSIC = path.resolve(process.env.MUSIC_DIR || path.join(process.cwd(), '..
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'slopify-native-offline-'));
 let app: Awaited<ReturnType<typeof buildServer>>;
 let token = '';
+let userCreatedAt = 0;
 const request = (method: string, url: string, payload?: unknown): Promise<any> => (app as any).inject({
   method, url, payload, headers: { authorization: `Bearer ${token}` },
 });
@@ -18,6 +19,7 @@ beforeAll(async () => {
   await scanLibrary((app as any).db, { musicDir: MUSIC, dataDir: DATA });
   token = (await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'admin' } })).json().token;
   await app.inject({ method: 'POST', url: '/api/auth/password', payload: { password: 'offline test password' }, headers: { authorization: `Bearer ${token}` } });
+  userCreatedAt = Number((app as any).db.prepare('SELECT created FROM users WHERE name=?').get('admin').created);
 }, 120000);
 
 afterAll(async () => { if (app) await app.close(); fs.rmSync(DATA, { recursive: true, force: true }); });
@@ -86,7 +88,7 @@ describe('native offline API', () => {
     const track = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0];
     const event = {
       clientEventId: 'aa5db276-d5c2-48e8-a3a6-c56d7e5dfc72', trackId: track.id, contextId: album.id,
-      startedAt: Date.now() - 1000, listenedMs: Math.min(240000, Math.floor(track.durationMs / 2)),
+      startedAt: Math.max(Date.now() - 1000, userCreatedAt + 1), listenedMs: Math.min(240000, Math.floor(track.durationMs / 2)),
       durationMs: track.durationMs, endMs: Math.min(track.durationMs, 240000), completed: true, source: 'offline',
     };
     const first = await request('POST', '/api/offline/play-events/v1', { events: [event] });
@@ -104,7 +106,7 @@ describe('native offline API', () => {
     const track = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0];
     const base = {
       clientEventId: 'aa5db276-d5c2-48e8-a3a6-c56d7e5dfc73', trackId: track.id,
-      startedAt: Date.now() - 1000, listenedMs: 8000, durationMs: track.durationMs,
+      startedAt: Math.max(Date.now() - 1000, userCreatedAt + 1), listenedMs: 8000, durationMs: track.durationMs,
       endMs: 8000, completed: false, source: 'offline',
     };
     const malformed = await request('POST', '/api/offline/play-events/v1', {

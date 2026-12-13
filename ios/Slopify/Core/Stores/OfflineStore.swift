@@ -25,6 +25,7 @@ final class OfflineStore {
     private(set) var downloaded: Set<String> = []
     private(set) var pendingPlayCount = 0
     private(set) var playSyncError: String?
+    private(set) var downloadError: String?
 
     /// A collection finished (the completion toast).
     @ObservationIgnored var onFinished: ((OfflineProgress) -> Void)?
@@ -91,6 +92,7 @@ final class OfflineStore {
         refreshDownloaded()
         pendingPlayCount = 0
         playSyncError = nil
+        downloadError = nil
     }
 
     // MARK: Queries
@@ -188,6 +190,7 @@ final class OfflineStore {
         let need = estimateBytes(tracks)
         if let free = freeSpace(), Double(free) < need { throw Failure.noRoom(need: need, free: Double(free)) }
         let p = prefs()
+        downloadError = nil
         var seen = Set<String>()
         let songs = tracks.filter { !$0.id.isEmpty && seen.insert($0.id).inserted }.map { t -> OfflineTrack in
             let plan = OfflineRules.plan(t, kind: kind, prefs: p)
@@ -326,7 +329,9 @@ final class OfflineStore {
                         if self.index.tracks[tid]?.file != nil { r.p.done += 1; self.publish(r.p); continue }
                         switch await self.download(tid) {
                         case .ok: r.p.done += 1
-                        case .failed: r.p.failed += 1
+                        case .failed(let reason):
+                            r.p.failed += 1
+                            r.p.failureReason = reason
                         case .paused: r.paused = true; return
                         }
                         self.publish(r.p)
@@ -344,10 +349,10 @@ final class OfflineStore {
 
     private func publish(_ p: OfflineProgress) { if active?.id == p.id { active = p } }
 
-    private enum Outcome { case ok, failed, paused }
+    private enum Outcome { case ok, failed(String), paused }
 
     private func download(_ tid: String) async -> Outcome {
-        guard let t = index.tracks[tid], let api, let dir = filesDir else { return .failed }
+        guard let t = index.tracks[tid], let api, let dir = filesDir else { return .failed(L("Download setup failed")) }
         let url = api.offlineDownloadURL(trackId: tid, quality: t.q, norm: t.norm)
         let base = dir.appendingPathComponent(Self.safe(tid))
         for attempt in 0..<3 {
@@ -356,7 +361,7 @@ final class OfflineStore {
                 let got = try await transport.fetch(url, to: base, token: api.token)
                 guard index.tracks[tid] != nil else {
                     // Its collection went while it downloaded.
-                    deleteUnheld([got.file.lastPathComponent]); return .failed
+                    deleteUnheld([got.file.lastPathComponent]); return .failed(L("Download was cancelled"))
                 }
                 index.tracks[tid]?.file = got.file.lastPathComponent
                 index.tracks[tid]?.bytes = got.bytes
@@ -366,10 +371,14 @@ final class OfflineStore {
             } catch {
                 if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled { return .paused }
                 if Self.unreachable(error) { noteUnreachable(); return .paused }
+                if attempt == 2 {
+                    downloadError = error.localizedDescription
+                    return .failed(error.localizedDescription)
+                }
                 if attempt < 2 { try? await Task.sleep(for: .seconds(retryDelay * Double(attempt + 1))) }
             }
         }
-        return .failed
+        return .failed(L("Download failed"))
     }
 
     private static func unreachable(_ e: Error) -> Bool {

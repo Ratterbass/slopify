@@ -52,6 +52,7 @@ class OfflineStore(
         val paused: Boolean = false,
         val pendingPlayCount: Int = 0,
         val playSyncError: String? = null,
+        val downloadError: String? = null,
     )
     class NoRoom(val need: Long, val free: Long) :
         IllegalStateException("Not enough room: needs about %.1f GB, %.1f GB free".format(need / 1e9, free / 1e9))
@@ -153,7 +154,7 @@ class OfflineStore(
             )
             persist()
         }
-        mutableState.value = Snapshot(downloadedIds(), id, 0, deduped.size)
+        mutableState.value = Snapshot(downloadedIds(), id, 0, deduped.size, downloadError = null)
         try {
             for ((n, track) in deduped.withIndex()) {
                 val old = synchronized(this) { index.entries[track.id] }
@@ -175,7 +176,10 @@ class OfflineStore(
                     val request = builder.build()
                     api.http.newCall(request).execute().use { response ->
                         if (response.code == 416) { temp.delete(); error("Resume range is no longer valid") }
-                        if (!response.isSuccessful) error("Download failed (${response.code})")
+                        if (!response.isSuccessful) {
+                            val detail = response.body?.string()?.take(240)?.trim().orEmpty()
+                            error("Download failed (${response.code})${if (detail.isNotEmpty()) ": $detail" else ""}")
+                        }
                         val body = response.body ?: error("Empty download")
                         if (offset > 0 && response.code == 200) temp.delete()
                         val append = offset > 0 && response.code == 206
@@ -241,6 +245,7 @@ class OfflineStore(
                 total = index.entries.size,
                 completed = downloadedIds().size,
                 paused = paused,
+                downloadError = mutableState.value.downloadError,
             )
         }
     }
@@ -254,6 +259,7 @@ class OfflineStore(
         for (collection in pending) {
             val tracks = synchronized(this) { collection.trackIds.mapNotNull { index.entries[it]?.track } }
             if (tracks.isNotEmpty()) runCatching { save(api, collection.id, collection.name, collection.kind, tracks, prefs) }
+                .onFailure { error -> mutableState.value = mutableState.value.copy(downloadError = error.message ?: "Download failed") }
         }
     }
 

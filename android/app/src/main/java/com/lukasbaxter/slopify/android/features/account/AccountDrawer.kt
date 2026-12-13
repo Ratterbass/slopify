@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -89,6 +90,7 @@ private fun AccountDrawerPanel(shown: Float, close: () -> Unit) {
     val theme = LocalTheme.current
     val density = LocalDensity.current
     val user by app.account.user.collectAsStateWithLifecycle()
+    val manualOffline by app.connectivity.manual.collectAsStateWithLifecycle()
     val onClose by rememberUpdatedState(close)
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -143,6 +145,21 @@ private fun AccountDrawerPanel(shown: Float, close: () -> Unit) {
                     DrawerRow(Icon.DrawerHistory, L("Listening history")) { nav.open(Route.History) }
                     DrawerRow(Icon.DrawerDownloads, L("Downloads")) { nav.open(Route.Downloads) }
                     DrawerRow(Icon.Download, L("Offline music")) { nav.open(Route.Offline) }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconView(Icon.Download, size = 24.dp, tint = theme.fg)
+                        Text(
+                            L("Offline mode"), style = TextStyles.body, color = theme.fg,
+                            modifier = Modifier.weight(1f).padding(start = 16.dp),
+                        )
+                        Switch(
+                            checked = manualOffline,
+                            onCheckedChange = app.connectivity::setManual,
+                            modifier = Modifier.semantics { contentDescription = L("Offline mode") },
+                        )
+                    }
                     DrawerRow(Icon.DrawerSettings, L("Settings")) { nav.open(Route.Settings) }
                     Spacer(Modifier.weight(1f))
                     DrawerRow(Icon.DrawerLogOut, L("Log out")) {
