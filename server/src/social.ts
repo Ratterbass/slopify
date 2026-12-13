@@ -307,6 +307,25 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
     return { ok: true, ...reset() };
   });
 
+  app.post('/api/history/unmatched/match', auth, async (req: any, reply) => {
+    const body = req.body || {};
+    const at = Number(body.at), dedupeKey = String(body.dedupeKey || ''), trackId = String(body.trackId || '');
+    if (!Number.isSafeInteger(at) || at < 0 || !dedupeKey || dedupeKey.length > 1024 || !trackId || trackId.length > 256) {
+      return reply.code(400).send({ error: 'invalid match request' });
+    }
+    const user = uid(req);
+    const result = db.transaction(() => {
+      const unmatched = db.prepare('SELECT client FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?').get(user, at, dedupeKey) as any;
+      if (!unmatched) return 'missing';
+      if (!db.prepare('SELECT 1 FROM tracks WHERE id = ?').get(trackId)) return 'missing';
+      db.prepare('INSERT OR IGNORE INTO plays (user_id, track_id, at, client) VALUES (?, ?, ?, ?)').run(user, trackId, at, unmatched.client);
+      db.prepare('DELETE FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?').run(user, at, dedupeKey);
+      return 'matched';
+    })();
+    if (result === 'missing') return reply.code(404).send({ error: 'history item or library track not found' });
+    return { ok: true };
+  });
+
   // --- likes ---
   app.get('/api/likes', auth, async (req) => {
     const rows = db.prepare('SELECT track_id, at FROM likes WHERE user_id = ? ORDER BY at DESC').all(uid(req)) as any[];
@@ -613,15 +632,15 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
     const before = Number(q.before) || Number.MAX_SAFE_INTEGER;
     const scope = q.scope === 'missing' || q.scope === 'library' ? q.scope : 'all';
     const rows = scope === 'missing'
-      ? db.prepare(`SELECT NULL AS track_id, at, client, title, artist, album, duration_ms, 0 AS in_library
+      ? db.prepare(`SELECT NULL AS track_id, at, client, title, artist, album, duration_ms, dedupe_key, 0 AS in_library
           FROM unmatched_plays WHERE user_id = ? AND at < ? ORDER BY at DESC LIMIT ?`).all(u, before, limit) as any[]
       : scope === 'library'
-        ? db.prepare(`SELECT p.track_id, p.at, p.client, NULL AS title, NULL AS artist, NULL AS album, NULL AS duration_ms, 1 AS in_library
+        ? db.prepare(`SELECT p.track_id, p.at, p.client, NULL AS title, NULL AS artist, NULL AS album, NULL AS duration_ms, NULL AS dedupe_key, 1 AS in_library
             FROM plays p WHERE p.user_id = ? AND p.at < ? ORDER BY p.at DESC LIMIT ?`).all(u, before, limit) as any[]
-        : db.prepare(`SELECT p.track_id, p.at, p.client, NULL AS title, NULL AS artist, NULL AS album, NULL AS duration_ms, 1 AS in_library
+        : db.prepare(`SELECT p.track_id, p.at, p.client, NULL AS title, NULL AS artist, NULL AS album, NULL AS duration_ms, NULL AS dedupe_key, 1 AS in_library
             FROM plays p WHERE p.user_id = ? AND p.at < ?
             UNION ALL
-            SELECT NULL AS track_id, at, client, title, artist, album, duration_ms, 0 AS in_library
+            SELECT NULL AS track_id, at, client, title, artist, album, duration_ms, dedupe_key, 0 AS in_library
             FROM unmatched_plays WHERE user_id = ? AND at < ?
             ORDER BY at DESC LIMIT ?`).all(u, before, u, before, limit) as any[];
     const by = rowsOf(rows.filter((r) => r.track_id).map((r) => r.track_id));
@@ -633,7 +652,7 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
         listens.push({ ts: r.at, id: track.id, title: track.title, artist: track.artist, artistId: track.artistIds[0] || null, album: track.album, albumId: track.albumId, seconds: Math.round(track.durationMs / 1000), inLibrary: true, src: r.client });
         continue;
       }
-      listens.push({ ts: r.at, id: `missing:${r.at}:${r.title}:${r.artist}`, title: r.title, artist: r.artist, album: r.album, albumId: null, seconds: Math.round((r.duration_ms || 0) / 1000), inLibrary: false, src: r.client });
+      listens.push({ ts: r.at, id: `missing:${r.at}:${r.title}:${r.artist}`, matchKey: r.dedupe_key, title: r.title, artist: r.artist, album: r.album, albumId: null, seconds: Math.round((r.duration_ms || 0) / 1000), inLibrary: false, src: r.client });
     }
     return { items, listens };
   });

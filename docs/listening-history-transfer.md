@@ -20,6 +20,11 @@ their imported metadata for track, artist and album rankings; genre rankings can
 include them when the source provides genre tags. Malformed lines are reported
 and skipped.
 
+Each unmatched recent listen has a **Match** action. Search the local library and
+select the correct track to move that one listen into the library-linked history
+without changing its timestamp or source. Matching is explicit, so same-name
+tracks are never automatically linked based only on a guess.
+
 Re-imports are safe: matched listens use the existing `(user, timestamp,
 track)` key; unmatched listens use `(user, timestamp, normalized title,
 normalized artist)`. If a later import can match an existing unmatched listen,

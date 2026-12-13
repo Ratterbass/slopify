@@ -253,6 +253,10 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
   const [more, setMore] = useState(false);
   const [done, setDone] = useState(false);
   const [recentFilter, setRecentFilter] = useState('library');
+  const [matchTarget, setMatchTarget] = useState(null);
+  const [matchQuery, setMatchQuery] = useState('');
+  const [matchResults, setMatchResults] = useState([]);
+  const [matching, setMatching] = useState(false);
   const [transfer, setTransfer] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const importRef = useRef(null);
@@ -281,6 +285,25 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
     setConfirmReset(false); setTransfer(t('Resetting listening history…'));
     try { await jf._fetch('/api/history', { method: 'DELETE' }); refreshHistory(); setTransfer(t('Listening history reset')); }
     catch (e) { setTransfer(t('Reset failed: {error}', { error: e.message })); }
+  };
+  useEffect(() => {
+    if (!matchTarget || matchQuery.trim().length < 2) { setMatchResults([]); return undefined; }
+    let alive = true;
+    const timer = setTimeout(() => {
+      jf.search(matchQuery.trim(), 30).then((result) => { if (alive) setMatchResults(result.tracks || []); })
+        .catch(() => { if (alive) setMatchResults([]); });
+    }, 250);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [jf, matchTarget, matchQuery]);
+  const matchToTrack = async (track) => {
+    if (!matchTarget || matching) return;
+    setMatching(true);
+    try {
+      await jf._fetch('/api/history/unmatched/match', { method: 'POST', body: JSON.stringify({ at: matchTarget.ts, dedupeKey: matchTarget.matchKey, trackId: track.Id }) });
+      setMatchTarget(null); setMatchQuery(''); setMatchResults([]); refreshHistory();
+      setTransfer(t('Matched history item to {track}', { track: track.Name }));
+    } catch (e) { setTransfer(t('Could not match history item: {error}', { error: e.message })); }
+    finally { setMatching(false); }
   };
   useEffect(() => { try { localStorage.setItem('conduit.histRange2', range); } catch { /* storage can be disabled */ } }, [range]);
   useEffect(() => {
@@ -524,7 +547,10 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
                                 {!r.inLibrary && <span className="sf-stream-missing-label">{t('Not in your library')}</span>}
                               </div>
                             </div>
-                            <p className="sf-stream-time" title={fullDate(r.ts)}>{fromNow(r.ts)}</p>
+                            <div className="sf-stream-actions">
+                              <p className="sf-stream-time" title={fullDate(r.ts)}>{fromNow(r.ts)}</p>
+                              {!r.inLibrary && r.matchKey && <button type="button" className="sf-history-action sf-match-action" onClick={(e) => { e.stopPropagation(); setMatchTarget(r); setMatchQuery(`${r.title} ${r.artist}`); }} aria-label={t('Match to library track')}>{t('Match')}</button>}
+                            </div>
                           </div>
                           <hr />
                         </div>
@@ -540,6 +566,20 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
           </>
         )}
       </div>
+      {matchTarget && <div className="sf-match-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !matching) setMatchTarget(null); }}>
+        <section className="sf-match-dialog" role="dialog" aria-modal="true" aria-labelledby="sf-match-title">
+          <div className="sf-match-heading"><div><h2 id="sf-match-title">{t('Match to library track')}</h2><p>{matchTarget.title} • {matchTarget.artist}</p></div>
+            <button type="button" className="sf-history-action" onClick={() => setMatchTarget(null)} disabled={matching}>{t('Close')}</button></div>
+          <label className="sf-match-search"><span>{t('Search library tracks')}</span><input autoFocus value={matchQuery} onChange={(e) => setMatchQuery(e.target.value)} placeholder={t('Track title or artist')} /></label>
+          <div className="sf-match-results" aria-live="polite">
+            {matchQuery.trim().length < 2 ? <p>{t('Type at least two characters to search')}</p> : matchResults.length ? matchResults.map((track) => <button key={track.Id} type="button" className="sf-match-result" onClick={() => void matchToTrack(track)} disabled={matching}>
+              {jf.imageUrl(track.Id, { maxHeight: 96 }) ? <img src={jf.imageUrl(track.Id, { maxHeight: 96 })} alt="" /> : <span className="sf-stream-placeholder">{I.musicOff}</span>}
+              <span><strong>{track.Name}</strong><small>{[track.Artist, track.Album].filter(Boolean).join(' • ')}</small></span>
+              <span>{matching ? t('Matching…') : t('Select')}</span>
+            </button>) : <p>{t('No matching library tracks')}</p>}
+          </div>
+        </section>
+      </div>}
     </div>
   );
 }
