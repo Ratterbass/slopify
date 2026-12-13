@@ -73,6 +73,9 @@ describe('library API', () => {
     expect((await send('DELETE', `/api/me/tours/mutes/${artist.id}`)).json()).toEqual({ muted: false });
     expect((await get(`/api/artists/${artist.id}/profile`)).statusCode).toBe(404);
     expect((await get(`/api/artists/${artist.id}/tours`)).statusCode).toBe(404);
+    const upcoming = await get('/api/me/tours/upcoming');
+    expect(upcoming.headers.etag).toMatch(/^"[a-f0-9]{64}"$/);
+    expect((await app.inject({ method: 'GET', url: '/api/me/tours/upcoming', headers: { authorization: `Bearer ${tok}`, 'if-none-match': upcoming.headers.etag! } })).statusCode).toBe(304);
   });
   it('browse tiles and a genre hub keep their shapes (and the tracks answer is cached)', async () => {
     const b = (await get('/api/browse')).json();

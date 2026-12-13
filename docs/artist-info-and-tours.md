@@ -77,7 +77,14 @@ provider reasons, never credentials or user locations. Endpoints:
 - `PUT|DELETE /api/me/tours/mutes/:artistId`
 - `GET /api/artists/:id/profile`, `GET /api/artists/:id/tours`
 - `PUT /api/admin/artists/:id/match`
+- `GET /api/admin/artists/unmatched?q=&limit=` (admin only; maximum 100 items)
 - `POST /api/admin/artist-tours/cache/clear`, `POST /api/admin/artist-tours/refresh`
+
+Profile, artist-tour and upcoming-tour GET responses include a content ETag and
+support `If-None-Match` with a 304 response. Authenticated endpoints use the
+server's normal per-client `RATE_MAX` limit. Public share routes continue to
+return only share-scoped library content and never include artist profiles,
+concert preferences, venue coordinates, or provider data.
 
 ## Identity and privacy
 
@@ -105,7 +112,7 @@ its key. Upcoming events are aggregated only for artists followed or liked by
 the current user; per-user country/city or rounded coordinates, radius, and
 mutes are applied server-side. The location settings are private and are not
 included in logs or admin status. Artist profile and concert web/native views,
-geocoding, broader offline caches and per-artist UI controls remain in progress.
+Geocoding and native-app surfaces remain in progress.
 Bandsintown use is limited to written permission and is not assumed to be
 available for personal instances. Songkick does not currently expose an
 actionable public API key request flow. Setlist.fm is for historical setlists,

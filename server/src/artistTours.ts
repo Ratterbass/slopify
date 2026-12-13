@@ -1,5 +1,6 @@
 import type { DB } from './db.js';
 import type { FastifyInstance } from 'fastify';
+import crypto from 'node:crypto';
 import type { EventProviderEvent } from './eventProviders.js';
 import { config } from './config.js';
 import { mergeProviderEvents } from './eventProviders.js';
@@ -168,16 +169,22 @@ export function cacheTourEvents(db: DB, events: EventProviderEvent[], now = Date
 
 export function registerArtistTourRoutes(app: FastifyInstance, db: DB) {
   const auth = { preHandler: (app as any).requireUser };
+  const conditional = (req: any, reply: any, body: unknown) => {
+    const etag = `"${crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`;
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (req.headers['if-none-match'] === etag) return reply.code(304).send();
+    return body;
+  };
   app.get('/api/me/tours/settings', auth, async (req) => getTourSettings(db, (req as any).user.id));
   app.put('/api/me/tours/settings', auth, async (req) => putTourSettings(db, (req as any).user.id, (req as any).body));
   app.get('/api/me/tours/tracked-artists', auth, async (req) => {
     const userId = (req as any).user.id;
     return { items: trackedArtists(db, userId, getTourSettings(db, userId)), muted: [...mutedArtistIds(db, userId)] };
   });
-  app.get('/api/me/tours/upcoming', auth, async (req) => {
-    if (!config.artistTours.toursEnabled) return { items: [], groups: [], total: 0, disabled: true, locationRequired: false, lastUpdated: null };
+  app.get('/api/me/tours/upcoming', auth, async (req, reply) => {
+    if (!config.artistTours.toursEnabled) return conditional(req, reply, { items: [], groups: [], total: 0, disabled: true, locationRequired: false, lastUpdated: null });
     const q = (req.query || {}) as any;
-    return upcomingConcerts(db, (req as any).user.id, Date.now(), { offset: q.offset, limit: q.limit });
+    return conditional(req, reply, upcomingConcerts(db, (req as any).user.id, Date.now(), { offset: q.offset, limit: q.limit }));
   });
   app.put('/api/me/tours/mutes/:artistId', auth, async (req, reply) => {
     if (!db.prepare('SELECT 1 FROM artists WHERE id=?').get((req.params as any).artistId)) return reply.code(404).send({ error: 'no such artist' });
@@ -192,13 +199,13 @@ export function registerArtistTourRoutes(app: FastifyInstance, db: DB) {
     if (!config.artistTours.artistInfoEnabled) return reply.code(404).send({ error: 'artist profiles are disabled' });
     const row = db.prepare(`SELECT p.*, a.name FROM artist_profiles p JOIN artists a ON a.id=p.artist_id WHERE p.artist_id=?`).get((req.params as any).id) as any;
     if (!row) return reply.code(404).send({ error: 'no artist profile available' });
-    return { artistId: row.artist_id, name: row.name, mbid: row.mbid, bio: row.bio, bioLanguage: row.bio_language, bioSource: row.bio_source, bioLicense: row.bio_license, area: row.area, formed: row.formed, ended: row.ended, genres: JSON.parse(row.genres_json), links: JSON.parse(row.links_json), image: row.image_hash, attribution: row.attribution, matchStatus: row.match_status, fetchedAt: row.fetched_at, stale: row.expires_at !== null && row.expires_at < Date.now() };
+    return conditional(req, reply, { artistId: row.artist_id, name: row.name, mbid: row.mbid, bio: row.bio, bioLanguage: row.bio_language, bioSource: row.bio_source, bioLicense: row.bio_license, area: row.area, formed: row.formed, ended: row.ended, genres: JSON.parse(row.genres_json), links: JSON.parse(row.links_json), image: row.image_hash, attribution: row.attribution, matchStatus: row.match_status, fetchedAt: row.fetched_at, stale: row.expires_at !== null && row.expires_at < Date.now() });
   });
   app.get('/api/artists/:id/tours', auth, async (req, reply) => {
     if (!config.artistTours.toursEnabled) return reply.code(404).send({ error: 'tour dates are disabled' });
     const id = (req.params as any).id as string;
     if (!db.prepare('SELECT 1 FROM artists WHERE id=?').get(id)) return reply.code(404).send({ error: 'no such artist' });
     const events = db.prepare(`SELECT * FROM tour_events WHERE artist_id=? AND julianday(starts_at)>=julianday(?) AND expires_at>? ORDER BY julianday(starts_at) LIMIT 100`).all(id, new Date().toISOString(), Date.now()) as any[];
-    return { items: events.map((e) => ({ id: e.provider_event_id, startsAt: e.starts_at, timezone: e.timezone, venue: e.venue, city: e.city, region: e.region, country: e.country, latitude: e.latitude, longitude: e.longitude, status: e.status, ticketLinks: JSON.parse(e.ticket_links_json), eventUrl: e.event_url, attribution: e.attribution, source: e.provider, fetchedAt: e.fetched_at })), lastUpdated: events.length ? Math.max(...events.map((e) => e.fetched_at)) : null };
+    return conditional(req, reply, { items: events.map((e) => ({ id: e.provider_event_id, startsAt: e.starts_at, timezone: e.timezone, venue: e.venue, city: e.city, region: e.region, country: e.country, latitude: e.latitude, longitude: e.longitude, status: e.status, ticketLinks: JSON.parse(e.ticket_links_json), eventUrl: e.event_url, attribution: e.attribution, source: e.provider, fetchedAt: e.fetched_at })), lastUpdated: events.length ? Math.max(...events.map((e) => e.fetched_at)) : null });
   });
 }
