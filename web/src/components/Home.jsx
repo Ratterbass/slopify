@@ -188,6 +188,7 @@ export default function Home({ jf, player, albums, artists, playlists, onOpen, o
   const [topYears, setTopYears] = useState(() => jf?.persisted('home.topYears') || []);
   const [topMixes, setTopMixes] = useState(() => jf?.persisted('home.topMixes') || []);
   const [stations, setStations] = useState(() => jf?.persisted('home.stations') || []);
+  const [newestAlbums, setNewestAlbums] = useState(() => jf?.persisted('home.newestAlbums') || []);
   const [fresh, setFresh] = useState(0);
 
   // All of this is the account's real history (Jellyfin play counts and last
@@ -196,6 +197,7 @@ export default function Home({ jf, player, albums, artists, playlists, onOpen, o
     if (!jf) return;
     jf.homeMixes().then((m) => { setTopMixes(m); jf._persist('home.topMixes', m); }).catch(() => {});
     jf.recentPicks().then((r) => { setPicks(r); jf._persist('home.picks', r); }).catch(() => {});
+    jf.recentlyAddedAlbums({ limit: 16 }).then((r) => { setNewestAlbums(r.items || []); jf._persist('home.newestAlbums', r.items || []); }).catch(() => {});
     jf.topSongYears().then((y) => { setTopYears(y); jf._persist('home.topYears', y); }).catch(() => {});
     // Release Radar: new albums, EPs and singles from the artists you like (server: discover.ts).
     relayRadar(jf).then((r) => { const rel = (r.releases || []).slice(0, 16); setRadar(rel); jf._persist('home.radar', rel); }).catch(() => {});
@@ -372,6 +374,13 @@ export default function Home({ jf, player, albums, artists, playlists, onOpen, o
         </div>}
 
         {showMusic && <UpcomingConcerts jf={jf} onOpenArtist={onOpenArtist} onOpenSettings={onOpenSettings} />}
+
+        {showMusic && newestAlbums.length > 0 && <Shelf title={t('Recently added albums')} onSeeAll={() => onSeeAll('albums')}>
+          {newestAlbums.map((album) => (
+            <Card key={album.Id} title={album.Name} subtitle={album.AlbumArtist || album.Artist}
+              image={jf.imageUrl(album.Id, { maxHeight: 320 })} onOpen={() => onOpen(album)} onPlay={() => playAlbum(album)} />
+          ))}
+        </Shelf>}
 
         {showMusic && <Shelf title={t('Made For You')}>
           {mixSeeds.map((a, i) => (

@@ -144,6 +144,7 @@ struct HomeView: View {
     @ViewBuilder private func section(_ s: HomeLogic.Section) -> some View {
         switch s {
         case .shortcuts: shortcutGrid
+        case .recentlyAddedAlbums: recentlyAddedAlbums
         case .madeForYou: madeForYou
         case .stations: stations
         case .topMixes: topMixes
@@ -200,6 +201,18 @@ struct HomeView: View {
                 let route = Route.dailyMix(artistId: m.artist.id, number: m.index + 1, seedName: m.artist.name)
                 mixTile(store.dailyMixTile(artistId: m.artist.id, number: m.index + 1, seedName: m.artist.name, image: m.artist.image),
                         label: L("Daily Mix {n}", ["n": m.index + 1]), color: mixColor(m.index), route: route)
+            }
+        }
+    }
+
+    private var recentlyAddedAlbums: some View {
+        shelf(L("Recently added albums"), seeAll: { nav.push(.seeAll(.albums)) }) {
+            Shelf(items: store.data.newestAlbums ?? [], style: .home) { album in
+                MediaCard(.album(id: album.id, art: album.cover), title: album.name, subtitle: album.artist,
+                          style: .home, artSize: 150) {
+                    nav.pushFromHome(.album(id: album.id))
+                }
+                .homeZoomSource(.album(id: album.id))
             }
         }
     }

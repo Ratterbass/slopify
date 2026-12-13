@@ -47,6 +47,7 @@ import kotlin.coroutines.cancellation.CancellationException
 data class HomeSnapshot(
     /** Home's shortcuts, as the server lists them. Empty in older kept copies. */
     val picks: List<HomePick> = emptyList(),
+    val newestAlbums: List<Album> = emptyList(),
     val topArtists: List<HomeLogic.RankedArtist> = emptyList(),
     val recentArtists: List<HomeLogic.RankedArtist> = emptyList(),
     val topYears: List<TopSongYears.Year> = emptyList(),
@@ -77,7 +78,7 @@ data class HomeSnapshot(
     fun sections(filter: HomeLogic.Filter): List<HomeLogic.Section> = HomeLogic.sections(
         filter,
         HomeLogic.Counts(
-            mixes = mixSeeds.size, stations = stations.size, topMixes = topMixes.size, years = topYears.size,
+            albums = newestAlbums.size, mixes = mixSeeds.size, stations = stations.size, topMixes = topMixes.size, years = topYears.size,
             recentArtists = recentArtists.size, radar = radarShelf.size, topArtists = topArtists.size,
         ),
     )
@@ -185,6 +186,7 @@ class HomeStore(
             it.copy(
                 data = it.data.copy(
                     picks = h.recents.orEmpty(),
+                    newestAlbums = h.newestAlbums.take(16),
                     topArtists = HomeLogic.rankTopArtists(h.topTracks),
                     // /api/home has no last-played date per track, so this stays empty exactly as on the web.
                     recentArtists = HomeLogic.recentArtists(h.topTracks) { null },

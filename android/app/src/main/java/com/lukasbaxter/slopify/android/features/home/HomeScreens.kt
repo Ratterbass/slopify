@@ -297,6 +297,13 @@ private fun HomeSection(s: HomeLogic.Section, data: HomeSnapshot) {
     val nav = LocalAppModel.current.nav
     when (s) {
         HomeLogic.Section.Shortcuts -> HomeShortcutGrid(data.shortcuts)
+        HomeLogic.Section.RecentlyAddedAlbums -> HomeShelf(L("Recently added albums"), null) {
+            Shelf(data.newestAlbums, style = CardStyle.Home) { album ->
+                MediaCard(CoverSource.AlbumArt(album.id, album.cover), album.name, album.artist, style = CardStyle.Home, artSize = 150.dp) {
+                    nav.pushFromHome(Route.Album(album.id))
+                }
+            }
+        }
         HomeLogic.Section.MadeForYou -> HomeShelf(L("Made For You"), null) {
             Shelf(data.mixSeeds.withIndex().toList(), style = CardStyle.Home) { (i, a) ->
                 val label = L("Daily Mix {n}", "n" to i + 1)

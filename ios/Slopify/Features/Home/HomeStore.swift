@@ -13,6 +13,7 @@ final class HomeStore {
         /// The last played albums. Not a Home shelf any more (the shortcuts are what was played
         /// last); CarPlay's offline list still uses it.
         var recent: [Album] = []
+        var newestAlbums: [Album]? = nil
         /// Home's shortcuts, as the server lists them. Optional: older kept copies lack it.
         var picks: [HomePick]? = nil
         var topArtists: [HomeLogic.RankedArtist] = []
@@ -77,7 +78,7 @@ final class HomeStore {
 
     func sections(_ filter: HomeLogic.Filter) -> [HomeLogic.Section] {
         HomeLogic.sections(filter: filter, counts: .init(
-            mixes: mixSeeds.count, stations: stations.count, topMixes: topMixes.count, years: data.topYears.count,
+            albums: data.newestAlbums?.count ?? 0, mixes: mixSeeds.count, stations: stations.count, topMixes: topMixes.count, years: data.topYears.count,
             recentArtists: data.recentArtists.count, radar: radarShelf.count, topArtists: data.topArtists.count))
     }
 
@@ -134,6 +135,7 @@ final class HomeStore {
     private func loadHome(_ api: APIClient) async {
         guard let h = try? await api.home(), !Task.isCancelled else { return }
         data.recent = Array(h.recentAlbums.prefix(16))
+        data.newestAlbums = Array(h.newestAlbums.prefix(16))
         data.picks = h.recents ?? []
         data.topArtists = HomeLogic.rankTopArtists(h.topTracks)
         // /api/home has no last-played date per track, so this stays empty exactly as on the web.

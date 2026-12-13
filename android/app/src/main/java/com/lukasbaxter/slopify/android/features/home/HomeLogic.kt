@@ -27,7 +27,7 @@ object HomeLogic {
 
     enum class Filter { All, Music, Artists }
 
-    enum class Section { Shortcuts, MadeForYou, Stations, TopMixes, JumpBackIn, Radar, TopArtists, TopSongs }
+    enum class Section { Shortcuts, RecentlyAddedAlbums, MadeForYou, Stations, TopMixes, JumpBackIn, Radar, TopArtists, TopSongs }
 
     sealed interface Shortcut {
         val id: String
@@ -126,7 +126,7 @@ object HomeLogic {
     }
 
     data class Counts(
-        val mixes: Int = 0, val stations: Int = 0, val topMixes: Int = 0, val years: Int = 0,
+        val albums: Int = 0, val mixes: Int = 0, val stations: Int = 0, val topMixes: Int = 0, val years: Int = 0,
         val recentArtists: Int = 0, val radar: Int = 0, val topArtists: Int = 0,
     )
 
@@ -141,6 +141,7 @@ object HomeLogic {
         val artists = filter != Filter.Music
         val out = mutableListOf<Section>()
         if (music) out += Section.Shortcuts
+        if (music && counts.albums > 0) out += Section.RecentlyAddedAlbums
         if (music && counts.mixes > 0) out += Section.MadeForYou
         if (music && counts.stations > 0) out += Section.Stations
         if (music && counts.topMixes > 0) out += Section.TopMixes

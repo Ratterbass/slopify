@@ -14,7 +14,7 @@ enum HomeLogic {
 
     enum Filter: String, CaseIterable, Sendable { case all, music, artists }
 
-    enum Section: Hashable, Sendable { case shortcuts, madeForYou, stations, topMixes, jumpBackIn, radar, topArtists, topSongs }
+    enum Section: Hashable, Sendable { case shortcuts, recentlyAddedAlbums, madeForYou, stations, topMixes, jumpBackIn, radar, topArtists, topSongs }
 
     enum Shortcut: Hashable, Identifiable, Sendable {
         case liked
@@ -192,7 +192,7 @@ enum HomeLogic {
     }
 
     struct Counts: Sendable {
-        var mixes = 0, stations = 0, topMixes = 0, years = 0, recentArtists = 0, radar = 0, topArtists = 0
+        var albums = 0, mixes = 0, stations = 0, topMixes = 0, years = 0, recentArtists = 0, radar = 0, topArtists = 0
     }
 
     /// Which sections show, in the web's order (UI.md 6.1.3): shortcuts, Made For You,
@@ -203,6 +203,7 @@ enum HomeLogic {
         let music = filter != .artists, artists = filter != .music
         var out: [Section] = []
         if music { out.append(.shortcuts) }
+        if music && c.albums > 0 { out.append(.recentlyAddedAlbums) }
         if music && c.mixes > 0 { out.append(.madeForYou) }
         if music && c.stations > 0 { out.append(.stations) }
         if music && c.topMixes > 0 { out.append(.topMixes) }
