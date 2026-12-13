@@ -711,6 +711,8 @@ export class Slopify {
   adminStatus() { return this._fetch('/api/admin/status'); }
   adminScan() { return this._fetch('/api/admin/scan', { method: 'POST' }); }
   adminEnrich() { return this._fetch('/api/admin/enrich', { method: 'POST' }); }
+  adminArtistToursRefresh() { return this._fetch('/api/admin/artist-tours/refresh', { method: 'POST' }); }
+  adminArtistToursClearCache() { return this._fetch('/api/admin/artist-tours/cache/clear', { method: 'POST', body: JSON.stringify({ profiles: true }) }); }
   users() { return this._fetch('/api/users'); }
   setRole(userId, role) { return this._fetch(`/api/users/${userId}/role`, { method: 'POST', body: JSON.stringify({ role }) }); }
   deleteUser(userId) { return this._fetch(`/api/users/${userId}`, { method: 'DELETE' }); }

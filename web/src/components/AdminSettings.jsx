@@ -272,8 +272,16 @@ export function AdminSettings({ jf, me, notify, phone = false }) {
             <Row label={t('Tour dates')} value={status.artistProviders.tours ? t('enabled') : t('disabled')} />
             <Row label={t('Ticketmaster')} value={status.artistProviders.ticketmaster.enabled ? t('enabled') : t('disabled')} />
             <Row label={t('Bandsintown')} value={status.artistProviders.bandsintown.enabled ? t('enabled') : t('disabled')} />
+            <Row label={t('Matched artist profiles')} value={fmtN(status.artistProviders.profileStats.matched)} />
+            <Row label={t('Unmatched artists')} value={fmtN(status.artistProviders.profileStats.unresolved)} />
+            <Row label={t('Cached upcoming events')} value={fmtN(status.artistProviders.eventStats.cached)} />
+            <Row label={t('Last artist data update')} value={status.artistProviders.profileStats.lastUpdated ? ago(status.artistProviders.profileStats.lastUpdated) : t('never')} />
           </div>
           {(status.artistProviders.ticketmaster.reason || status.artistProviders.bandsintown.reason) && <div className="settings-hint" role="status">{status.artistProviders.ticketmaster.reason || status.artistProviders.bandsintown.reason}</div>}
+          <div className="settings-actions">
+            <button type="button" className="btn-secondary" disabled={!!busy} onClick={() => run(t('Could not refresh artist data'), () => jf.adminArtistToursRefresh(), t('Artist data refresh started'))}>{t('Refresh artist data now')}</button>
+            <button type="button" className="btn-secondary" disabled={!!busy} onClick={() => run(t('Could not clear artist data'), () => jf.adminArtistToursClearCache(), t('Artist data cache cleared'))}>{t('Clear artist data cache')}</button>
+          </div>
           <div className="settings-hint" role="note">
             <b>{status.artistProviders.bandsintown.requirement}</b>{' '}
             {t('An app ID alone is not permission. Obtain written approval for this app and each covered artist before enabling Bandsintown. Its terms restrict caching and redistribution; see the operator documentation.')}

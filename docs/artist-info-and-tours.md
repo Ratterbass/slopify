@@ -1,8 +1,9 @@
 # Artist information and concerts
 
-Artist information and tour dates are under development and are disabled by
-default. The artist provider adapter is server-side; web and native clients do
-not call outside data providers directly.
+Artist information and tour dates are disabled by default. Server APIs,
+conservative identity matching, an attributed TTL cache and a scheduled refresh
+are implemented. Artist profile, per-user tour and concert screens are still
+being completed. Providers run only on the server; clients do not call them.
 
 ## Provider setup
 
@@ -18,8 +19,8 @@ missing. Ticketmaster attribution is shown with its results and returned links
 are retained without adding affiliate parameters.
 Ticketmaster's API terms allow Event Content storage only for a reasonable
 period to provide the service and require removal within 24 hours of an owner
-request. The planned cache TTL is 12 hours and will have an explicit
-invalidation path. Ticket inventory/pricing is not retained as durable data.
+request. Slopify caps Ticketmaster event rows at 24 hours, offers admin cache
+invalidation, and does not retain ticket inventory/pricing as durable data.
 
 ### Bandsintown: explicit written permission required
 
@@ -52,22 +53,39 @@ updated when applicable metadata changes. They prohibit transfer, redistribution
 or retransmission outside the granted use, reserve discretion over request
 quotas, require attribution, prohibit indistinguishable aggregation with other
 providers, and reserve the right to require cached data deletion and to impose
-fees. No numeric API rate limit is published in the reviewed docs. Slopify does
-not write Bandsintown payloads into a durable cache or expose them through public
-shares, exports, calendar feeds, integrations or other third-party services.
-Returned event, ticket and artist URLs are preserved exactly as supplied,
-including `app_id`, `came_from`, and UTM parameters. Bandsintown results must
-remain clearly attributed and source-distinct. Notify Bandsintown about
-session-based caching before using the adapter. Written authorization must
-explicitly cover any broader cache or display path before it is added.
+fees. No numeric API rate limit is published in the reviewed docs. Slopify
+serializes calls at one request/second and stores results for no more than 12
+hours. Enable the provider only when written permission expressly permits the
+specific cache and web/native-client display; notify Bandsintown about any
+session caching it requires. Acknowledgement alone does not grant those rights.
+Merged events preserve source-specific attribution and each provider's original
+ticket link. Bandsintown material is returned only through authenticated
+artist/tour endpoints and is excluded from public shares, exports, calendar feeds
+and third-party integrations. Returned URLs are preserved exactly, including
+`app_id`, `came_from`, and UTM parameters. Provider results must remain clearly
+attributed and distinguishable.
+
+Admin controls are available under `/api/admin/status` and the **Artist
+information and concerts** settings panel. Admins can trigger a refresh, clear
+event/profile caches, and manually link or unlink a MusicBrainz or Bandsintown
+identity. Manual links are marked `manual`; they must be based on an operator's
+own verification. The status panel exposes counts/timestamps and disabled
+provider reasons, never credentials or user locations. Endpoints:
+
+- `GET /api/me/tours/settings`, `PUT /api/me/tours/settings`
+- `GET /api/me/tours/tracked-artists`, `GET /api/me/tours/upcoming`
+- `PUT|DELETE /api/me/tours/mutes/:artistId`
+- `GET /api/artists/:id/profile`, `GET /api/artists/:id/tours`
+- `PUT /api/admin/artists/:id/match`
+- `POST /api/admin/artist-tours/cache/clear`, `POST /api/admin/artist-tours/refresh`
 
 ## Identity and privacy
 
 Artist IDs inside Slopify are stable catalog IDs, not MusicBrainz IDs. The
-scanner currently reads recording/release MBIDs but not artist MBIDs. Matching
-will prefer artist MBIDs from file tags when supported, then use conservative
-MusicBrainz matching. Ambiguous names stay unmatched until corroborated or
-manually confirmed; fuzzy matches are not displayed as facts. Bandsintown's
+scanner stores artist MBIDs from file tags when available, then background
+matching uses album context and conservative MusicBrainz scores. Ambiguous names
+stay unmatched until corroborated or manually confirmed; fuzzy matches are not
+displayed as facts. Bandsintown's
 documented artist endpoint identifies by name, Bandsintown ID or Facebook page
 ID, and its reviewed schema does not establish an MBID field, so the adapter
 does not accept an exact-name response as a high-confidence identity.
@@ -82,10 +100,12 @@ the individual media license and showing its required attribution.
 
 ## Availability and limitations
 
-The current app has artist profiles and home sections but no concert data
-endpoint yet. Tour-date results, concert regional settings and offline caches
-are not enabled until the provider, API and UI slices are complete. Ticketmaster
-is the first generally usable event source after an admin supplies its key.
+Ticketmaster is the first generally usable event source after an admin supplies
+its key. Upcoming events are aggregated only for artists followed or liked by
+the current user; per-user country/city or rounded coordinates, radius, and
+mutes are applied server-side. The location settings are private and are not
+included in logs or admin status. Artist profile and concert web/native views,
+geocoding, broader offline caches and per-artist UI controls remain in progress.
 Bandsintown use is limited to written permission and is not assumed to be
 available for personal instances. Songkick does not currently expose an
 actionable public API key request flow. Setlist.fm is for historical setlists,

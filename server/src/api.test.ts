@@ -396,6 +396,21 @@ describe('likes, playlists, plays, home, prefs', () => {
     const st = (await get('/api/admin/status')).json(); expect(st.missingLyrics).toBe(8); expect(st.users).toBe(1);
     expect(st.artistProviders.bandsintown).toMatchObject({ enabled: false, configured: false, permissionAcknowledged: false });
     expect(st.artistProviders.bandsintown.requirement).toContain('approval from Bandsintown');
+    expect(st.artistProviders.profileStats).toMatchObject({ matched: 0 });
+    expect(st.artistProviders.eventStats).toMatchObject({ cached: 0 });
+    expect(JSON.stringify(st.artistProviders)).not.toMatch(/apiKey|appId|latitude|longitude|city/i);
+  });
+  it('keeps tour settings private and restricts match/cache administration', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/me/tours/settings' })).statusCode).toBe(401);
+    await send('PUT', '/api/me/tours/settings', { city: 'Private City', countryCode: 'DE' });
+    expect((await get('/api/me/tours/settings')).json()).toMatchObject({ city: 'Private City', countryCode: 'DE' });
+    const artist = (await get('/api/artists')).json().items[0];
+    expect((await send('PUT', `/api/admin/artists/${artist.id}/match`, { provider: 'musicbrainz', externalId: 'invalid' })).statusCode).toBe(400);
+    const mbid = 'a0e9f4d0-1234-4123-8123-a123456789ab';
+    expect((await send('PUT', `/api/admin/artists/${artist.id}/match`, { provider: 'musicbrainz', externalId: mbid })).json()).toMatchObject({ linked: true, matchStatus: 'manual' });
+    expect((await send('PUT', `/api/admin/artists/${artist.id}/match`, { provider: 'musicbrainz', externalId: null })).json()).toMatchObject({ linked: false });
+    expect((await app.inject({ method: 'POST', url: '/api/admin/artist-tours/cache/clear' })).statusCode).toBe(401);
+    expect((await send('POST', '/api/admin/artist-tours/cache/clear', { artistId: 'invalid' })).statusCode).toBe(400);
   });
 });
 

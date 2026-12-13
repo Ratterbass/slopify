@@ -123,9 +123,64 @@ export function registerAdmin(app: FastifyInstance, db: DB, musicDir: string, da
           reason: (app as any).artistEventProviders?.find((p: any) => p.source === 'bandsintown')?.status.reason,
           requirement: 'Bandsintown access requires approval from Bandsintown; you confirm you have it.',
         },
+        profileStats: {
+          matched: (db.prepare("SELECT COUNT(*) n FROM artist_profiles WHERE match_status='matched'").get() as any).n,
+          unresolved: (db.prepare("SELECT COUNT(*) n FROM artists a LEFT JOIN artist_profiles p ON p.artist_id=a.id WHERE p.artist_id IS NULL OR p.match_status!='matched'").get() as any).n,
+          lastUpdated: (db.prepare('SELECT MAX(fetched_at) at FROM artist_profiles').get() as any).at,
+        },
+        eventStats: {
+          cached: (db.prepare('SELECT COUNT(*) n FROM tour_events WHERE expires_at>?').get(Date.now()) as any).n,
+          lastUpdated: (db.prepare('SELECT MAX(fetched_at) at FROM tour_events').get() as any).at,
+        },
       },
       enrich,
       enriching,
     };
+  });
+  app.put('/api/admin/artists/:id/match', admin, async (req: any, reply) => {
+    const artistId = String(req.params.id || '');
+    if (!db.prepare('SELECT 1 FROM artists WHERE id=?').get(artistId)) return reply.code(404).send({ error: 'no such artist' });
+    const { provider, externalId } = req.body || {};
+    if (!['musicbrainz', 'bandsintown'].includes(provider) || (externalId !== null && (typeof externalId !== 'string' || !externalId.trim() || externalId.length > 200)))
+      return reply.code(400).send({ error: 'provider and a valid externalId (or null to unlink) are required' });
+    if (provider === 'musicbrainz' && externalId !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(externalId))
+      return reply.code(400).send({ error: 'MusicBrainz artist ID must be a UUID' });
+    const now = Date.now();
+    if (externalId === null) {
+      db.prepare('DELETE FROM artist_external_ids WHERE artist_id=? AND provider=?').run(artistId, provider);
+      if (provider === 'musicbrainz') {
+        db.prepare('UPDATE artists SET mbid=NULL WHERE id=?').run(artistId);
+        db.prepare('DELETE FROM artist_profiles WHERE artist_id=?').run(artistId);
+      } else db.prepare("DELETE FROM tour_events WHERE artist_id=? AND provider='bandsintown'").run(artistId);
+      return { artistId, provider, linked: false };
+    }
+    try {
+      db.prepare(`INSERT INTO artist_external_ids(artist_id,provider,external_id,match_status,confidence,updated_at) VALUES(?,?,?,'manual',1,?)
+        ON CONFLICT(artist_id,provider) DO UPDATE SET external_id=excluded.external_id,match_status='manual',confidence=1,updated_at=excluded.updated_at`).run(artistId, provider, externalId.trim(), now);
+    } catch { return reply.code(409).send({ error: 'external ID is already linked to another artist' }); }
+    if (provider === 'musicbrainz') {
+      db.prepare('UPDATE artists SET mbid=? WHERE id=?').run(externalId.trim().toLowerCase(), artistId);
+      db.prepare("INSERT INTO artist_profiles(artist_id,mbid,genres_json,links_json,fetched_at,expires_at,match_status) VALUES(?,?, '[]','[]',NULL,0,'manual') ON CONFLICT(artist_id) DO UPDATE SET mbid=excluded.mbid,expires_at=0,match_status='manual'").run(artistId, externalId.trim().toLowerCase());
+    } else db.prepare("DELETE FROM tour_events WHERE artist_id=? AND provider='bandsintown'").run(artistId);
+    return { artistId, provider, linked: true, matchStatus: 'manual' };
+  });
+  app.post('/api/admin/artist-tours/cache/clear', admin, async (req: any, reply) => {
+    const { artistId, provider, profiles = false } = req.body || {};
+    if (artistId !== undefined && (typeof artistId !== 'string' || !db.prepare('SELECT 1 FROM artists WHERE id=?').get(artistId))) return reply.code(400).send({ error: 'invalid artistId' });
+    if (provider !== undefined && !['ticketmaster', 'bandsintown'].includes(provider)) return reply.code(400).send({ error: 'invalid provider' });
+    if (typeof profiles !== 'boolean') return reply.code(400).send({ error: 'profiles must be boolean' });
+    let events = 0;
+    if (artistId && provider) events = db.prepare('DELETE FROM tour_events WHERE artist_id=? AND provider=?').run(artistId, provider).changes;
+    else if (artistId) events = db.prepare('DELETE FROM tour_events WHERE artist_id=?').run(artistId).changes;
+    else if (provider) events = db.prepare('DELETE FROM tour_events WHERE provider=?').run(provider).changes;
+    else events = db.prepare('DELETE FROM tour_events').run().changes;
+    let profileCount = 0;
+    if (profiles) profileCount = artistId ? db.prepare('DELETE FROM artist_profiles WHERE artist_id=?').run(artistId).changes : db.prepare('DELETE FROM artist_profiles').run().changes;
+    return { cleared: { events, profiles: profileCount } };
+  });
+  app.post('/api/admin/artist-tours/refresh', admin, async (_req, reply) => {
+    const started = (app as any).startTask?.('artist-tours');
+    if (!started) return reply.code(409).send({ error: 'artist tour refresh is unavailable or already running' });
+    return { started: true };
   });
 }
