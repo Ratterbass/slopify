@@ -448,6 +448,9 @@ export const MIGRATIONS: string[] = [
      image_license TEXT, attribution TEXT, fetched_at INTEGER, expires_at INTEGER,
      match_status TEXT NOT NULL DEFAULT 'not_found'
    );`,
+  // 49: private concert preferences and per-user artist mutes.
+  `CREATE TABLE artist_tour_settings (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, json TEXT NOT NULL, updated_at INTEGER NOT NULL);
+   CREATE TABLE artist_tour_mutes (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, artist_id TEXT NOT NULL REFERENCES artists(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY(user_id, artist_id));`,
 ];
 
 export type DB = Database.Database;
