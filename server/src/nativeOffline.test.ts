@@ -77,7 +77,11 @@ describe('native offline API', () => {
       expect(response.statusCode).toBe(200);
       expect(response.headers['content-disposition']).toContain("filename*=UTF-8''");
       expect(response.headers['content-disposition']).toContain('%F0%9F%8E%B5');
-      expect(/[\x00-\x1f\x7f-\x9f]/.test(response.headers['content-disposition'])).toBe(false);
+      const hasControlCharacters = Array.from(String(response.headers['content-disposition'] || ''), (character) => {
+        const codePoint = character.codePointAt(0) ?? 0;
+        return codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f);
+      }).some(Boolean);
+      expect(hasControlCharacters).toBe(false);
     } finally {
       db.prepare('UPDATE tracks SET title=?, artist=? WHERE id=?').run(previous.title, previous.artist, trackId);
     }

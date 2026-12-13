@@ -42,9 +42,12 @@ export const PROFILES: Record<string, { bitrate: string }> = { 'aac-320': { bitr
 // (2026-10-16: 2.7 s to start on the home Wi-Fi, 20-30 s on hotel Wi-Fi).
 export const LOSSLESS = 'alac';
 const COPY = 'copy';
-const safeFilename = (value: unknown) => String(value || '')
-  .replace(/[\\/:*?"<>|]+/g, '-')
-  .replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')
+const replaceControls = (value: string) => Array.from(value, (character) => {
+  const codePoint = character.codePointAt(0) ?? 0;
+  return codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f) ? ' ' : character;
+}).join('');
+const safeFilename = (value: unknown) => replaceControls(String(value || '')
+  .replace(/[\\/:*?"<>|]+/g, '-'))
   .replace(/\s+/g, ' ').trim().slice(0, 120);
 const contentDisposition = (filename: string) =>
   `attachment; filename="${filename.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
