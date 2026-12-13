@@ -299,9 +299,9 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
     if (!matchTarget || matching) return;
     setMatching(true);
     try {
-      await jf._fetch('/api/history/unmatched/match', { method: 'POST', body: JSON.stringify({ at: matchTarget.ts, dedupeKey: matchTarget.matchKey, trackId: track.Id }) });
+      const result = await jf._fetch('/api/history/unmatched/match', { method: 'POST', body: JSON.stringify({ at: matchTarget.ts, dedupeKey: matchTarget.matchKey, trackId: track.Id, matchAll: matchTarget.matchAll === true }) });
       setMatchTarget(null); setMatchQuery(''); setMatchResults([]); refreshHistory();
-      setTransfer(t('Matched history item to {track}', { track: track.Name }));
+      setTransfer(t('Matched {count} listens to {track}', { count: fmtN(result.matched || 1), track: track.Name }));
     } catch (e) { setTransfer(t('Could not match history item: {error}', { error: e.message })); }
     finally { setMatching(false); }
   };
@@ -347,6 +347,10 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
   const minutes = (secs) => fmtN(Math.floor(secs / 60));
   const streams = (n) => (n === 1 ? t('1 stream') : t('{n} streams', { n: fmtN(n) }));
   const mins = (secs) => t('{n} minutes', { n: minutes(secs) });
+  const startCardMatch = (item) => {
+    setMatchTarget({ ts: item.matchAt, matchKey: item.matchKey, title: item.matchTitle, artist: item.matchArtist, matchAll: true });
+    setMatchQuery(`${item.matchTitle} ${item.matchArtist}`);
+  };
 
   // Cards, class for class from stats.fm's TrackCard / ArtistCard / AlbumCard.
   const trackCard = (tr, i) => (
@@ -358,25 +362,32 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
       <p className="sf-clamp2" title={`${mins(tr.seconds)} • ${streams(tr.count)}`}>
         {mins(tr.seconds)} • {streams(tr.count)} • <span>{tr.artistId ? <a role="button" tabIndex={0} className="sf-artist-link" onClick={() => onOpenArtist(tr.artistId)}>{tr.artist}</a> : tr.artist}</span>
       </p>
+      {tr.matchKey && <button type="button" className="sf-history-action sf-match-action" onClick={() => startCardMatch(tr)}>{t('Match track')}</button>}
     </div>
   );
   const artistCard = (a, i) => (
-    <a role="button" tabIndex={0} className="sf-artist-card" onClick={() => a.artistId && onOpenArtist(a.artistId)}>
-      <div className="sf-avatar" style={{ width: 160, height: 160 }}>{a.artistId ? <img src={jf.imageUrl(a.artistId, { maxHeight: 320 })} alt="" loading="lazy" /> : <p>{(a.name || '?').slice(0, 1).toUpperCase()}</p>}</div>
-      <div className="sf-artist-text">
-        <h4 className="sf-clamp2">{i + 1}. {a.name}</h4>
-        <p className="sf-clamp2 sf-tight">{mins(a.seconds)} • {streams(a.count)}</p>
-      </div>
-    </a>
+    <div className="sf-artist-rank-card">
+      <a role="button" tabIndex={0} className="sf-artist-card" onClick={() => a.artistId && onOpenArtist(a.artistId)}>
+        <div className="sf-avatar" style={{ width: 160, height: 160 }}>{a.artistId ? <img src={jf.imageUrl(a.artistId, { maxHeight: 320 })} alt="" loading="lazy" /> : <p>{(a.name || '?').slice(0, 1).toUpperCase()}</p>}</div>
+        <div className="sf-artist-text">
+          <h4 className="sf-clamp2">{i + 1}. {a.name}</h4>
+          <p className="sf-clamp2 sf-tight">{mins(a.seconds)} • {streams(a.count)}</p>
+        </div>
+      </a>
+      {a.matchKey && <button type="button" className="sf-history-action sf-match-action" onClick={() => startCardMatch(a)}>{t('Match track')}</button>}
+    </div>
   );
   const albumCard = (a, i) => (
-    <a role="button" tabIndex={0} className="sf-album-card" onClick={() => a.albumId && onOpenAlbum(a.albumId)}>
-      <div className="sf-square">{a.albumId ? <img src={jf.imageUrl(a.albumId, { maxHeight: 320 })} alt="" loading="lazy" width={160} height={160} /> : <div className="sf-ph" />}</div>
-      <div className="sf-album-text">
-        <h4 className="sf-clamp2">{i + 1}. {a.name}</h4>
-        <p className="sf-truncate">{mins(a.seconds)} • {streams(a.count)}</p>
-      </div>
-    </a>
+    <div className="sf-album-rank-card">
+      <a role="button" tabIndex={0} className="sf-album-card" onClick={() => a.albumId && onOpenAlbum(a.albumId)}>
+        <div className="sf-square">{a.albumId ? <img src={jf.imageUrl(a.albumId, { maxHeight: 320 })} alt="" loading="lazy" width={160} height={160} /> : <div className="sf-ph" />}</div>
+        <div className="sf-album-text">
+          <h4 className="sf-clamp2">{i + 1}. {a.name}</h4>
+          <p className="sf-truncate">{mins(a.seconds)} • {streams(a.count)}</p>
+        </div>
+      </a>
+      {a.matchKey && <button type="button" className="sf-history-action sf-match-action" onClick={() => startCardMatch(a)}>{t('Match track')}</button>}
+    </div>
   );
 
   const tracks = Carousel({ items: st?.topTracks || [], itemHeight: 276, render: trackCard });
@@ -568,7 +579,7 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
       </div>
       {matchTarget && <div className="sf-match-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !matching) setMatchTarget(null); }}>
         <section className="sf-match-dialog" role="dialog" aria-modal="true" aria-labelledby="sf-match-title">
-          <div className="sf-match-heading"><div><h2 id="sf-match-title">{t('Match to library track')}</h2><p>{matchTarget.title} • {matchTarget.artist}</p></div>
+          <div className="sf-match-heading"><div><h2 id="sf-match-title">{t('Match to library track')}</h2><p>{matchTarget.title} • {matchTarget.artist}{matchTarget.matchAll ? ` • ${t('All listens for this imported track')}` : ''}</p></div>
             <button type="button" className="sf-history-action" onClick={() => setMatchTarget(null)} disabled={matching}>{t('Close')}</button></div>
           <label className="sf-match-search"><span>{t('Search library tracks')}</span><input autoFocus value={matchQuery} onChange={(e) => setMatchQuery(e.target.value)} placeholder={t('Track title or artist')} /></label>
           <div className="sf-match-results" aria-live="polite">

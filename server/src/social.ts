@@ -310,20 +310,28 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
   app.post('/api/history/unmatched/match', auth, async (req: any, reply) => {
     const body = req.body || {};
     const at = Number(body.at), dedupeKey = String(body.dedupeKey || ''), trackId = String(body.trackId || '');
-    if (!Number.isSafeInteger(at) || at < 0 || !dedupeKey || dedupeKey.length > 1024 || !trackId || trackId.length > 256) {
+    const matchAll = body.matchAll === true;
+    if ((!matchAll && (!Number.isSafeInteger(at) || at < 0)) || !dedupeKey || dedupeKey.length > 1024 || !trackId || trackId.length > 256) {
       return reply.code(400).send({ error: 'invalid match request' });
     }
     const user = uid(req);
     const result = db.transaction(() => {
-      const unmatched = db.prepare('SELECT client FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?').get(user, at, dedupeKey) as any;
-      if (!unmatched) return 'missing';
+      const unmatched = matchAll
+        ? db.prepare('SELECT at, client FROM unmatched_plays WHERE user_id = ? AND dedupe_key = ?').all(user, dedupeKey) as any[]
+        : [db.prepare('SELECT at, client FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?').get(user, at, dedupeKey) as any].filter(Boolean);
+      if (!unmatched.length) return { error: 'missing' };
       if (!db.prepare('SELECT 1 FROM tracks WHERE id = ?').get(trackId)) return 'missing';
-      db.prepare('INSERT OR IGNORE INTO plays (user_id, track_id, at, client) VALUES (?, ?, ?, ?)').run(user, trackId, at, unmatched.client);
-      db.prepare('DELETE FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?').run(user, at, dedupeKey);
-      return 'matched';
+      const addPlay = db.prepare('INSERT OR IGNORE INTO plays (user_id, track_id, at, client) VALUES (?, ?, ?, ?)');
+      const removePlay = db.prepare('DELETE FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?');
+      let matched = 0;
+      for (const play of unmatched) {
+        addPlay.run(user, trackId, play.at, play.client);
+        matched += removePlay.run(user, play.at, dedupeKey).changes;
+      }
+      return { matched };
     })();
-    if (result === 'missing') return reply.code(404).send({ error: 'history item or library track not found' });
-    return { ok: true };
+    if (result === 'missing' || (typeof result === 'object' && 'error' in result)) return reply.code(404).send({ error: 'history item or library track not found' });
+    return { ok: true, matched: (result as any).matched };
   });
 
   // --- likes ---
@@ -588,7 +596,7 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
         for (const r of missing) {
           const secs = (r.duration_ms || 0) / 1000; minutes += secs / 60; days.add(dayStart(r.at));
           const key = r.dedupe_key || historyMatchKey(r.title, r.artist);
-          const T = tr.get(key) || { id: null, name: r.title, artist: r.artist, artistId: null, albumId: null, count: 0, seconds: 0 };
+          const T = tr.get(key) || { id: null, name: r.title, artist: r.artist, artistId: null, albumId: null, count: 0, seconds: 0, matchKey: key, matchAt: r.at, matchTitle: r.title, matchArtist: r.artist };
           T.count++; T.seconds += secs; tr.set(key, T);
           let names: string[] = []; let genres: string[] = [];
           try { names = JSON.parse(r.artist_names_json || '[]'); } catch { /* malformed legacy metadata */ }
@@ -596,12 +604,12 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
           if (!Array.isArray(names) || !names.length) names = [r.artist];
           for (const name of names.filter((v: any) => typeof v === 'string')) {
             const artistKey = String(name).trim().toLocaleLowerCase(); if (!artistKey) continue;
-            const A = ar.get(artistKey) || { artistId: null, name: String(name), count: 0, seconds: 0 };
+            const A = ar.get(artistKey) || { artistId: null, name: String(name), count: 0, seconds: 0, matchKey: key, matchAt: r.at, matchTitle: r.title, matchArtist: r.artist };
             A.count++; A.seconds += secs; ar.set(artistKey, A);
           }
           if (r.album) {
             const albumKey = `${String(r.album).toLocaleLowerCase()}\u0000${String(r.artist).toLocaleLowerCase()}`;
-            const L = al.get(albumKey) || { albumId: null, name: r.album, artist: r.artist, count: 0, seconds: 0 };
+            const L = al.get(albumKey) || { albumId: null, name: r.album, artist: r.artist, count: 0, seconds: 0, matchKey: key, matchAt: r.at, matchTitle: r.title, matchArtist: r.artist };
             L.count++; L.seconds += secs; al.set(albumKey, L);
           }
           for (const genre of Array.isArray(genres) ? genres : []) if (typeof genre === 'string' && genre.trim()) ge.set(genre.trim(), (ge.get(genre.trim()) || 0) + 1);
