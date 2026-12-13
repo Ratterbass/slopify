@@ -47,16 +47,17 @@ describe('native offline API', () => {
     expect((await app.inject({ url: `/api/offline/manifest/tracks/${trackId}` })).statusCode).toBe(401);
   });
 
-  it('redirects approved quality downloads and preserves range support', async () => {
+  it('streams approved quality downloads directly and preserves range support', async () => {
     const album = (await request('GET', '/api/albums?limit=1')).json().items[0];
     const trackId = (await request('GET', `/api/albums/${album.id}`)).json().tracks[0].id;
-    const r = await request('GET', `/api/offline/tracks/${trackId}/download?quality=original`);
-    expect(r.statusCode).toBe(307);
-    expect(r.headers.location).toBe(`/api/download/${trackId}?fmt=original`);
-    const file = await request('GET', r.headers.location!);
+    const url = `/api/offline/tracks/${trackId}/download?quality=original`;
+    const r = await request('GET', url);
+    expect(r.statusCode).toBe(200);
+    expect(r.headers.location).toBeUndefined();
+    const file = r;
     expect(file.statusCode).toBe(200);
     expect(file.headers.etag).toMatch(/^"/);
-    const partial = await app.inject({ method: 'GET', url: r.headers.location!, headers: { authorization: `Bearer ${token}`, range: 'bytes=0-63' } });
+    const partial = await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${token}`, range: 'bytes=0-63' } });
     expect(partial.statusCode).toBe(206);
     expect(partial.headers['content-length']).toBe('64');
     expect(partial.headers['accept-ranges']).toBe('bytes');

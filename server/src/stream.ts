@@ -700,8 +700,46 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
     return reply.send(ff.stdout);
   });
 
+  const serveWholeFile = async (req: FastifyRequest, reply: FastifyReply, id: string, requestedProfile: string, requestedNorm = '') => {
+    let profile = requestedProfile;
+    if (profile === 'original') {
+      const src = await srcOf(id);
+      if (!src) return reply.code(404).send({ error: 'no such track' });
+      const meta = db.prepare('SELECT path, title, artist FROM tracks WHERE id=?').get(id) as any;
+      const ext = path.extname(src.name).toLowerCase();
+      const safe = (x: string) => String(x || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
+      let stamp = 0; try { stamp = fs.statSync(src.file).mtimeMs; } catch { /* fallback */ }
+      const etag = `"${crypto.createHash('sha256').update(`${id}|${meta?.path}|${stamp}|${src.size}`).digest('hex')}"`;
+      reply.header('Content-Disposition', `attachment; filename="${safe(`${meta?.artist} - ${meta?.title}`)}${ext}"`);
+      return sendRanged(req, reply, src.file, MIME[ext] || 'application/octet-stream', 'private, no-cache', src, 0, etag);
+    }
+    const norm = requestedNorm === 'track' || requestedNorm === 'album' ? requestedNorm : null;
+    if (norm && PROFILES[profile]) profile = variantFor(id, profile, norm);
+    if (!variantOk(id, profile)) return reply.code(404).send({ error: 'no such profile' });
+    // Lossless is fMP4 segments; the one-file join is for the AAC rungs.
+    if (profile === COPY || isLossless(profile)) return reply.code(404).send({ error: 'no whole file for this profile' });
+    const src = await srcOf(id);
+    if (!src) return reply.code(404).send({ error: 'no such track' });
+    const dir = transcodeDir(dataDir, id, profile);
+    let out = path.join(dir, 'whole.m4a');
+    if (!fs.existsSync(out)) {
+      try {
+        // Asked for ahead of time (the next song): never a foreground slot.
+        await ensureHls(dataDir, id, src, profile, log, { nice: true, deadlineMs: deadlineFor(id) });
+        await finishing.get(`${id}:${profile}`);
+        if (!fs.existsSync(path.join(dir, 'done'))) return reply.code(503).send({ error: 'transcode failed' });
+        out = await joinSegments(dir);
+      } catch (e: any) { log(`whole ${id}:${profile}: ${e.message}`); return reply.code(503).send({ error: e instanceof Busy ? 'busy' : 'transcode failed' }); }
+    }
+    const meta = db.prepare('SELECT title, artist FROM tracks WHERE id=?').get(id) as any;
+    const safe = (x: string) => String(x || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const st = fs.statSync(out), etag = `"${crypto.createHash('sha256').update(`${id}|${profile}|${requestedNorm}|${st.mtimeMs}|${st.size}`).digest('hex')}"`;
+    reply.header('Content-Disposition', `attachment; filename="${safe(`${meta?.artist} - ${meta?.title}`)}.m4a"`);
+    return sendRanged(req, reply, out, 'audio/mp4', 'private, no-cache', undefined, 0, etag);
+  };
+
   registerOffline(app, db, cacheDir, srcOf);
-  registerNativeOffline(app, db, srcOf);
+  registerNativeOffline(app, db, srcOf, (req, reply, id, quality, norm) => serveWholeFile(req, reply, id, quality, norm));
 
   // A phone pulls 40-60 segments per track in a burst: keep the HLS routes out
   // of the per-IP rate limit (which, behind nginx, is one bucket for everyone).
@@ -728,44 +766,8 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
   // The whole song as one AAC file (see joinSegments). Waits for the
   // transcode to finish; a phone asks for it while the song before plays.
   app.get('/api/stream/:id/whole/:profile', hls, async (req, reply) => {
-    const { id } = req.params as any;
-    // A plain profile plus ?norm= picks the gain here (what a phone asks for
-    // ahead of time); a variant name in the path is taken as it is.
-    let profile = (req.params as any).profile as string;
-    if (profile === 'original') {
-      const src = await srcOf(id);
-      if (!src) return reply.code(404).send({ error: 'no such track' });
-      const meta = db.prepare('SELECT path, title, artist FROM tracks WHERE id=?').get(id) as any;
-      const ext = path.extname(src.name).toLowerCase();
-      const safe = (x: string) => String(x || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
-      let stamp = 0; try { stamp = fs.statSync(src.file).mtimeMs; } catch { /* fallback */ }
-      const etag = `"${crypto.createHash('sha256').update(`${id}|${meta?.path}|${stamp}|${src.size}`).digest('hex')}"`;
-      reply.header('Content-Disposition', `attachment; filename="${safe(`${meta?.artist} - ${meta?.title}`)}${ext}"`);
-      return sendRanged(req, reply, src.file, MIME[ext] || 'application/octet-stream', 'private, no-cache', src, 0, etag);
-    }
-    const norm = normOf(req.query);
-    if (norm && PROFILES[profile]) profile = variantFor(id, profile, norm);
-    if (!variantOk(id, profile)) return reply.code(404).send({ error: 'no such profile' });
-    // Lossless is fMP4 segments; the one-file join is for the AAC rungs.
-    if (profile === COPY || isLossless(profile)) return reply.code(404).send({ error: 'no whole file for this profile' });
-    const src = await srcOf(id);
-    if (!src) return reply.code(404).send({ error: 'no such track' });
-    const dir = transcodeDir(dataDir, id, profile);
-    let out = path.join(dir, 'whole.m4a');
-    if (!fs.existsSync(out)) {
-      try {
-        // Asked for ahead of time (the next song): never a foreground slot.
-        await ensureHls(dataDir, id, src, profile, log, { nice: true, deadlineMs: deadlineFor(id) });
-        await finishing.get(`${id}:${profile}`);
-        if (!fs.existsSync(path.join(dir, 'done'))) return reply.code(503).send({ error: 'transcode failed' });
-        out = await joinSegments(dir);
-      } catch (e: any) { log(`whole ${id}:${profile}: ${e.message}`); return reply.code(503).send({ error: e instanceof Busy ? 'busy' : 'transcode failed' }); }
-    }
-    const meta = db.prepare('SELECT title, artist FROM tracks WHERE id=?').get(id) as any;
-    const safe = (x: string) => String(x || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
-    const st = fs.statSync(out), etag = `"${crypto.createHash('sha256').update(`${id}|${profile}|${String((req.query as any).norm || '')}|${st.mtimeMs}|${st.size}`).digest('hex')}"`;
-    reply.header('Content-Disposition', `attachment; filename="${safe(`${meta?.artist} - ${meta?.title}`)}.m4a"`);
-    return sendRanged(req, reply, out, 'audio/mp4', 'private, no-cache', undefined, 0, etag);
+    const { id, profile } = req.params as any;
+    return serveWholeFile(req, reply, id, profile, normOf(req.query) || '');
   });
 
   // Public share playback uses the same AAC transcode/cache as signed-in

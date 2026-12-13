@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { DB } from './db.js';
 import { config } from './config.js';
@@ -11,9 +11,14 @@ type Source = { size: number; file: string; name: string };
 const idPattern = /^[0-9a-f]{32}$/;
 const manifestEtag = (value: string) => `"${crypto.createHash('sha256').update(value).digest('hex')}"`;
 
-/** Native offline download contracts. All audio delivery remains on the existing
- * ranged stream/download endpoints; the redirect is same-origin and keeps bearer auth. */
-export function registerNativeOffline(app: FastifyInstance, db: DB, srcOf: (id: string) => Promise<Source | undefined>) {
+/** Native offline download contracts. Audio is streamed on the authorized request
+ * so background URLSession transfers do not depend on forwarding auth through redirects. */
+export function registerNativeOffline(
+  app: FastifyInstance,
+  db: DB,
+  srcOf: (id: string) => Promise<Source | undefined>,
+  serveDownload: (req: FastifyRequest, reply: FastifyReply, id: string, quality: string, norm: string) => Promise<unknown>,
+) {
   // Bulk transfers make two requests per track (manifest-gated redirect + file
   // transfer). The app-wide per-IP limiter is shared behind reverse proxies and
   // can reject ordinary albums; the authenticated endpoint and bounded transcode
@@ -112,9 +117,10 @@ export function registerNativeOffline(app: FastifyInstance, db: DB, srcOf: (id: 
     const cap = Math.min(config.offlineMaxDownloadBytes || Number.MAX_SAFE_INTEGER,
       Number.isFinite(Number(prefs.offlineMaxDownloadBytes)) && Number(prefs.offlineMaxDownloadBytes) > 0 ? Number(prefs.offlineMaxDownloadBytes) : Number.MAX_SAFE_INTEGER);
     if (item.fileSize > cap) return reply.code(413).send({ error: 'download exceeds configured size limit' });
-    const target = quality === 'original' ? `/api/download/${id}?fmt=original` : `/api/stream/${id}/whole/${quality}?norm=${encodeURIComponent(String(q.norm || ''))}`;
-    reply.header('Cache-Control', 'no-store').header('Location', target);
-    return reply.code(307).send();
+    // Stream from this authenticated request. Redirecting to another auth-gated
+    // endpoint loses Authorization on some URLSession/background and proxy paths.
+    reply.header('Cache-Control', 'no-store');
+    return serveDownload(req, reply, id, quality, String(q.norm || ''));
   });
 
   const Event = z.object({
