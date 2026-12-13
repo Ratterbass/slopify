@@ -247,6 +247,12 @@ input, textarea, select { font-family: inherit; }
 
 .pad { padding: 8px 24px 32px; }
 
+.catalog-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; }
+.catalog-heading h2 { margin: 0; font-size: 24px; }
+.catalog-controls { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.catalog-sort { display: flex; align-items: center; gap: 8px; color: var(--fg-dim); font-size: 13px; }
+.catalog-sort select { max-width: 190px; min-height: 36px; border: 1px solid var(--tint-press); border-radius: 9999px; padding: 0 32px 0 12px; color: var(--fg); background: var(--bg-elevated); }
+
 .shelf-head { display: flex; align-items: baseline; justify-content: space-between; margin: 20px 0 16px; }
 .shelf-head h2 { font-size: 24px; font-weight: 700; margin: 0; letter-spacing: -.4px; }
 .shelf-head h2:hover { text-decoration: underline; cursor: pointer; }
@@ -1352,6 +1358,9 @@ button:disabled { cursor: default; }
   /* Home: chips (active = green/black), 56pt shortcut tiles, 158pt cards. */
   .pad { padding: 8px 16px 24px; }
   .contentbar { padding: 8px 16px; }
+  .catalog-heading { align-items: flex-start; flex-direction: column; }
+  .catalog-controls { width: 100%; justify-content: space-between; }
+  .catalog-sort select { max-width: 220px; }
   .pill { min-block-size: 32px; padding: 0 16px; font-size: 13px; background: var(--bg-elevated-hi); }
   .pill.on { background: var(--accent); color: var(--on-accent); }
   .shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

@@ -282,11 +282,27 @@ const Dots = () => (
 function FilterPills({ where, setSeeAll, goHome }) {
   return (
     <div className="pills">
-      <button className={`pill ${where === 'all' ? 'on' : ''}`} onClick={goHome}>{t('All')}</button>
-      <button className={`pill ${where === 'albums' ? 'on' : ''}`} onClick={() => setSeeAll('albums')}>{t('Music')}</button>
+      <button className={`pill ${where === 'home' ? 'on' : ''}`} onClick={goHome}>{t('Home')}</button>
+      <button className={`pill ${where === 'albums' ? 'on' : ''}`} onClick={() => setSeeAll('albums')}>{t('Albums')}</button>
       <button className={`pill ${where === 'artists' ? 'on' : ''}`} onClick={() => setSeeAll('artists')}>{t('Artists')}</button>
     </div>
   );
+}
+
+export function sortCatalogItems(items, kind, sort, albums = []) {
+  const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+  const addedAt = (item) => Date.parse(item.DateCreated || '') || 0;
+  const artistUpdatedAt = new Map();
+  for (const album of albums) {
+    const at = addedAt(album);
+    for (const artist of album.AlbumArtists || []) {
+      if (artist.Id) artistUpdatedAt.set(artist.Id, Math.max(at, artistUpdatedAt.get(artist.Id) || 0));
+    }
+  }
+  const dateOf = (item) => kind === 'artist' ? artistUpdatedAt.get(item.Id) || 0 : addedAt(item);
+  return [...items].sort((a, b) => sort === 'recent'
+    ? dateOf(b) - dateOf(a) || collator.compare(a.Name || '', b.Name || '')
+    : collator.compare(a.Name || '', b.Name || ''));
 }
 
 export function releaseType(album) {
@@ -658,6 +674,12 @@ export default function Library({
   // Liked Songs sort on the phone ("Sort" chip): 'recent' | 'title' | 'artist' | 'album'.
   const [likedSort, setLikedSort] = useState('recent');
   const [sortMenu, setSortMenu] = useState(null);
+  const [catalogSort, setCatalogSort] = useState(() => {
+    try { return localStorage.getItem('slopify.catalogSort') || 'alpha'; } catch { return 'alpha'; }
+  });
+  const [catalogLikedOnly, setCatalogLikedOnly] = useState(() => {
+    try { return localStorage.getItem('slopify.catalogLikedOnly') === 'true'; } catch { return false; }
+  });
   // Discography filter on the artist page: 'all' | 'album' | 'single' | 'compilation'.
   const [discoFilter, setDiscoFilter] = useState('all');
   const [discoLib, setDiscoLib] = useState('all'); // 'all' | 'have' | 'missing'
@@ -1890,14 +1912,40 @@ export default function Library({
     const topList = seeAll === 'topArtists';
     const artistList = topList || seeAll === 'artists';
     // Top artists: Home's ranking, in its order, not the library's A to Z.
-    const items = topList ? (topRanking || jf.persisted('home.topArtists') || []).map((a) => ({ ...a, Type: 'MusicArtist' })) : seeAll === 'artists' ? artists : albums;
+    const catalogKind = seeAll === 'artists' ? 'artist' : 'album';
+    const catalogItems = seeAll === 'artists' ? artists : albums;
+    const likedItems = catalogItems.filter((it) => !!it.UserData?.IsFavorite);
+    const items = topList
+      ? (topRanking || jf.persisted('home.topArtists') || []).map((a) => ({ ...a, Type: 'MusicArtist' }))
+      : sortCatalogItems(catalogLikedOnly ? likedItems : catalogItems, catalogKind, catalogSort, albums);
+    const setSort = (value) => {
+      setCatalogSort(value);
+      try { localStorage.setItem('slopify.catalogSort', value); } catch { /* private browsing */ }
+    };
+    const toggleLiked = () => {
+      const next = !catalogLikedOnly;
+      setCatalogLikedOnly(next);
+      try { localStorage.setItem('slopify.catalogLikedOnly', String(next)); } catch { /* private browsing */ }
+    };
     return (
       <div className="content">
         <div className="contentbar">
           <FilterPills where={seeAll} setSeeAll={setSeeAll} goHome={() => onView('home')} />
         </div>
         <div className="pad">
-          <h2 style={{ margin: '0 0 16px', fontSize: 24 }}>{topList ? t('Your top artists') : seeAll === 'artists' ? t('Artists') : t('Albums')}</h2>
+          <div className="catalog-heading">
+            <h2>{topList ? t('Your top artists') : seeAll === 'artists' ? t('Artists') : t('Albums')}</h2>
+            {!topList && <div className="catalog-controls">
+              <button className={`pill ${catalogLikedOnly ? 'on' : ''}`} type="button" aria-pressed={catalogLikedOnly} onClick={toggleLiked}>{t('Liked only')}</button>
+              <label className="catalog-sort"><span>{t('Sort')}</span>
+                <select aria-label={seeAll === 'artists' ? t('Sort artists') : t('Sort albums')} value={catalogSort} onChange={(e) => setSort(e.target.value)}>
+                  <option value="alpha">{t('Alphabetically')}</option>
+                  <option value="recent">{t(seeAll === 'artists' ? 'Recently updated' : 'Recently added')}</option>
+                </select>
+              </label>
+            </div>}
+          </div>
+          {!topList && catalogLikedOnly && items.length === 0 && <p className="placeholder-note">{t('No liked items yet')}</p>}
           <div className="grid">
             {items.map((it) => (
               <Card key={it.Id} title={it.Name} subtitle={artistList ? t('Artist') : it.AlbumArtist}
@@ -2270,7 +2318,7 @@ export default function Library({
       likedCount={likedCount}
       onOpen={open} onOpenLiked={onOpenLiked} onOpenPlaylist={onOpenPlaylist}
       onSeeAll={setSeeAll}
-      bar={<FilterPills where="all" setSeeAll={setSeeAll} goHome={() => onView('home')} />}
+      bar={<FilterPills where="home" setSeeAll={setSeeAll} goHome={() => onView('home')} />}
       onOpenArtist={onOpenArtistById}
       onOpenRadar={openRadar}
       onOpenMix={openMix}
