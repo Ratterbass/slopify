@@ -7,6 +7,9 @@ import { validateCidrs } from './proxy.js';
 const env = (k: string, d: string) => process.env[k] ?? d;
 if (process.env.PASSWORD_LOGIN_ENABLED !== undefined && !['0', '1'].includes(process.env.PASSWORD_LOGIN_ENABLED)) throw new Error('PASSWORD_LOGIN_ENABLED must be 0 or 1');
 if (process.env.OIDC_ENABLED !== undefined && !['0', '1'].includes(process.env.OIDC_ENABLED)) throw new Error('OIDC_ENABLED must be 0 or 1');
+for (const key of ['ARTIST_INFO_ENABLED', 'TOURS_ENABLED', 'TICKETMASTER_ENABLED', 'BANDSINTOWN_ENABLED', 'BANDSINTOWN_PERMISSION_ACKNOWLEDGED']) {
+  if (process.env[key] !== undefined && !['0', '1'].includes(process.env[key]!)) throw new Error(`${key} must be 0 or 1`);
+}
 const secret = (k: string, d = '') => {
   const file = process.env[`${k}_FILE`];
   if (file) {
@@ -51,6 +54,16 @@ export const config = {
     if (!raw.length || raw.some((x) => !allowed.has(x))) throw new Error('OFFLINE_DOWNLOAD_QUALITIES must be a comma-separated subset of original,aac-320,aac-160,aac-96');
     return [...new Set(raw)];
   })(),
+  artistTours: {
+    artistInfoEnabled: env('ARTIST_INFO_ENABLED', '0') === '1',
+    toursEnabled: env('TOURS_ENABLED', '0') === '1',
+    ticketmasterEnabled: env('TICKETMASTER_ENABLED', '0') === '1',
+    ticketmasterApiKey: secret('TICKETMASTER_API_KEY', ''),
+    bandsintownEnabled: env('BANDSINTOWN_ENABLED', '0') === '1',
+    bandsintownAppId: secret('BANDSINTOWN_APP_ID', ''),
+    bandsintownPermissionAcknowledged: env('BANDSINTOWN_PERMISSION_ACKNOWLEDGED', '0') === '1',
+    bandsintownArtistAllowlist: env('BANDSINTOWN_ARTIST_ALLOWLIST', '').split(',').map((x) => x.trim()).filter(Boolean),
+  },
   // Fetched extras live in the library too: lyrics as .lrc sidecars, artist
   // pictures as <artist>/artist.jpg, found covers as <album>/cover.jpg - so
   // nothing external is ever fetched twice. Off by default: the library is
@@ -254,4 +267,7 @@ export const config = {
     model: env('ALIGN_MODEL', 'turbo'),
   },
 };
+if (config.artistTours.bandsintownEnabled && !config.artistTours.bandsintownAppId) throw new Error('BANDSINTOWN_ENABLED requires BANDSINTOWN_APP_ID or BANDSINTOWN_APP_ID_FILE');
+if (config.artistTours.bandsintownEnabled && !config.artistTours.bandsintownPermissionAcknowledged) throw new Error('BANDSINTOWN_ENABLED requires BANDSINTOWN_PERMISSION_ACKNOWLEDGED=1 after written Bandsintown approval is obtained');
+if (config.artistTours.ticketmasterEnabled && !config.artistTours.ticketmasterApiKey) throw new Error('TICKETMASTER_ENABLED requires TICKETMASTER_API_KEY or TICKETMASTER_API_KEY_FILE');
 export type Config = typeof config;

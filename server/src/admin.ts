@@ -107,6 +107,18 @@ export function registerAdmin(app: FastifyInstance, db: DB, musicDir: string, da
       lyrics: Object.entries(enrich.kinds).map(([kind, n]) => ({ kind, n })),
       missingLyrics: (db.prepare('SELECT COUNT(*) n FROM tracks t WHERE NOT EXISTS (SELECT 1 FROM lyrics l WHERE l.track_id = t.id)').get() as any).n,
       identity: db.prepare('SELECT identity_state AS state, COUNT(*) n FROM tracks GROUP BY identity_state').all(),
+      artistProviders: {
+        profiles: config.artistTours.artistInfoEnabled,
+        tours: config.artistTours.toursEnabled,
+        ticketmaster: { enabled: config.artistTours.ticketmasterEnabled, configured: !!config.artistTours.ticketmasterApiKey },
+        bandsintown: {
+          enabled: config.artistTours.bandsintownEnabled,
+          configured: !!config.artistTours.bandsintownAppId,
+          permissionAcknowledged: config.artistTours.bandsintownPermissionAcknowledged,
+          allowlistCount: config.artistTours.bandsintownArtistAllowlist.length,
+          requirement: 'Bandsintown access requires approval from Bandsintown; you confirm you have it.',
+        },
+      },
       enrich,
       enriching,
     };

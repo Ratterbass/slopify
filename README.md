@@ -137,6 +137,7 @@ talks to and how to turn each one off.
 [Reverse proxy](docs/reverse-proxy.md) ·
 [Backups and upgrades](docs/backup-and-upgrade.md) ·
 [Downloads](docs/downloads.md) ·
+[Artist info and concerts](docs/artist-info-and-tours.md) ·
 [Home Assistant](docs/home-assistant.md) ·
 [iPhone](docs/iphone.md) ·
 [Lyric sync](docs/lyric-sync.md)

@@ -381,6 +381,8 @@ describe('likes, playlists, plays, home, prefs', () => {
     const s = (await send('POST', '/api/admin/scan')).json(); expect(s.started).toBe(true);
     await new Promise((r) => setTimeout(r, 800));
     const st = (await get('/api/admin/status')).json(); expect(st.missingLyrics).toBe(8); expect(st.users).toBe(1);
+    expect(st.artistProviders.bandsintown).toMatchObject({ enabled: false, configured: false, permissionAcknowledged: false });
+    expect(st.artistProviders.bandsintown.requirement).toContain('approval from Bandsintown');
   });
 });
 

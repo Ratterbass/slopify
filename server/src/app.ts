@@ -70,6 +70,7 @@ export async function buildServer(opts: BuildOptions = {}) {
     trustProxy,
   });
   if (config.trustedNetworks.length && !config.trustedProxies.length) app.log.warn('TRUSTED_NETWORKS is configured but TRUSTED_PROXIES is empty; forwarded client addresses will be ignored, so requests through a Docker proxy may not match the intended networks.');
+  if (config.artistTours.bandsintownEnabled) app.log.warn('Bandsintown access requires approval from Bandsintown; you confirm you have it. The operator is responsible for written permission covering this application, artists, and data handling.');
   let proxyAddressSeen = 0, proxyAddressWarned = false;
   app.addHook('onRequest', async (req) => {
     const peer = normalizeIp(req.socket?.remoteAddress);

@@ -264,6 +264,22 @@ export function AdminSettings({ jf, me, notify, phone = false }) {
         <div className="settings-hint">{t('Recurring work runs from the Tasks list below; these buttons are the same two chores, started by hand.')}</div>
       </section>
 
+      {status?.artistProviders && (
+        <section className="settings-section admin" aria-labelledby="artist-provider-heading">
+          <h2 id="artist-provider-heading">{t('Artist information and concerts')}</h2>
+          <div className="admin-stats">
+            <Row label={t('Artist profiles')} value={status.artistProviders.profiles ? t('enabled') : t('disabled')} />
+            <Row label={t('Tour dates')} value={status.artistProviders.tours ? t('enabled') : t('disabled')} />
+            <Row label={t('Ticketmaster')} value={status.artistProviders.ticketmaster.enabled ? t('enabled') : t('disabled')} />
+            <Row label={t('Bandsintown')} value={status.artistProviders.bandsintown.enabled ? t('enabled') : t('disabled')} />
+          </div>
+          <div className="settings-hint" role="note">
+            <b>{status.artistProviders.bandsintown.requirement}</b>{' '}
+            {t('An app ID alone is not permission. Obtain written approval for this app and each covered artist before enabling Bandsintown. Its terms restrict caching and redistribution; see the operator documentation.')}
+          </div>
+        </section>
+      )}
+
       {tasks && (
         <section className="settings-section admin">
           <h2>{t('Tasks')}</h2>
