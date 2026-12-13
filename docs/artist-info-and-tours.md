@@ -16,6 +16,10 @@ Ticketmaster confirms the quota for the particular key. Coverage varies by
 market and ticketing partner; local gigs and small independent venues can be
 missing. Ticketmaster attribution is shown with its results and returned links
 are retained without adding affiliate parameters.
+Ticketmaster's API terms allow Event Content storage only for a reasonable
+period to provide the service and require removal within 24 hours of an owner
+request. The planned cache TTL is 12 hours and will have an explicit
+invalidation path. Ticket inventory/pricing is not retained as durable data.
 
 ### Bandsintown: explicit written permission required
 

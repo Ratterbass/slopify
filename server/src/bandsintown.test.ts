@@ -79,4 +79,16 @@ describe('Bandsintown permission-gated provider', () => {
     await provider.lookupArtist('Artist');
     expect(waits.some((ms) => ms >= 900 && ms <= 1000)).toBe(true);
   });
+
+  it('implements the common event-provider contract only after MBID corroboration', async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      void init;
+      return fetcher.mock.calls.length === 1
+        ? response({ id: 'bt-artist', name: 'Artist', mbid: '01234567-89ab-cdef-0123-456789abcdef' })
+        : response([{ id: 'bt-event', datetime: '2027-01-02T18:00:00', url: 'https://www.bandsintown.com/e/1?app_id=x&utm_source=public_api', venue: { name: 'Hall' }, offers: [] }]);
+    });
+    const provider = make(fetcher as unknown as typeof fetch);
+    const rows = await provider.searchArtistEvents({ artistId: 'lib-a', artistName: 'Artist', artistMbid: '01234567-89ab-cdef-0123-456789abcdef' });
+    expect(rows).toMatchObject([{ artistId: 'lib-a', source: 'bandsintown', attribution: 'Bandsintown', ticketLinks: [] }]);
+  });
 });

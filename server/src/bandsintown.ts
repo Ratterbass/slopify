@@ -1,3 +1,5 @@
+import type { EventProvider, EventSearch, EventProviderEvent } from './eventProviders.js';
+
 /** Bandsintown's artist-owned API. Use only after the instance operator has
  * obtained written permission for this application and the requested artists. */
 export type BandsintownOptions = {
@@ -40,13 +42,13 @@ export type BandsintownEvent = {
 export class BandsintownError extends Error {
   constructor(message: string, readonly status?: number, readonly disabled = false) { super(message); }
 }
-
 const sleepDefault = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const trim = (v: unknown) => typeof v === 'string' ? v.trim() : '';
 const finite = (v: unknown): number | undefined => typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 const urlPath = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
-export class BandsintownProvider {
+export class BandsintownProvider implements EventProvider {
+  readonly source = 'bandsintown' as const;
   private readonly requestFetch: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly timeoutMs: number;
@@ -169,5 +171,21 @@ export class BandsintownProvider {
         eventUrl, ticketUrls, source: 'bandsintown' as const, attribution: 'Bandsintown' as const,
       }];
     });
+  }
+
+  async searchArtistEvents(search: EventSearch): Promise<EventProviderEvent[]> {
+    let providerArtistId = search.providerArtistId;
+    if (!providerArtistId) {
+      const artist = await this.lookupArtist(search.artistName, search.artistMbid, [], search.artistId);
+      if (artist.confidence < 0.9) throw new BandsintownError('Bandsintown artist identity needs MusicBrainz corroboration or an admin-confirmed provider ID');
+      providerArtistId = artist.id;
+    }
+    const rows = await this.events(search.artistName, providerArtistId, search.artistId);
+    return rows.map((row) => ({
+      id: row.id, artistId: search.artistId, startsAt: row.startsAt, venue: row.venue, city: row.city,
+      region: row.region, country: row.country, latitude: row.latitude, longitude: row.longitude,
+      eventUrl: row.eventUrl, ticketLinks: row.ticketUrls.map((url) => ({ url, source: 'bandsintown' as const })),
+      source: 'bandsintown' as const, attribution: 'Bandsintown',
+    }));
   }
 }

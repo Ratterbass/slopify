@@ -41,6 +41,13 @@ separate affiliate enrollment and must not be fabricated. Preserve provider
 ticket URLs, attribute Ticketmaster data, and link back. Source: [FAQ](https://developer.ticketmaster.com/support/faq/),
 [Discovery API](https://developer.ticketmaster.com/products-and-docs/apis/discovery/v2/),
 [Getting Started](https://developer.ticketmaster.com/products-and-docs/apis/getting-started/).
+The current [General API Terms](https://developer.ticketmaster.com/support/terms-of-use/)
+permit caching/storing Event Content only for reasonable periods to provide the
+service; they also require removing content within 24 hours after an owner
+requests removal. The planned event cache uses a short bounded TTL (12 hours
+initially) and must support provider/admin removal invalidation. The terms also
+require a privacy-policy disclosure about collection, use, storage and disclosure
+of visitor data. Do not retain ticket inventory or prices as durable facts.
 
 ### Bandsintown
 
