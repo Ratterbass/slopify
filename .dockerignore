@@ -10,7 +10,16 @@ data
 fixtures/music
 e2e
 desktop
+android
+ios
+tv
+native-artifacts
 mobile
+**/build
+**/.gradle
+**/DerivedData
+**/.swiftpm
+**/Pods
 *.db
 test-results
 playwright-report
