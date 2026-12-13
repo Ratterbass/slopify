@@ -15,7 +15,7 @@ import { t } from '../i18n.js';
 export const canSaveOffline = () => typeof window !== 'undefined' && !window.conduit && store.supported()
   && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
 
-let last = { collections: [], bytes: 0, active: null, plays: [] };
+let last = { collections: [], bytes: 0, active: null, plays: [], tracks: [] };
 let kept = new Set(); // ids of downloaded songs
 const subs = new Set();
 const emit = (detail) => {
@@ -28,7 +28,7 @@ export const isKept = (id) => kept.has(id);
 if (typeof window !== 'undefined' && canSaveOffline()) {
   const refresh = async (extra) => {
     const lib = await store.readLib();
-    emit({ ...store.summary(lib), ids: Object.keys(lib.tracks).filter((id) => lib.tracks[id].file), active: store.getActive(), plays: lib.plays, ...(extra || {}) });
+    emit({ ...store.summary(lib), ids: Object.keys(lib.tracks).filter((id) => lib.tracks[id].file), tracks: Object.entries(lib.tracks).filter(([, track]) => track.file).map(([id, track]) => ({ Id: id, Name: track.title, Type: 'Audio', Artists: String(track.artist || '').split(', ').filter(Boolean), Album: track.album, AlbumId: track.albumId, AlbumArtist: track.artist, RunTimeTicks: (track.durationMs || 0) * 1e4, ImageTags: {}, UserData: { IsFavorite: false } })), active: store.getActive(), plays: lib.plays, ...(extra || {}) });
   };
   store.subscribe(refresh);
   refresh();

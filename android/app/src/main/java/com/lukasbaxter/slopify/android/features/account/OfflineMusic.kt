@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
@@ -26,6 +27,11 @@ import com.lukasbaxter.slopify.android.design.L
 import com.lukasbaxter.slopify.android.design.components.DetailScaffold
 import com.lukasbaxter.slopify.android.design.theme.LocalTheme
 import com.lukasbaxter.slopify.android.design.theme.Spacing
+import com.lukasbaxter.slopify.android.core.model.Album
+import com.lukasbaxter.slopify.android.core.model.Playlist
+import com.lukasbaxter.slopify.android.features.library.LibraryEntry
+import com.lukasbaxter.slopify.android.features.library.LibraryListRow
+import com.lukasbaxter.slopify.android.features.library.LibraryRowModel
 import kotlinx.coroutines.launch
 
 /** Local, persistent downloads. These remain available without a server connection. */
@@ -79,13 +85,17 @@ internal fun OfflineMusicScreen() {
         }
         items(collections, key = { it.id }) { collection ->
             val tracks = app.offline.tracks(collection)
-            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(collection.name, color = theme.fg, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(L("{have} of {total} songs downloaded", "have" to tracks.size, "total" to collection.trackIds.size), color = theme.fgSub)
-                    Text(android.text.format.Formatter.formatShortFileSize(context, app.offline.downloadedBytes(collection)), color = theme.fgSub)
+            val albumTrack = tracks.firstOrNull()
+            val entry = if (collection.kind == "album") {
+                LibraryEntry.of(Album(collection.id, collection.name, albumTrack?.albumArtist.orEmpty(), trackCount = collection.trackIds.size, cover = albumTrack?.cover))
+            } else {
+                LibraryEntry.of(Playlist(collection.id, collection.name, trackCount = collection.trackIds.size))
+            }
+            val summary = L("{have} of {total} songs · {size}", "have" to tracks.size, "total" to collection.trackIds.size, "size" to android.text.format.Formatter.formatShortFileSize(context, app.offline.downloadedBytes(collection)))
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f).clickable(enabled = tracks.isNotEmpty()) { app.player.play(tracks, context = collection.id) }) {
+                    LibraryListRow(LibraryRowModel(entry, summary, pinned = false, downloaded = tracks.size >= collection.trackIds.size))
                 }
-                TextButton(onClick = { if (tracks.isNotEmpty()) app.player.play(tracks, context = collection.id) }, enabled = tracks.isNotEmpty()) { Text(L("Play")) }
                 TextButton(onClick = { app.offline.removeCollection(collection.id) }) { Text(L("Remove"), color = theme.danger) }
             }
         }

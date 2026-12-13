@@ -79,6 +79,12 @@ class OfflineStore(
         return File(scopeDir ?: return null, saved.file).takeIf { it.isFile }
     }
 
+    /** Album and artist ids represented by files on this device, including individual tracks. */
+    @Synchronized fun downloadedLibraryIds(): Set<String> = index.entries.values
+        .filter { it.file.isNotEmpty() }
+        .flatMap { saved -> listOfNotNull(saved.track.albumId.takeIf(String::isNotEmpty)) + saved.track.artistIds }
+        .toSet()
+
     /** Verify completed files before resuming the download queue; damaged copies become pending. */
     suspend fun repairFiles() = withContext(Dispatchers.IO) {
         val (dir, savedEntries) = synchronized(this@OfflineStore) { scopeDir to index.entries.toMap() }

@@ -136,46 +136,28 @@ struct OfflineMusicView: View {
         let summary = offline.summary(collection.id) ?? OfflineSummary(have: 0, total: collection.trackIds.count)
         let tracks = offline.downloadedTracks(of: collection.id)
         let artTrack = collection.trackIds.compactMap { offline.index.tracks[$0]?.track }.first
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
-                CoverImage(artTrack.map { CoverSource($0) } ?? .url(nil), size: 48)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(collection.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.fg)
-                        .lineLimit(2)
-                    Text(L("{have} of {total} songs downloaded", ["have": summary.have, "total": summary.total]))
-                        .font(.system(size: 13)).foregroundStyle(theme.fgSub)
-                }
-                Spacer(minLength: 4)
-                Button {
-                    confirm = ConfirmDialog(message: L("Remove the downloaded songs of \"{name}\" from this device?", ["name": collection.name]), confirm: L("Remove"), destructive: true) {
-                        offline.remove(collection.id)
-                    }
-                } label: {
-                    IconView(.trash, size: 20).foregroundStyle(theme.fgSub).frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressFade)
-                .accessibilityLabel(L("Remove download for {name}", ["name": collection.name]))
+        let entry: LibraryEntry = collection.kind == .album
+            ? .of(Album(id: collection.id, name: collection.name, artist: artTrack?.albumArtist ?? "", trackCount: collection.trackIds.count, cover: artTrack?.cover))
+            : .of(Playlist(id: collection.id, name: collection.name, userId: nil, created: nil, updated: nil, trackCount: collection.trackIds.count, cover: nil, aiPrompt: nil))
+        let size = Self.byteCount(collection.trackIds.reduce(Int64(0)) { $0 + (offline.index.tracks[$1]?.bytes ?? 0) })
+        let subtitle = L("{have} of {total} songs · {size}", ["have": summary.have, "total": summary.total, "size": size])
+        return HStack(spacing: 8) {
+            Button { offline.playPage(tracks, context: collection.id, player: player) } label: {
+                LibraryListRow(model: LibraryRowModel(entry: entry, subtitle: subtitle, pinned: false, downloaded: summary.have == summary.total))
             }
-            HStack(spacing: 10) {
-                Button {
-                    offline.playPage(tracks, context: collection.id, player: player)
-                } label: {
-                    Label(L("Play"), systemImage: "play.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(theme.fg)
-                        .padding(.horizontal, 14).frame(minHeight: 38)
-                        .background(theme.chip, in: Capsule())
+            .buttonStyle(.pressFade)
+            .disabled(tracks.isEmpty)
+            .accessibilityLabel(L("Play downloaded songs from {name}", ["name": collection.name]))
+            Button {
+                confirm = ConfirmDialog(message: L("Remove the downloaded songs of \"{name}\" from this device?", ["name": collection.name]), confirm: L("Remove"), destructive: true) {
+                    offline.remove(collection.id)
                 }
-                .buttonStyle(.pressFade)
-                .disabled(tracks.isEmpty)
-                .accessibilityLabel(L("Play downloaded songs from {name}", ["name": collection.name]))
-                Text(Self.byteCount(collection.trackIds.reduce(Int64(0)) { $0 + (offline.index.tracks[$1]?.bytes ?? 0) }))
-                    .font(.system(size: 13)).foregroundStyle(theme.fgSub)
+            } label: {
+                IconView(.trash, size: 20).foregroundStyle(theme.fgSub).frame(width: 44, height: 44).contentShape(Rectangle())
             }
+            .buttonStyle(.pressFade)
+            .accessibilityLabel(L("Remove download for {name}", ["name": collection.name]))
         }
-        .padding(14)
-        .background(theme.card, in: RoundedRectangle(cornerRadius: Radius.card))
     }
 
     private var emptyState: some View {

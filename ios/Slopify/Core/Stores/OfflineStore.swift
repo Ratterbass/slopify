@@ -107,6 +107,13 @@ final class OfflineStore {
     func downloadedTracks(of id: String) -> [Track] { index.downloadedTracks(of: id) }
     /// Collections holding at least one downloaded song (Your Library offline).
     var heldCollections: Set<String> { Set(index.collections.filter { (index.summary($0.id)?.have ?? 0) > 0 }.map(\.id)) }
+    /// Album and artist ids represented by files on this device, including individually downloaded tracks.
+    var downloadedLibraryIds: Set<String> {
+        index.tracks.values.filter { $0.file != nil }.reduce(into: Set<String>()) { ids, saved in
+            if !saved.track.albumId.isEmpty { ids.insert(saved.track.albumId) }
+            ids.formUnion(saved.track.artistIds)
+        }
+    }
 
     func glyph(_ id: String, pageTotal: Int) -> DownloadGlyph.State {
         OfflineRules.glyph(held: summary(id), busy: busy(id), pageTotal: pageTotal)

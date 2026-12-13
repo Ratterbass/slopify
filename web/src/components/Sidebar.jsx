@@ -32,9 +32,9 @@ function Icon({ name, size = 22 }) {
 }
 
 /**
- * Left rail. "Your Library" is Liked Songs pinned first, then the user's own
- * playlists, saved albums and followed artists, in the order they dragged
- * them into, some of them in folders (one level) -- Spotify's layout.
+ * Left rail. The library starts with the complete local catalog and playlists;
+ * liked-only is an optional filter. User ordering and folders still apply to
+ * the catalog entries already present in the layout.
  */
 // Spotify's green thumbtack, shown before the subtitle of pinned entries.
 const Pin = () => (
@@ -49,9 +49,12 @@ const OPEN_KEY = 'slopify.libOpenFolders';
 const readOpen = () => { try { return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]')); } catch { return new Set(); } };
 
 export default function Sidebar({ view, onView, playlists, likedCount, onOpen, onOpenLiked, onCreate, jf, loading,
-  savedAlbums = [], followedArtists = [], onOpenAlbum, player, prefs, onUpdatePrefs, onEditPlaylist, onDeletePlaylist, onFollowAlbum, onOpenArtist, onGenerate, onRegeneratePlaylist }) {
+  savedAlbums = [], followedArtists = [], catalogAlbums = [], catalogArtists = [], catalogTracks = [], onOpenAlbum, player, prefs, onUpdatePrefs, onEditPlaylist, onDeletePlaylist, onFollowAlbum, onOpenArtist, onGenerate, onRegeneratePlaylist }) {
   const [menu, setMenu] = useState(null); // { x, y, entry }
   const [shuffling, setShuffling] = useState(false);
+  const [likedOnly, setLikedOnly] = useState(() => localStorage.getItem('slopify.libraryLikedOnly') === 'true');
+  const offlineLib = useOffline();
+  const offlineMode = useOfflineMode();
   const shuffleAll = async () => {
     if (shuffling || offlineMode || !jf || !player) return;
     setShuffling(true);
@@ -113,10 +116,22 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
   // yet) go to the top, like Spotify; pinned entries float above the rest.
   const pinnedIds = Array.isArray(prefs?.libraryPinned) ? prefs.libraryPinned : [];
   const { top, folderKids, byId } = useMemo(() => {
+    const offlineTracks = offlineLib.tracks || [];
+    const groupOffline = (keyOf, kind, make) => {
+      const groups = new Map();
+      for (const track of offlineTracks) {
+        const key = keyOf(track);
+        if (!key) continue;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(track);
+      }
+      return [...groups].map(([key, tracks]) => ({ id: `offline-${kind}:${key}`, kind, item: make(key, tracks), offlineTracks: tracks }));
+    };
     const all = [
       ...playlists.map((p) => ({ id: p.Id, kind: 'playlist', item: p })),
-      ...savedAlbums.map((a) => ({ id: a.Id, kind: 'album', item: a })),
-      ...followedArtists.map((a) => ({ id: a.Id, kind: 'artist', item: a })),
+      ...(offlineMode ? groupOffline((t) => t.AlbumId || t.Album, 'album', (key, tracks) => ({ Id: `offline-album:${key}`, Name: tracks[0].Album || key, AlbumArtist: tracks[0].AlbumArtist, AlbumArtists: [], Tracks: tracks })) : (catalogAlbums.length ? catalogAlbums : savedAlbums).map((a) => ({ id: a.Id, kind: 'album', item: a }))),
+      ...(offlineMode ? groupOffline((t) => (t.Artists || [t.AlbumArtist]).filter(Boolean)[0], 'artist', (key, tracks) => ({ Id: `offline-artist:${key}`, Name: key, Tracks: tracks })) : (catalogArtists.length ? catalogArtists : followedArtists).map((a) => ({ id: a.Id, kind: 'artist', item: a }))),
+      ...(offlineMode ? offlineTracks : catalogTracks).map((a) => ({ id: a.Id, kind: 'track', item: a })),
     ];
     const by = new Map(all.map((e) => [e.id, e]));
     const lay = layout || { order: Array.isArray(prefs?.libraryOrder) ? prefs.libraryOrder : [], folders: [] };
@@ -136,7 +151,7 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
     const list = [...fresh, ...known];
     return { top: [...list.filter((e) => pinned.has(e.id)), ...list.filter((e) => !pinned.has(e.id))], folderKids: kids, byId: by };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playlists, savedAlbums, followedArtists, layout, prefs?.libraryOrder, prefs?.libraryPinned]);
+  }, [playlists, savedAlbums, followedArtists, catalogAlbums, catalogArtists, catalogTracks, offlineLib.tracks, offlineMode, layout, prefs?.libraryOrder, prefs?.libraryPinned]);
   // The arrangement as shown, ready to change and send: every folder's
   // things (shown or not), and ids the server had that are not shown (yet).
   const current = () => {
@@ -157,8 +172,6 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
   // Downloaded lists (api/offline.js): Spotify's green mark on one kept
   // whole, and with no connection the Library is only what is downloaded,
   // since anything else would open to nothing that plays.
-  const offlineLib = useOffline();
-  const offlineMode = useOfflineMode();
   const downloaded = useMemo(() => new Map((offlineLib.collections || []).filter((c) => c.have > 0).map((c) => [c.id, c])), [offlineLib.collections]);
   const dlSub = (id) => {
     const d = downloaded.get(id);
@@ -173,7 +186,7 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
   };
 
   const playEntry = async (e, enqueue = false) => {
-    const { items } = e.kind === 'album' ? await jf.tracks({ albumId: e.id }) : e.kind === 'artist' ? { items: await jf.instantMix(e.id) } : await jf.playlistTracks(e.id);
+    const { items } = e.offlineTracks ? { items: e.offlineTracks } : e.kind === 'album' ? await jf.tracks({ albumId: e.id }) : e.kind === 'artist' ? { items: await jf.instantMix(e.id) } : await jf.playlistTracks(e.id);
     if (!items.length) return;
     if (enqueue) player.addToQueue(items); else player.playQueue(items, 0, e.id);
   };
@@ -276,13 +289,13 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
   ].filter(Boolean);
   const q = libQuery.trim().toLowerCase();
   const matches = (n) => !q || (n || '').toLowerCase().includes(q);
-  const showLiked = (!libFilter || libFilter === 'playlist') && matches(t('Liked Songs')) && (!offlineMode || downloaded.has(LIKED_ID));
+  const showLiked = (!libFilter || libFilter === 'playlist') && matches(t('Liked Songs')) && !offlineMode && !likedOnly;
   // A filter, a search or no connection: one flat list, what is in folders
   // included (and no dragging: the order shown is not the whole library).
   const flat = Boolean(libFilter || q || offlineMode);
   const flatEntries = useMemo(() => top.flatMap((e) => (e.kind === 'folder' ? folderKids.get(e.id) || [] : [e])), [top, folderKids]);
   const shownEntries = flat
-    ? flatEntries.filter((e) => (!libFilter || e.kind === libFilter) && matches(e.item.Name) && (!offlineMode || downloaded.has(e.id)))
+    ? flatEntries.filter((e) => (!libFilter || e.kind === libFilter) && matches(e.item.Name) && (!likedOnly || e.kind === 'playlist' || (e.kind === 'album' ? savedAlbums.some((a) => a.Id === e.id) : e.kind === 'artist' ? followedArtists.some((a) => a.Id === e.id) : false)) && (!offlineMode || (e.kind === 'track' ? offlineLib.tracks?.some((t) => t.Id === e.id) : e.offlineTracks?.length || downloaded.has(e.id))))
     : top.flatMap((e) => (e.kind === 'folder' && openFolders.has(e.id) && !shut ? [e, ...(folderKids.get(e.id) || []).map((k) => ({ ...k, parent: e.id }))] : [e]));
   // Artists cannot be downloaded: offline the chip goes, and a filter on it with it.
   useEffect(() => { if (offlineMode && libFilter === 'artist') setLibFilter(null); }, [offlineMode, libFilter]);
@@ -378,9 +391,10 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
 
         <div className="libchips">
           {libFilter && <button className="pill x" onClick={() => setLibFilter(null)} aria-label={t('Clear filter')}>×</button>}
-          {[['playlist', t('Playlists')], ['album', t('Albums')], ['artist', t('Artists')]].filter(([k]) => !(offlineMode && k === 'artist')).map(([k, label]) => (!libFilter || libFilter === k) && (
+          {[['playlist', t('Playlists')], ['album', t('Albums')], ['artist', t('Artists')], ['track', t('Songs')]].map(([k, label]) => (!libFilter || libFilter === k) && (
             <button key={k} className={`pill ${libFilter === k ? 'on' : ''}`} onClick={() => setLibFilter(libFilter === k ? null : k)}>{label}</button>
           ))}
+          <button className={`pill ${likedOnly ? 'on' : ''}`} aria-pressed={likedOnly} onClick={() => { const next = !likedOnly; setLikedOnly(next); localStorage.setItem('slopify.libraryLikedOnly', String(next)); }}>{t('Liked only')}</button>
         </div>
         {searching && phone ? (
           <div className="libsearch">
@@ -434,13 +448,14 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
             const sub = e.kind === 'album'
               ? `${t('Album')} • ${it.AlbumArtist || it.AlbumArtists?.[0]?.Name || ''}`
               : e.kind === 'artist' ? t('Artist')
+              : e.kind === 'track' ? `${t('Song')} • ${(it.Artists || []).join(', ')}`
               : `${t('Playlist')}${it.ChildCount ? ` • ${t('{n} songs', { n: it.ChildCount })}` : ''}`;
             return (
               <button
                 key={e.id}
                 className={`libitem ${e.kind === 'artist' ? 'round' : ''} ${e.parent ? 'infolder' : ''}`}
                 data-lib-row={e.id}
-                onClick={() => (e.kind === 'album' ? onOpenAlbum?.(it.Id) : e.kind === 'artist' ? onOpenArtist?.(it.Id) : onOpen(it))}
+                onClick={() => (e.offlineTracks ? player.playQueue(e.offlineTracks, 0, e.id) : e.kind === 'album' ? onOpenAlbum?.(it.Id) : e.kind === 'artist' ? onOpenArtist?.(it.Id) : e.kind === 'track' ? player.playQueue([it], 0, 'library-track') : onOpen(it))}
                 onContextMenu={(ev) => openMenu(ev, e)}
                 onPointerDown={drag.onPointerDown(e.id)}
                 title={it.Name}

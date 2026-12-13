@@ -141,6 +141,7 @@ internal fun LibraryScreen() {
     val kv = remember(context) { SharedPrefsStore(context) }
 
     var filter by remember { mutableStateOf<LibraryFilter?>(null) }
+    var likedOnly by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var shufflingLibrary by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -161,12 +162,14 @@ internal fun LibraryScreen() {
     var listWidthPx by remember { mutableIntStateOf(0) }
     val findFocus = remember { FocusRequester() }
 
-    val downloaded = offlineCollectionIds(app.offline.collections(), offlineState.savedTrackIds)
+    val downloaded = offlineCollectionIds(app.offline.collections(), offlineState.savedTrackIds) + app.offline.downloadedLibraryIds()
     val pinnedList = LibraryContext.pinnedOf(prefs)
     val pinned = pinnedList.toSet()
     val arrangement = remember(st, pinnedList) { st.arrangement(pinnedList) }
     val flat = LibraryArrangement.isFlat(filter, query, offline)
-    val shown = arrangement.shown(filter, query, offline, downloaded, openFolders, shut)
+    val shown = arrangement.shown(filter, query, offline, downloaded, openFolders, shut).filter { entry ->
+        !likedOnly || (entry.kind == LibraryEntry.Kind.Album && entry.id in likes.albums) || (entry.kind == LibraryEntry.Kind.Artist && entry.id in likes.artists)
+    }
     val likedName = L("Liked Songs")
     val showLiked = LibraryArrangement.showLiked(filter, query, likedName, offline, LibraryRowModel.LIKED_ID in downloaded)
     val likedCountKnown = likes.tracks.isNotEmpty() || !st.loading
@@ -413,6 +416,7 @@ internal fun LibraryScreen() {
                 if (offline && f == LibraryFilter.Artist) continue
                 if (filter == null || filter == f) Chip(filterLabel(f), on = filter == f, small = true) { filter = if (filter == f) null else f }
             }
+            Chip(L("Liked only"), on = likedOnly, small = true) { likedOnly = !likedOnly }
         }
         if (searching) {
             // Find row (5.2.5)

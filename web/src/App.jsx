@@ -223,24 +223,6 @@ function MenuIco({ d }) {
 // .player-row on the phone: the device sheet, its menus, sliders).
 const NOT_A_SWIPE = '.devicemenu, .ctxmenu, .ctxmenu-scrim, input, .dm-volume';
 
-// Offline (offline/net.js): a small pill just above the player bar, out of
-// the page's flow, so nothing on the page moves or is covered at the top.
-function OfflinePill() {
-  const [bottom, setBottom] = useState(null);
-  useEffect(() => {
-    const place = () => {
-      const bar = document.querySelector('.player');
-      const r = bar?.getBoundingClientRect();
-      setBottom(r && r.height ? Math.round(window.innerHeight - r.top + 8) : 16);
-    };
-    place();
-    const t = setInterval(place, 1000); // the bar moves with the keyboard, the queue sheet...
-    window.addEventListener('resize', place);
-    return () => { clearInterval(t); window.removeEventListener('resize', place); };
-  }, []);
-  return <div className="offline-banner" role="status" style={{ bottom: bottom ?? 16 }}>{t('Offline · downloaded music only')}</div>;
-}
-
 export default function App() {
   const [jf, setJf] = useState(null);
   const [devices, setDevices] = useState([]);
@@ -249,6 +231,9 @@ export default function App() {
   const [playlists, setPlaylists] = useState([]);
   const [savedAlbums, setSavedAlbums] = useState([]);
   const [followedArtists, setFollowedArtists] = useState([]);
+  const [catalogAlbums, setCatalogAlbums] = useState([]);
+  const [catalogArtists, setCatalogArtists] = useState([]);
+  const [catalogTracks, setCatalogTracks] = useState([]);
   // Liked Songs count follows the like store; likedCacheRef holds the fetched
   // rows by id so the page paints instantly and in the store's order.
   const likesVersion = useLikesVersion();
@@ -691,6 +676,15 @@ export default function App() {
   }, [jf]);
 
   const syncing = useLyricJobs();
+  useEffect(() => {
+    if (!jf || offlineMode) return;
+    let active = true;
+    Promise.all([jf.albums(), jf.artists(), jf.libraryTracks()]).then(([a, r, tracks]) => {
+      if (!active) return;
+      setCatalogAlbums(a.items || []); setCatalogArtists(r.items || []); setCatalogTracks(tracks || []);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [jf, offlineMode]);
   // Lyrics syncs this account started before a reload keep showing.
   useEffect(() => { if (jf && me && !booting) resumeLyricJobs(jf); }, [jf, me, booting]);
   // One timer: an older toast's timeout must not cut a newer one short.
@@ -1618,7 +1612,6 @@ export default function App() {
   const detailTitle = detail?.item?.Name || (seeAll === 'albums' ? t('Albums') : seeAll === 'artists' ? t('Artists') : seeAll === 'topArtists' ? t('Your top artists') : '');
   return (
     <div className={`app ${isMobile ? 'mobile' : ''} ${mobileDetail ? 'mobile-detail' : ''} ${isMobile ? (mobileLib ? 'tab-library' : mobileDetail ? 'tab-detail' : `tab-${view}`) : ''}`}>
-      {offlineMode && <OfflinePill />}
       {mobileDetail && (
         // Spotify's detail header: a round back chevron floating over the hero
         // that becomes a solid bar carrying the title once the hero scrolls away.
@@ -1727,6 +1720,9 @@ export default function App() {
           playlists={playlists}
           savedAlbums={savedAlbums}
           followedArtists={followedArtists}
+          catalogAlbums={catalogAlbums}
+          catalogArtists={catalogArtists}
+          catalogTracks={catalogTracks}
           onOpenAlbum={openAlbumById}
           player={player}
           prefs={prefs}

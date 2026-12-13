@@ -6,7 +6,8 @@ import com.lukasbaxter.slopify.android.core.api.createFolder
 import com.lukasbaxter.slopify.android.core.api.createPlaylist
 import com.lukasbaxter.slopify.android.core.api.deleteFolder
 import com.lukasbaxter.slopify.android.core.api.deletePlaylist
-import com.lukasbaxter.slopify.android.core.api.followedArtists
+import com.lukasbaxter.slopify.android.core.api.albums
+import com.lukasbaxter.slopify.android.core.api.artists
 import com.lukasbaxter.slopify.android.core.api.libraryLayout
 import com.lukasbaxter.slopify.android.core.api.likes
 import com.lukasbaxter.slopify.android.core.api.playlistContains
@@ -14,7 +15,6 @@ import com.lukasbaxter.slopify.android.core.api.playlists
 import com.lukasbaxter.slopify.android.core.api.putLibraryLayout
 import com.lukasbaxter.slopify.android.core.api.renameFolder
 import com.lukasbaxter.slopify.android.core.api.renamePlaylist
-import com.lukasbaxter.slopify.android.core.api.savedAlbums
 import com.lukasbaxter.slopify.android.core.api.setFolderCover
 import com.lukasbaxter.slopify.android.core.api.setPlaylistCover
 import com.lukasbaxter.slopify.android.core.api.tracks
@@ -146,8 +146,8 @@ class LibraryStore(
             val at = generation
             val (pl, al, ar) = coroutineScope {
                 val p = async { attempt { api.playlists() } }
-                val a = async { attempt { api.savedAlbums() } }
-                val r = async { attempt { api.followedArtists() } }
+                val a = async { attempt { api.albums() } }
+                val r = async { attempt { api.artists() } }
                 Triple(p.await(), a.await(), r.await())
             }
             if (at != generation) return
@@ -171,7 +171,7 @@ class LibraryStore(
     suspend fun refreshAlbums() {
         val api = api ?: return
         val at = generation
-        val al = attempt { api.savedAlbums() } ?: return
+        val al = attempt { api.albums() } ?: return
         if (at != generation) return
         mutable.update { it.copy(albums = al) }
         persist()
@@ -180,7 +180,7 @@ class LibraryStore(
     suspend fun refreshArtists() {
         val api = api ?: return
         val at = generation
-        val ar = attempt { api.followedArtists() } ?: return
+        val ar = attempt { api.artists() } ?: return
         if (at != generation) return
         mutable.update { it.copy(artists = ar) }
         persist()

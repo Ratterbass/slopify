@@ -32,8 +32,8 @@ class LibraryStoreTest {
 
     private fun StubServer.library() {
         answers["/api/playlists"] = 200 to playlists
-        answers["/api/likes/albums"] = 200 to albums
-        answers["/api/likes/artists"] = 200 to artists
+        answers["/api/albums"] = 200 to albums
+        answers["/api/artists"] = 200 to artists
         answers["/api/library/layout"] = 200 to layout
     }
 

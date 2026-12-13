@@ -91,7 +91,6 @@ private struct ToastStack: View {
                 Spacer()
                 if let t = center.toast { ToastView(text: t.text).id(t.id) }
                 if let s = center.lyricSync { LyricSyncPill(state: s).frame(maxWidth: min(560, g.size.width - 32)) }
-                if center.offline { OfflinePill() }
             }
             .frame(maxWidth: .infinity)
             .padding(.bottom, center.layout.clearance)

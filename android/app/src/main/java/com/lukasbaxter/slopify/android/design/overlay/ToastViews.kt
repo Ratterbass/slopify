@@ -62,7 +62,6 @@ fun ToastStack(center: ToastCenter, modifier: Modifier = Modifier) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             toast?.let { t -> key(t.id) { ToastView(t.text) } }
             sync?.let { LyricSyncPill(it, Modifier.widthIn(max = 560.dp).padding(horizontal = 16.dp)) }
-            if (offline) OfflinePill()
         }
     }
 }

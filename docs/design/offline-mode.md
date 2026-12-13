@@ -1,5 +1,14 @@
 # Native downloads and offline mode: design and feasibility
 
+## Library visibility
+
+The server's imported music folder is treated as the user's curated catalog. The
+regular library should therefore default to all available albums, artists, and
+songs; liking an item is an optional filter, not an inclusion requirement.
+During offline playback, only downloaded tracks and containers represented by
+downloaded tracks are shown. Downloaded track metadata is sufficient to build
+offline album and artist groupings when the server cannot be reached.
+
 Status: Phase 0 decision plus a partial server/API implementation, 2026-12-12.
 
 ## Implementation status

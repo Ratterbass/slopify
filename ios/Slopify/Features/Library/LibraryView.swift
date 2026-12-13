@@ -15,6 +15,7 @@ struct LibraryView: View {
 
     @State private var store = LibraryStore.shared
     @State private var filter: LibraryFilter?
+    @State private var likedOnly = false
     @State private var searching = false
     @State private var shufflingLibrary = false
     @State private var query = ""
@@ -44,8 +45,9 @@ struct LibraryView: View {
         let offline = ctx.offline
         let arrangement = store.arrangement(pinned: ctx.pinned)
         let flat = LibraryArrangement.isFlat(filter: filter, query: query, offline: offline)
-        let downloaded = offlineStore.heldCollections
+        let downloaded = offlineStore.heldCollections.union(offlineStore.downloadedLibraryIds)
         let shown = arrangement.shown(filter: filter, query: query, offline: offline, downloaded: downloaded, openFolders: openFolders, shut: shut)
+            .filter { !likedOnly || ($0.kind == .album && likes.albums.contains($0.id)) || ($0.kind == .artist && likes.artists.contains($0.id)) }
         let showLiked = LibraryArrangement.showLiked(filter: filter, query: query, likedName: L("Liked Songs"), offline: offline, likedDownloaded: downloaded.contains(LibraryRowModel.likedId))
         VStack(spacing: 0) {
             header
@@ -148,6 +150,7 @@ struct LibraryView: View {
                     Chip(label(f), on: filter == f, small: true) { filter = filter == f ? nil : f }
                 }
             }
+            Chip(L("Liked only"), on: likedOnly, small: true) { likedOnly.toggle() }
         }
         .padding(.vertical, 8)
     }
@@ -362,7 +365,7 @@ struct LibraryView: View {
         let showLiked = LibraryArrangement.showLiked(filter: filter, query: query, likedName: L("Liked Songs"), offline: offline,
                                                      likedDownloaded: offlineStore.heldCollections.contains(LibraryRowModel.likedId))
         let a = store.arrangement(pinned: ctx.pinned)
-        let shown = a.shown(filter: filter, query: query, offline: ctx.offline, downloaded: offlineStore.heldCollections, openFolders: openFolders, shut: shut)
+        let shown = a.shown(filter: filter, query: query, offline: ctx.offline, downloaded: offlineStore.heldCollections.union(offlineStore.downloadedLibraryIds), openFolders: openFolders, shut: shut)
         if grid {
             return shown.compactMap { e in gridFrames[e.id].map { LibraryDrag.Row(id: e.id, folder: e.kind == .folder, rect: $0) } }
         }
@@ -377,7 +380,7 @@ struct LibraryView: View {
     private func finishDrag(_ outcome: LibraryDragController.Outcome?) {
         // Use the arrangement as it is now (folders may have shut for the drag).
         let a = store.arrangement(pinned: ctx.pinned)
-        let shown = a.shown(filter: filter, query: query, offline: ctx.offline, downloaded: offlineStore.heldCollections, openFolders: openFolders, shut: shut)
+        let shown = a.shown(filter: filter, query: query, offline: ctx.offline, downloaded: offlineStore.heldCollections.union(offlineStore.downloadedLibraryIds), openFolders: openFolders, shut: shut)
         switch outcome {
         case .hold(let id):
             shut = false

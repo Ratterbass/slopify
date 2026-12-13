@@ -63,8 +63,8 @@ final class LibraryStore {
         refreshing = true
         defer { refreshing = false }
         async let p = try? api.playlists()
-        async let a = try? api.savedAlbums()
-        async let r = try? api.followedArtists()
+        async let a = try? api.albums()
+        async let r = try? api.artists()
         let (pl, al, ar) = await (p, a, r)
         if let pl { playlists = pl }
         if let al { albums = al }
@@ -84,13 +84,13 @@ final class LibraryStore {
     }
 
     func refreshAlbums() async {
-        guard let api, let al = try? await api.savedAlbums() else { return }
+        guard let api, let al = try? await api.albums() else { return }
         albums = al
         persist()
     }
 
     func refreshArtists() async {
-        guard let api, let ar = try? await api.followedArtists() else { return }
+        guard let api, let ar = try? await api.artists() else { return }
         artists = ar
         persist()
     }
