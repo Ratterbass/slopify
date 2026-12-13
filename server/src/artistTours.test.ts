@@ -11,6 +11,7 @@ describe('private concert preferences and tracked artists', () => {
   const now = Date.now();
   const setup = () => {
     db.prepare("INSERT OR IGNORE INTO users(id,name,pass_hash,created) VALUES('u','user','x',?)").run(now);
+    db.prepare("INSERT OR IGNORE INTO users(id,name,pass_hash,created) VALUES('u2','second','x',?)").run(now);
     db.prepare("INSERT OR IGNORE INTO albums(id,name,artist_id,artist,dir,added_at,sort_name) VALUES('a','Album',?,'Tyla','/music',?,'album')").run(artistId('Tyla'), now);
     const insertArtist = db.prepare('INSERT OR IGNORE INTO artists(id,name,sort_name) VALUES(?,?,?)');
     for (const name of ['Tyla', 'Gunna', 'Various Artists']) insertArtist.run(artistId(name), name, name.toLowerCase());
@@ -60,5 +61,22 @@ describe('private concert preferences and tracked artists', () => {
     expect(result.items[0].ticketLinks).toHaveLength(2);
     db.prepare('INSERT INTO artist_tour_mutes(user_id,artist_id,created_at) VALUES(?,?,?)').run('u', artistId('Tyla'), now);
     expect(upcomingConcerts(db, 'u', now).total).toBe(0);
+  });
+
+  it('isolates tracked artists, location, and mutes between users', () => {
+    const tyla = artistId('Tyla');
+    db.prepare("DELETE FROM artist_follows WHERE user_id IN ('u','u2')").run();
+    db.prepare("DELETE FROM artist_tour_mutes WHERE user_id IN ('u','u2')").run();
+    db.prepare('DELETE FROM tour_events').run();
+    putTourSettings(db, 'u', { worldwide: true }, now);
+    putTourSettings(db, 'u2', { worldwide: true }, now);
+    db.prepare('INSERT OR IGNORE INTO artist_follows(user_id,artist_id,at) VALUES(?,?,?)').run('u', tyla, now);
+    cacheTourEvents(db, [{ id: 'private-show', artistId: tyla, startsAt: '2027-01-02T20:00:00Z', venue: 'Arena', city: 'Berlin', country: 'Germany', eventUrl: 'https://tickets.example/show', attribution: 'Ticketmaster', source: 'ticketmaster', ticketLinks: [] }], now);
+    expect(upcomingConcerts(db, 'u', now).total).toBe(1);
+    expect(upcomingConcerts(db, 'u2', now).total).toBe(0);
+    db.prepare('INSERT OR IGNORE INTO artist_follows(user_id,artist_id,at) VALUES(?,?,?)').run('u2', tyla, now);
+    db.prepare('INSERT OR IGNORE INTO artist_tour_mutes(user_id,artist_id,created_at) VALUES(?,?,?)').run('u', tyla, now);
+    expect(upcomingConcerts(db, 'u', now).total).toBe(0);
+    expect(upcomingConcerts(db, 'u2', now).total).toBe(1);
   });
 });
