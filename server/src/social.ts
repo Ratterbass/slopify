@@ -18,7 +18,7 @@ import { Readable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { Zip, ZipPassThrough, Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
 import { KoitoHistoryJsonReader } from './koitoHistoryJson.js';
-import { historyMatchKey } from './historyMatch.js';
+import { historyMatchKey, normalizeHistoryName } from './historyMatch.js';
 
 export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, cacheDir: string = dataDir) {
   const auth = { preHandler: (app as any).requireUser };
@@ -334,6 +334,70 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
     return { ok: true, matched: (result as any).matched };
   });
 
+  // Match a whole imported album/artist by reconciling its unmatched listens
+  // against tracks credited to the selected library entity. Only unique
+  // normalized track matches are promoted; ambiguous or missing tracks stay
+  // in unmatched history for a deliberate per-track match later.
+  app.post('/api/history/unmatched/match-collection', auth, async (req: any, reply) => {
+    const body = req.body || {};
+    const kind = body.kind === 'album' || body.kind === 'artist' ? body.kind : null;
+    const targetId = String(body.targetId || '');
+    const sourceName = String(body.sourceName || '').trim();
+    const sourceArtist = String(body.sourceArtist || '').trim();
+    if (!kind || !targetId || targetId.length > 256 || !sourceName || sourceName.length > 512 || sourceArtist.length > 512 || (kind === 'album' && !sourceArtist)) {
+      return reply.code(400).send({ error: 'invalid collection match request' });
+    }
+    const target = kind === 'album'
+      ? db.prepare('SELECT id FROM albums WHERE id = ?').get(targetId)
+      : db.prepare('SELECT id, name FROM artists WHERE id = ?').get(targetId) as any;
+    if (!target) return reply.code(404).send({ error: 'history item or library collection not found' });
+
+    const targetTracks = kind === 'album'
+      ? db.prepare('SELECT id, title, artist FROM tracks WHERE album_id = ? ORDER BY disc_no, track_no, rowid').all(targetId) as any[]
+      : db.prepare(`SELECT t.id, t.title, t.artist FROM tracks t
+          WHERE EXISTS (SELECT 1 FROM json_each(t.artist_ids) WHERE value = ?)
+          ORDER BY t.rowid`).all(targetId) as any[];
+    const byKey = new Map<string, any[]>();
+    for (const track of targetTracks) {
+      const key = historyMatchKey(track.title, track.artist);
+      const rows = byKey.get(key) || []; rows.push(track); byKey.set(key, rows);
+    }
+    const sourceKey = normalizeHistoryName(sourceName);
+    const sourceArtistKey = normalizeHistoryName(sourceArtist);
+    const user = uid(req);
+    const result = db.transaction(() => {
+      const candidates = kind === 'album'
+        ? db.prepare(`SELECT at, dedupe_key, title, artist, album, artist_names_json, client FROM unmatched_plays
+            WHERE user_id = ? AND lower(album) = lower(?) AND lower(artist) = lower(?)`).all(user, sourceName, sourceArtist) as any[]
+        : db.prepare(`SELECT at, dedupe_key, title, artist, album, artist_names_json, client FROM unmatched_plays
+            WHERE user_id = ? AND (EXISTS (SELECT 1 FROM json_each(unmatched_plays.artist_names_json) WHERE lower(value) = lower(?))
+              OR (artist_names_json IN ('[]', '') AND lower(artist) = lower(?)))`).all(user, sourceName, sourceName) as any[];
+      const addPlay = db.prepare('INSERT OR IGNORE INTO plays (user_id, track_id, at, client) SELECT ?, ?, at, client FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?');
+      const remove = db.prepare('DELETE FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?');
+      let matched = 0, inScope = 0;
+      for (const row of candidates) {
+        if (kind === 'album') {
+          if (normalizeHistoryName(row.album) !== sourceKey || normalizeHistoryName(row.artist) !== sourceArtistKey) continue;
+        } else {
+          let names: unknown[] = [];
+          try { names = JSON.parse(row.artist_names_json || '[]'); } catch { /* malformed legacy metadata */ }
+          if (!Array.isArray(names) || !names.length) names = [row.artist];
+          if (!Array.isArray(names) || !names.some((name) => normalizeHistoryName(name) === sourceKey)) continue;
+        }
+        inScope++;
+        const keys = kind === 'artist'
+          ? [...byKey.keys()].filter((key) => JSON.parse(key)[0] === normalizeHistoryName(row.title))
+          : [historyMatchKey(row.title, row.artist)];
+        const possible = keys.flatMap((key) => byKey.get(key) || []);
+        if (possible.length !== 1) continue;
+        addPlay.run(user, possible[0].id, user, row.at, row.dedupe_key);
+        matched += remove.run(user, row.at, row.dedupe_key).changes;
+      }
+      return { matched, remaining: inScope - matched };
+    })();
+    return { ok: true, ...result };
+  });
+
   // --- likes ---
   app.get('/api/likes', auth, async (req) => {
     const rows = db.prepare('SELECT track_id, at FROM likes WHERE user_id = ? ORDER BY at DESC').all(uid(req)) as any[];
@@ -604,12 +668,12 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
           if (!Array.isArray(names) || !names.length) names = [r.artist];
           for (const name of names.filter((v: any) => typeof v === 'string')) {
             const artistKey = String(name).trim().toLocaleLowerCase(); if (!artistKey) continue;
-            const A = ar.get(artistKey) || { artistId: null, name: String(name), count: 0, seconds: 0, matchKey: key, matchAt: r.at, matchTitle: r.title, matchArtist: r.artist };
+            const A = ar.get(artistKey) || { artistId: null, name: String(name), count: 0, seconds: 0, matchKey: key, matchAt: r.at, matchTitle: r.title, matchArtist: r.artist, matchSourceName: String(name) };
             A.count++; A.seconds += secs; ar.set(artistKey, A);
           }
           if (r.album) {
             const albumKey = `${String(r.album).toLocaleLowerCase()}\u0000${String(r.artist).toLocaleLowerCase()}`;
-            const L = al.get(albumKey) || { albumId: null, name: r.album, artist: r.artist, count: 0, seconds: 0, matchKey: key, matchAt: r.at, matchTitle: r.title, matchArtist: r.artist };
+            const L = al.get(albumKey) || { albumId: null, name: r.album, artist: r.artist, count: 0, seconds: 0, matchKey: key, matchAt: r.at, matchTitle: r.title, matchArtist: r.artist, matchSourceName: r.album, matchSourceArtist: r.artist };
             L.count++; L.seconds += secs; al.set(albumKey, L);
           }
           for (const genre of Array.isArray(genres) ? genres : []) if (typeof genre === 'string' && genre.trim()) ge.set(genre.trim(), (ge.get(genre.trim()) || 0) + 1);

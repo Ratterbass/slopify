@@ -25,11 +25,15 @@ select the correct track to move that one listen into the library-linked history
 without changing its timestamp or source. Matching is explicit, so same-name
 tracks are never automatically linked based only on a guess.
 
-Unmatched top-track cards also offer **Match track**. On a top-album or top-artist
-card, that action starts with the latest unmatched track contributing to the
-card. Selecting a library track links all unmatched listens for that imported
-track (same normalized title and artist), preserving each timestamp and source;
-other unmatched tracks in the album or artist group remain available to match.
+Unmatched top-track cards offer **Match track**, which links all listens for that
+imported track to the selected library track. Top-album cards offer **Match
+album**: select a library album and the server matches its imported listens to
+tracks within that album using normalized title and artist. Top-artist cards
+offer **Match artist**: select a library artist and the server matches imported
+listens credited to that artist against tracks credited to the selected artist.
+Timestamps and sources are preserved. Tracks that have no unique corresponding
+library track remain unmatched so they can be handled individually; the album
+and artist actions never collapse a whole collection onto one sample track.
 
 Re-imports are safe: matched listens use the existing `(user, timestamp,
 track)` key; unmatched listens use `(user, timestamp, normalized title,

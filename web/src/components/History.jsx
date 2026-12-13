@@ -290,7 +290,7 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
     if (!matchTarget || matchQuery.trim().length < 2) { setMatchResults([]); return undefined; }
     let alive = true;
     const timer = setTimeout(() => {
-      jf.search(matchQuery.trim(), 30).then((result) => { if (alive) setMatchResults(result.tracks || []); })
+      jf.search(matchQuery.trim(), 30).then((result) => { if (alive) setMatchResults(result[matchTarget.kind === 'album' ? 'albums' : matchTarget.kind === 'artist' ? 'artists' : 'tracks'] || []); })
         .catch(() => { if (alive) setMatchResults([]); });
     }, 250);
     return () => { alive = false; clearTimeout(timer); };
@@ -302,6 +302,16 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
       const result = await jf._fetch('/api/history/unmatched/match', { method: 'POST', body: JSON.stringify({ at: matchTarget.ts, dedupeKey: matchTarget.matchKey, trackId: track.Id, matchAll: matchTarget.matchAll === true }) });
       setMatchTarget(null); setMatchQuery(''); setMatchResults([]); refreshHistory();
       setTransfer(t('Matched {count} listens to {track}', { count: fmtN(result.matched || 1), track: track.Name }));
+    } catch (e) { setTransfer(t('Could not match history item: {error}', { error: e.message })); }
+    finally { setMatching(false); }
+  };
+  const matchToCollection = async (entity) => {
+    if (!matchTarget || matching) return;
+    setMatching(true);
+    try {
+      const result = await jf._fetch('/api/history/unmatched/match-collection', { method: 'POST', body: JSON.stringify({ kind: matchTarget.kind, targetId: entity.Id, sourceName: matchTarget.sourceName, sourceArtist: matchTarget.sourceArtist }) });
+      setMatchTarget(null); setMatchQuery(''); setMatchResults([]); refreshHistory();
+      setTransfer(t('Matched {count} listens to {name}; {remaining} could not be matched', { count: fmtN(result.matched || 0), name: entity.Name, remaining: fmtN(result.remaining || 0) }));
     } catch (e) { setTransfer(t('Could not match history item: {error}', { error: e.message })); }
     finally { setMatching(false); }
   };
@@ -347,9 +357,11 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
   const minutes = (secs) => fmtN(Math.floor(secs / 60));
   const streams = (n) => (n === 1 ? t('1 stream') : t('{n} streams', { n: fmtN(n) }));
   const mins = (secs) => t('{n} minutes', { n: minutes(secs) });
-  const startCardMatch = (item) => {
-    setMatchTarget({ ts: item.matchAt, matchKey: item.matchKey, title: item.matchTitle, artist: item.matchArtist, matchAll: true });
-    setMatchQuery(`${item.matchTitle} ${item.matchArtist}`);
+  const startCardMatch = (item, kind) => {
+    const sourceName = kind === 'album' ? item.matchSourceName : kind === 'artist' ? item.matchSourceName : '';
+    const sourceArtist = kind === 'album' ? item.matchSourceArtist : '';
+    setMatchTarget({ kind, ts: item.matchAt, matchKey: item.matchKey, title: item.name, artist: item.artist || '', sourceName, sourceArtist, matchAll: kind === 'track' });
+    setMatchQuery(kind === 'track' ? `${item.matchTitle} ${item.matchArtist}` : [sourceName, sourceArtist].filter(Boolean).join(' '));
   };
 
   // Cards, class for class from stats.fm's TrackCard / ArtistCard / AlbumCard.
@@ -362,7 +374,7 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
       <p className="sf-clamp2" title={`${mins(tr.seconds)} • ${streams(tr.count)}`}>
         {mins(tr.seconds)} • {streams(tr.count)} • <span>{tr.artistId ? <a role="button" tabIndex={0} className="sf-artist-link" onClick={() => onOpenArtist(tr.artistId)}>{tr.artist}</a> : tr.artist}</span>
       </p>
-      {tr.matchKey && <button type="button" className="sf-history-action sf-match-action" onClick={() => startCardMatch(tr)}>{t('Match track')}</button>}
+      {tr.matchKey && <button type="button" className="sf-history-action sf-match-action" onClick={() => startCardMatch(tr, 'track')}>{t('Match track')}</button>}
     </div>
   );
   const artistCard = (a, i) => (
@@ -374,7 +386,7 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
           <p className="sf-clamp2 sf-tight">{mins(a.seconds)} • {streams(a.count)}</p>
         </div>
       </a>
-      {a.matchKey && <button type="button" className="sf-history-action sf-match-action" onClick={() => startCardMatch(a)}>{t('Match track')}</button>}
+      {a.matchKey && <button type="button" className="sf-history-action sf-match-action" onClick={() => startCardMatch(a, 'artist')}>{t('Match artist')}</button>}
     </div>
   );
   const albumCard = (a, i) => (
@@ -386,7 +398,7 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
           <p className="sf-truncate">{mins(a.seconds)} • {streams(a.count)}</p>
         </div>
       </a>
-      {a.matchKey && <button type="button" className="sf-history-action sf-match-action" onClick={() => startCardMatch(a)}>{t('Match track')}</button>}
+      {a.matchKey && <button type="button" className="sf-history-action sf-match-action" onClick={() => startCardMatch(a, 'album')}>{t('Match album')}</button>}
     </div>
   );
 
@@ -579,15 +591,15 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
       </div>
       {matchTarget && <div className="sf-match-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !matching) setMatchTarget(null); }}>
         <section className="sf-match-dialog" role="dialog" aria-modal="true" aria-labelledby="sf-match-title">
-          <div className="sf-match-heading"><div><h2 id="sf-match-title">{t('Match to library track')}</h2><p>{matchTarget.title} • {matchTarget.artist}{matchTarget.matchAll ? ` • ${t('All listens for this imported track')}` : ''}</p></div>
+          <div className="sf-match-heading"><div><h2 id="sf-match-title">{t(matchTarget.kind === 'album' ? 'Match to library album' : matchTarget.kind === 'artist' ? 'Match to library artist' : 'Match to library track')}</h2><p>{matchTarget.title}{matchTarget.artist ? ` • ${matchTarget.artist}` : ''}{matchTarget.matchAll ? ` • ${t('All listens for this imported track')}` : ''}</p></div>
             <button type="button" className="sf-history-action" onClick={() => setMatchTarget(null)} disabled={matching}>{t('Close')}</button></div>
-          <label className="sf-match-search"><span>{t('Search library tracks')}</span><input autoFocus value={matchQuery} onChange={(e) => setMatchQuery(e.target.value)} placeholder={t('Track title or artist')} /></label>
+          <label className="sf-match-search"><span>{t(matchTarget.kind === 'album' ? 'Search library albums' : matchTarget.kind === 'artist' ? 'Search library artists' : 'Search library tracks')}</span><input autoFocus value={matchQuery} onChange={(e) => setMatchQuery(e.target.value)} placeholder={t(matchTarget.kind === 'album' ? 'Album title or artist' : matchTarget.kind === 'artist' ? 'Artist name' : 'Track title or artist')} /></label>
           <div className="sf-match-results" aria-live="polite">
-            {matchQuery.trim().length < 2 ? <p>{t('Type at least two characters to search')}</p> : matchResults.length ? matchResults.map((track) => <button key={track.Id} type="button" className="sf-match-result" onClick={() => void matchToTrack(track)} disabled={matching}>
-              {jf.imageUrl(track.Id, { maxHeight: 96 }) ? <img src={jf.imageUrl(track.Id, { maxHeight: 96 })} alt="" /> : <span className="sf-stream-placeholder">{I.musicOff}</span>}
-              <span><strong>{track.Name}</strong><small>{[track.Artist, track.Album].filter(Boolean).join(' • ')}</small></span>
+            {matchQuery.trim().length < 2 ? <p>{t('Type at least two characters to search')}</p> : matchResults.length ? matchResults.map((entity) => <button key={entity.Id} type="button" className="sf-match-result" onClick={() => void (matchTarget.kind === 'track' ? matchToTrack(entity) : matchToCollection(entity))} disabled={matching}>
+              {jf.imageUrl(entity.Id, { maxHeight: 96 }) ? <img src={jf.imageUrl(entity.Id, { maxHeight: 96 })} alt="" /> : <span className="sf-stream-placeholder">{I.musicOff}</span>}
+              <span><strong>{entity.Name}</strong><small>{[entity.Artist || entity.AlbumArtist, entity.Album].filter(Boolean).join(' • ')}</small></span>
               <span>{matching ? t('Matching…') : t('Select')}</span>
-            </button>) : <p>{t('No matching library tracks')}</p>}
+            </button>) : <p>{t(matchTarget.kind === 'album' ? 'No matching library albums' : matchTarget.kind === 'artist' ? 'No matching library artists' : 'No matching library tracks')}</p>}
           </div>
         </section>
       </div>}
