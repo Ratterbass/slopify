@@ -83,9 +83,15 @@ interface Player {
     var likes: Likes?
     /** A play the server could not be told about: queue it for POST /api/plays (`client: "offline"`). */
     var onOfflinePlay: ((trackId: String, at: Double) -> Unit)?
+    /** Downloaded tracks and the current context, used to transform the queue offline. */
+    var offlineTracks: (() -> List<Track>)?
+    var offlineContextTracks: ((context: String?) -> List<Track>)?
 
     /** Wires the player to the signed-in account and the session (AppModel calls it once). */
     fun attach(account: Account, session: SessionClient)
+
+    /** Snapshot/filter/persist the queue when automatic or manual offline mode changes. */
+    fun offlineChanged(offline: Boolean) {}
 
     /** The playhead right now (extrapolated), for lyrics and smooth progress. Seconds. */
     fun positionNow(): Double

@@ -17,6 +17,7 @@ data class QueueEntry(
     val rec: Boolean = false,
     val playNext: Boolean = false,
     val entryId: String = java.util.UUID.randomUUID().toString(),
+    val offlineFiller: Boolean = false,
 )
 
 /** What happens when a song ends (`auto`) or next is pressed (web `advance`). */
@@ -75,6 +76,7 @@ data class PlayQueue(
             entries = rows
             index = if (rows.isEmpty()) 0 else i
         }
+
     }
 
     /** Take a queue as handed over (transfer, session adoption): no reshuffle. */
@@ -94,6 +96,7 @@ data class PlayQueue(
             original = entries; index = 0
             return true
         }
+
         val flagged = list.map { QueueEntry(it, queued = true) }
         entries = entries + flagged
         original = original + flagged
@@ -306,4 +309,26 @@ data class PlayQueue(
             }
         }
     }
+
+}
+
+/** Remove unavailable rows and append downloaded context/other fillers at offline transition. */
+internal fun offlineQueue(
+    queue: PlayQueue,
+    available: (String) -> Boolean,
+    contextTracks: List<Track>,
+    downloadedTracks: List<Track>,
+): PlayQueue {
+    val keptIndexes = queue.entries.indices.filter { available(queue.entries[it].track.id) }
+    val kept = keptIndexes.map { queue.entries[it] }
+    val current = keptIndexes.indexOf(queue.index).takeIf { it >= 0 } ?: 0
+    val existing = kept.mapTo(HashSet()) { it.track.id }
+    val fillers = (contextTracks + downloadedTracks)
+        .filter { existing.add(it.id) }
+        .take(50)
+        .map { QueueEntry(it, offlineFiller = true) }
+    val entries = kept + fillers
+    val original = if (queue.original.isEmpty()) emptyList()
+    else queue.original.filter { available(it.track.id) } + fillers
+    return queue.copy(entries = entries, original = original, index = if (entries.isEmpty()) 0 else current.coerceIn(0, entries.lastIndex))
 }

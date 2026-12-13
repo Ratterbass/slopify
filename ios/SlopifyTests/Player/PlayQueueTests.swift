@@ -6,6 +6,17 @@ final class PlayQueueTests: XCTestCase {
 
     private func ids(_ q: PlayQueue) -> [String] { q.entries.map(\.track.id) }
 
+    func testOfflineFiltersAndAppendsDownloadedFillers() {
+        var q = PlayQueue()
+        let rows = tracks("a", "b", "c").map { QueueEntry(track: $0) }
+        q.adopt(rows, index: 1, original: rows, context: "p")
+        q.offline(available: { $0 != "a" }, contextTracks: tracks("c", "d"), downloadedTracks: tracks("d", "e"))
+        XCTAssertEqual(ids(q), ["b", "c", "d", "e"])
+        XCTAssertEqual(q.entries.map(\.offlineFiller), [false, false, true, true])
+        XCTAssertEqual(q.index, 0)
+        XCTAssertEqual(q.original.map(\.track.id), ["b", "c", "d", "e"])
+    }
+
     func testStartUnshuffledKeepsOrderAndIndex() {
         var q = PlayQueue()
         q.start(tracks("a", "b", "c"), at: 1, context: "al1", using: &rng)

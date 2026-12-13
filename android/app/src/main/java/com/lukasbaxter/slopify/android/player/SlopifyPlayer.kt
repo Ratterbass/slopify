@@ -73,6 +73,8 @@ class SlopifyPlayer(
     override var localNormalizationBaked: ((String) -> Boolean)? = null
     override var likes: Likes? = null
     override var onOfflinePlay: ((String, Double) -> Unit)? = null
+    override var offlineTracks: (() -> List<Track>)? = null
+    override var offlineContextTracks: ((String?) -> List<Track>)? = null
 
     private var queue by ui(emptyList<Track>())
     private var queuedFlags by ui(emptyList<Boolean>())
@@ -162,6 +164,19 @@ class SlopifyPlayer(
     private var lastLiked: Boolean? = null
 
     private data class Listen(val id: String, var playedFor: Double, var logged: Boolean, val startedAt: Double)
+
+    override fun offlineChanged(offline: Boolean) {
+        if (!offline) return
+        model = offlineQueue(
+            model,
+            available = { localFile?.invoke(it) != null },
+            contextTracks = offlineContextTracks?.invoke(model.context).orEmpty(),
+            downloadedTracks = offlineTracks?.invoke().orEmpty(),
+        )
+        modelVersion++
+        showLocal()
+        persistQueue()
+    }
 
     // Wiring
 

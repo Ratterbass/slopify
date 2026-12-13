@@ -32,8 +32,16 @@ final class AppModel {
         player.localFile = { [weak offline] id in offline?.localFile(id) }
         player.localNormalizationBaked = { [weak offline] id in offline?.normalizationBaked(id) ?? false }
         player.onOfflinePlay = { [weak offline] id, at in offline?.recordPlay(id, at: at) }
+        player.offlineTracks = { [weak offline] in
+            offline?.index.tracks.values.compactMap { $0.file == nil ? nil : $0.track } ?? []
+        }
+        player.offlineContextTracks = { [weak offline] context in
+            guard let context else { return [] }
+            return offline?.downloadedTracks(of: context) ?? []
+        }
         offline.onFinished = { ToastCenter.shared.show(OfflineRules.finishedText($0), seconds: 5) }
-        Connectivity.shared.onChange = { [weak offline] off in
+        Connectivity.shared.onChange = { [weak self, weak offline] off in
+            self?.player.offlineChanged(off)
             ToastCenter.shared.offline = off
             if !off { offline?.wentOnline() }
         }

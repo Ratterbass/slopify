@@ -25,6 +25,8 @@ class NoopPlayer : Player {
     override var localNormalizationBaked: ((String) -> Boolean)? = null
     override var likes: Likes? = null
     override var onOfflinePlay: ((String, Double) -> Unit)? = null
+    override var offlineTracks: (() -> List<Track>)? = null
+    override var offlineContextTracks: ((String?) -> List<Track>)? = null
 
     override fun attach(account: Account, session: SessionClient) = Unit
     override fun positionNow(): Double = progressFlow.value.position

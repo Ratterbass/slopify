@@ -13,6 +13,22 @@ class PlayQueueTest {
     private val rng = Random(7)
     private fun ids(q: PlayQueue) = q.entries.map { it.track.id }
 
+    @Test fun offlineQueueFiltersAndAppendsDownloadedFillers() {
+        val q = PlayQueue()
+        val rows = playerTracks("a", "b", "c").map { QueueEntry(it) }
+        q.adopt(rows, 1, original = rows, context = "p")
+        val transformed = offlineQueue(
+            q,
+            available = { it != "a" },
+            contextTracks = playerTracks("c", "d"),
+            downloadedTracks = playerTracks("d", "e"),
+        )
+        assertEquals(listOf("b", "c", "d", "e"), ids(transformed))
+        assertEquals(listOf(false, false, true, true), transformed.entries.map { it.offlineFiller })
+        assertEquals(0, transformed.index)
+        assertEquals(listOf("b", "c", "d", "e"), transformed.original.map { it.track.id })
+    }
+
     @Test fun startUnshuffledKeepsOrderAndIndex() {
         val q = PlayQueue()
         q.start(playerTracks("a", "b", "c"), 1, "al1", rng)

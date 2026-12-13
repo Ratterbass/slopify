@@ -90,6 +90,9 @@ final class Player {
     /// A play the server could not be told about (no network): queue it for POST /api/plays
     /// with `client: "offline"` later (§13, §15.1). Offline task sets it.
     @ObservationIgnored var onOfflinePlay: ((_ trackId: String, _ at: Double) -> Void)?
+    /// Downloaded tracks and the current context, used to transform the queue offline.
+    @ObservationIgnored var offlineTracks: (() -> [Track])?
+    @ObservationIgnored var offlineContextTracks: ((String?) -> [Track])?
 
     /// The playhead right now (extrapolated), for lyrics and TimelineViews.
     func positionNow() -> Double {
@@ -158,6 +161,19 @@ final class Player {
     private struct Listen { var id: String; var playedFor: Double; var logged: Bool; var startedAt: Double }
 
     init() {}
+
+    /// Snapshot/filter/persist the queue when automatic or manual offline mode changes.
+    func offlineChanged(_ offline: Bool) {
+        guard offline else { return }
+        model.offline(
+            available: { localFile?($0) != nil },
+            contextTracks: offlineContextTracks?(model.context) ?? [],
+            downloadedTracks: offlineTracks?() ?? [],
+        )
+        modelVersion += 1
+        showLocal()
+        persistQueue()
+    }
 
     /// Wire to the account and session. Called once by the app.
     func attach(account: Account, session: SessionClient) {

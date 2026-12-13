@@ -8,11 +8,12 @@ struct QueueEntry: Codable, Hashable, Sendable {
     var rec = false
     var playNext = false
     var entryId = UUID().uuidString
+    var offlineFiller = false
 
-    private enum CodingKeys: String, CodingKey { case track, queued, rec, playNext, entryId }
+    private enum CodingKeys: String, CodingKey { case track, queued, rec, playNext, entryId, offlineFiller }
 
-    init(track: Track, queued: Bool = false, rec: Bool = false, playNext: Bool = false, entryId: String = UUID().uuidString) {
-        self.track = track; self.queued = queued; self.rec = rec; self.playNext = playNext; self.entryId = entryId
+    init(track: Track, queued: Bool = false, rec: Bool = false, playNext: Bool = false, entryId: String = UUID().uuidString, offlineFiller: Bool = false) {
+        self.track = track; self.queued = queued; self.rec = rec; self.playNext = playNext; self.entryId = entryId; self.offlineFiller = offlineFiller
     }
 
     init(from decoder: Decoder) throws {
@@ -22,6 +23,7 @@ struct QueueEntry: Codable, Hashable, Sendable {
         rec = try c.decodeIfPresent(Bool.self, forKey: .rec) ?? false
         playNext = try c.decodeIfPresent(Bool.self, forKey: .playNext) ?? false
         entryId = try c.decodeIfPresent(String.self, forKey: .entryId) ?? UUID().uuidString
+        offlineFiller = try c.decodeIfPresent(Bool.self, forKey: .offlineFiller) ?? false
     }
 }
 
@@ -84,6 +86,21 @@ struct PlayQueue: Codable, Equatable, Sendable {
         original = (orig?.isEmpty == false ? orig : nil) ?? rows
         context = ctx
         picked = nil
+    }
+
+    /// Remove unavailable rows and append downloaded context/other fillers at offline transition.
+    mutating func offline(available: (String) -> Bool, contextTracks: [Track], downloadedTracks: [Track]) {
+        let keptIndexes = entries.indices.filter { available(entries[$0].track.id) }
+        let kept = keptIndexes.map { entries[$0] }
+        let current = keptIndexes.firstIndex(of: index) ?? 0
+        var existing = Set(kept.map(\.track.id))
+        let fillers = (contextTracks + downloadedTracks).filter { existing.insert($0.id).inserted }.prefix(50)
+            .map { QueueEntry(track: $0, offlineFiller: true) }
+        entries = kept + fillers
+        if !original.isEmpty {
+            original = original.filter { available($0.track.id) } + fillers
+        }
+        index = entries.isEmpty ? 0 : min(max(0, current), entries.count - 1)
     }
 
     /// web `addToQueue`: append after all current queue entries. An empty queue just becomes the tracks.

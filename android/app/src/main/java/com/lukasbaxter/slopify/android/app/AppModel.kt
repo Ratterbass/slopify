@@ -85,7 +85,10 @@ class AppModel(
     private var onlineSyncJob: Job? = null
 
     init {
-        connectivity.onChange = { offline -> if (!offline) syncOnline() }
+        connectivity.onChange = { offline ->
+            player.offlineChanged(offline)
+            if (!offline) syncOnline()
+        }
         account.onBaseChanged = { base -> session.move(base) }
         account.onPrefsPatched = { patch -> session.sendPrefs(patch) }
         session.onLike = { id, liked -> likes.remote(id, liked) }
@@ -106,6 +109,12 @@ class AppModel(
         player.localFile = offline::file
         player.localNormalizationBaked = offline::normalizationBaked
         player.onOfflinePlay = offline::recordPlay
+        player.offlineTracks = {
+            offline.collections().flatMap { offline.tracks(it) }.distinctBy { it.id }
+        }
+        player.offlineContextTracks = { context ->
+            offline.collections().firstOrNull { it.id == context }?.let { offline.tracks(it) }.orEmpty()
+        }
         player.attach(account, session)
         // Follows sign-in itself: resumes this account's unfinished jobs, forgets them on sign-out.
         lyricJobs.attach(account)
