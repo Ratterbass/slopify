@@ -2,6 +2,8 @@ package com.lukasbaxter.slopify.android.features.detail
 
 import android.content.Context
 import com.lukasbaxter.slopify.android.core.model.ArtistDetail
+import com.lukasbaxter.slopify.android.core.model.ArtistProfile
+import com.lukasbaxter.slopify.android.core.model.ArtistTours
 import com.lukasbaxter.slopify.android.core.model.SlopifyJson
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -75,4 +77,4 @@ class DetailCache(private val dir: File) {
 
 /** What an artist page keeps (App.jsx `ar.<id>`): the artist, its tracks, albums, and the popular order. */
 @Serializable
-data class DetailArtistPage(val detail: ArtistDetail, val popular: List<String>? = null)
+data class DetailArtistPage(val detail: ArtistDetail, val popular: List<String>? = null, val profile: ArtistProfile? = null, val tours: ArtistTours? = null)

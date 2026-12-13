@@ -55,4 +55,6 @@ final class DetailCache {
 struct DetailArtistPage: Codable {
     var detail: ArtistDetail
     var popular: [String]?
+    var profile: ArtistProfile? = nil
+    var tours: ArtistTours? = nil
 }

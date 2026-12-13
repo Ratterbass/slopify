@@ -104,6 +104,8 @@ extension APIClient {
     func album(_ id: String) async throws -> AlbumDetail { try await get("api/albums/\(id)") }
     func artists(limit: Int = 20000) async throws -> [Artist] { try await (get("api/artists", ["limit": String(limit)]) as Page<Artist>).items }
     func artist(_ id: String) async throws -> ArtistDetail { try await get("api/artists/\(id)") }
+    func artistProfile(_ id: String) async throws -> ArtistProfile { try await get("api/artists/\(id)/profile", timeout: 8) }
+    func artistTours(_ id: String) async throws -> ArtistTours { try await get("api/artists/\(id)/tours", timeout: 8) }
     func artistPopular(_ id: String) async throws -> [String] {
         struct R: Decodable { var ids: [String] }
         return try await (get("api/artists/\(id)/popular", timeout: 15) as R).ids

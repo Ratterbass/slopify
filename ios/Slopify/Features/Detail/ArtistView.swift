@@ -41,7 +41,7 @@ struct ArtistView: View {
             let api = app.account.api
             let colour = Task { await model.sampleColour(api: api) }
             let lists = Task { await actions.refreshPlaylists() }
-            await model.load(api: api, scope: app.account.user?.id)
+            await model.load(api: api, scope: app.account.user?.id, online: !actions.offline)
             await colour.value
             await lists.value
         }
@@ -52,8 +52,9 @@ struct ArtistView: View {
     private var page: some View {
         let hero = model.hero
         return DetailScaffold(title: model.artist?.name ?? "", heroColor: hero, barStyle: .artist,
-                              onRefresh: { await model.load(api: app.account.api, scope: app.account.user?.id) }) {
+                              onRefresh: { await model.load(api: app.account.api, scope: app.account.user?.id, online: !actions.offline) }) {
             ArtistHero(model: model, hero: hero)
+            ArtistProfileSection(profile: model.profile, tours: model.tours)
             ActionRow(heroColor: hero, artist: true) {
                 FollowPill(following: following) { toggleFollow() }
                     .accessibilityLabel(following ? L("Unfollow") : L("Follow"))
@@ -232,6 +233,44 @@ private struct SimilarArtist: Identifiable { let id: String; let name: String }
 
 /// The artist hero (UI.md 6.3.7): at least 300 pt, content at the bottom, the banner melting into
 /// the action-row band (or a flat `--hero`), verified badge, 48 pt name, song count.
+private struct ArtistProfileSection: View {
+    let profile: ArtistProfile?
+    let tours: ArtistTours?
+
+    var body: some View {
+        if let profile, profile.bio != nil || !profile.genres.isEmpty || profile.area != nil || !profile.links.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L("About")).font(.headline)
+                if let bio = profile.bio, !bio.isEmpty { Text(bio).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                let facts = [profile.area, ([profile.formed, profile.ended].compactMap { $0 }.joined(separator: "–").isEmpty ? nil : [profile.formed, profile.ended].compactMap { $0 }.joined(separator: "–")), profile.genres.isEmpty ? nil : profile.genres.joined(separator: " · ")].compactMap { $0 }
+                if !facts.isEmpty { Text(facts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
+                if let attribution = profile.attribution { Text(attribution).font(.caption2).foregroundStyle(.secondary) }
+                ForEach(profile.links, id: \.url) { link in
+                    if let url = URL(string: link.url), url.scheme?.lowercased() == "https" { Link(link.label, destination: url).font(.subheadline) }
+                }
+                if profile.stale { Text(L("Saved artist information may be out of date.")).font(.caption).foregroundStyle(.secondary) }
+            }.padding(.horizontal, Spacing.gutter).padding(.vertical, 12)
+        }
+        if let tours, !tours.items.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L("Upcoming dates")).font(.headline)
+                ForEach(tours.items) { event in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(event.venue).font(.subheadline.weight(.semibold))
+                        Text(([event.startsAt, event.city, event.region, event.country].compactMap { $0 }).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                        if let source = event.attribution ?? event.source { Text(source).font(.caption2).foregroundStyle(.secondary) }
+                        ForEach(event.ticketLinks, id: \.url) { link in
+                            if let url = URL(string: link.url), url.scheme?.lowercased() == "https" { Link(L("Tickets · {source}", ["source": link.source]), destination: url).font(.caption) }
+                        }
+                        if let link = event.eventUrl, let url = URL(string: link), url.scheme?.lowercased() == "https" { Link(L("Event details"), destination: url).font(.caption) }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                }
+                if let updated = tours.lastUpdated { Text(L("Updated {time}", ["time": Date(timeIntervalSince1970: Double(updated) / 1000).formatted(date: .abbreviated, time: .omitted).description])).font(.caption2).foregroundStyle(.secondary) }
+            }.padding(.horizontal, Spacing.gutter).padding(.vertical, 12)
+        }
+    }
+}
+
 private struct ArtistHero: View {
     let model: DetailArtistModel
     let hero: RGB

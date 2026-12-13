@@ -8,6 +8,8 @@ final class DetailArtistModel {
     let id: String
     private(set) var artist: Artist?
     private(set) var followed = false
+    private(set) var profile: ArtistProfile?
+    private(set) var tours: ArtistTours?
     private(set) var albums: [Album] = []
     private(set) var appearsOn: [Album] = []
     /// In popular order once known.
@@ -42,14 +44,17 @@ final class DetailArtistModel {
         return DetailLogic.entries(releases: rels, albums: albums)
     }
 
-    func load(api: APIClient, scope: String?, cache: DetailCache? = nil) async {
+    func load(api: APIClient, scope: String?, cache: DetailCache? = nil, online: Bool = true) async {
         let cache = cache ?? .shared
         let key = "ar.\(id)"
         if let kept: DetailArtistPage = cache.load(key, scope: scope) {
-            apply(kept.detail); popular = kept.popular ?? []
+            apply(kept.detail); profile = kept.profile; tours = kept.tours; popular = kept.popular ?? []
             tracks = DetailLogic.popularOrder(kept.detail.tracks, ids: popular)
             loading = false
         }
+        // Offline detail pages are strictly cache-first: don't start API,
+        // discography, or similar-artist requests while the app is offline.
+        guard online else { loading = false; return }
         let disco = discog == .loading || discog == .failed ? Task { await self.loadDiscography(api: api) } : nil
         let sim = similar.isEmpty ? Task { await self.loadSimilar(api: api) } : nil
         do {
@@ -57,14 +62,24 @@ final class DetailArtistModel {
             apply(d)
             tracks = DetailLogic.popularOrder(d.tracks, ids: popular)
             loading = false
-            cache.save(DetailArtistPage(detail: d, popular: popular.isEmpty ? nil : popular), key, scope: scope)
+            cache.save(DetailArtistPage(detail: d, popular: popular.isEmpty ? nil : popular, profile: profile, tours: tours), key, scope: scope)
             if let ids = try? await api.artistPopular(id), !ids.isEmpty {
                 popular = ids
                 tracks = DetailLogic.popularOrder(d.tracks, ids: ids)
-                cache.save(DetailArtistPage(detail: d, popular: ids), key, scope: scope)
+                cache.save(DetailArtistPage(detail: d, popular: ids, profile: profile, tours: tours), key, scope: scope)
             }
         } catch {
             loading = false
+        }
+        if online {
+            async let fetchedProfile = try? api.artistProfile(id)
+            async let fetchedTours = try? api.artistTours(id)
+            if let fetchedProfile = await fetchedProfile { profile = fetchedProfile }
+            if let fetchedTours = await fetchedTours { tours = fetchedTours }
+            if let artist {
+                let detail = ArtistDetail(artist: artist, followed: followed, albums: albums, appearsOn: appearsOn, tracks: tracks)
+                cache.save(DetailArtistPage(detail: detail, popular: popular.isEmpty ? nil : popular, profile: profile, tours: tours), key, scope: scope)
+            }
         }
         await disco?.value
         await sim?.value

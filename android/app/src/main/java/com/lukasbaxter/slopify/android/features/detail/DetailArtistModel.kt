@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import com.lukasbaxter.slopify.android.core.api.ApiClient
 import com.lukasbaxter.slopify.android.core.api.artist
 import com.lukasbaxter.slopify.android.core.api.artistPopular
+import com.lukasbaxter.slopify.android.core.api.artistProfile
+import com.lukasbaxter.slopify.android.core.api.artistTours
 import com.lukasbaxter.slopify.android.core.api.discography
 import com.lukasbaxter.slopify.android.core.api.requestAlbum
 import com.lukasbaxter.slopify.android.core.api.similar
@@ -13,6 +15,8 @@ import com.lukasbaxter.slopify.android.core.attempt
 import com.lukasbaxter.slopify.android.core.model.Album
 import com.lukasbaxter.slopify.android.core.model.Artist
 import com.lukasbaxter.slopify.android.core.model.ArtistDetail
+import com.lukasbaxter.slopify.android.core.model.ArtistProfile
+import com.lukasbaxter.slopify.android.core.model.ArtistTours
 import com.lukasbaxter.slopify.android.core.model.EverywhereResults
 import com.lukasbaxter.slopify.android.core.model.Release
 import com.lukasbaxter.slopify.android.core.model.Track
@@ -37,6 +41,8 @@ sealed interface DetailDiscog {
 class DetailArtistModel(val id: String, private val io: CoroutineDispatcher = Dispatchers.IO) {
     var artist by mutableStateOf<Artist?>(null); private set
     var followed by mutableStateOf(false)
+    var profile by mutableStateOf<ArtistProfile?>(null); private set
+    var tours by mutableStateOf<ArtistTours?>(null); private set
     var albums by mutableStateOf<List<Album>>(emptyList()); private set
     var appearsOn by mutableStateOf<List<Album>>(emptyList()); private set
     /** In popular order once known. */
@@ -60,13 +66,20 @@ class DetailArtistModel(val id: String, private val io: CoroutineDispatcher = Di
     val entries: List<DetailLogic.Entry>
         get() = DetailLogic.entries((discog as? DetailDiscog.Loaded)?.releases ?: emptyList(), albums)
 
-    suspend fun load(api: ApiClient, scope: String?, cache: DetailCache) = coroutineScope {
+    suspend fun load(api: ApiClient, scope: String?, cache: DetailCache, online: Boolean = true) = coroutineScope {
         val key = "ar.$id"
         withContext(io) { cache.load(key, scope, DetailArtistPage.serializer()) }?.let { kept ->
             apply(kept.detail)
+            profile = kept.profile; tours = kept.tours
             popular = kept.popular ?: emptyList()
             tracks = DetailLogic.popularOrder(kept.detail.tracks, popular)
             loading = false
+        }
+        // Offline detail pages are strictly cache-first: do not start API, discography,
+        // or similar-artist requests while forced/automatically offline.
+        if (!online) {
+            loading = false
+            return@coroutineScope Unit
         }
         val disco = if (discog !is DetailDiscog.Loaded) async { loadDiscography(api) } else null
         val sim = if (similar.isEmpty()) async { loadSimilar(api) } else null
@@ -75,17 +88,28 @@ class DetailArtistModel(val id: String, private val io: CoroutineDispatcher = Di
             apply(d)
             tracks = DetailLogic.popularOrder(d.tracks, popular)
             loading = false
-            withContext(io) { cache.save(DetailArtistPage(d, popular.ifEmpty { null }), key, scope, DetailArtistPage.serializer()) }
+            withContext(io) { cache.save(DetailArtistPage(d, popular.ifEmpty { null }, profile, tours), key, scope, DetailArtistPage.serializer()) }
             val ids = attempt { api.artistPopular(id) }
             if (!ids.isNullOrEmpty()) {
                 popular = ids
                 tracks = DetailLogic.popularOrder(d.tracks, ids)
-                withContext(io) { cache.save(DetailArtistPage(d, ids), key, scope, DetailArtistPage.serializer()) }
+                withContext(io) { cache.save(DetailArtistPage(d, ids, profile, tours), key, scope, DetailArtistPage.serializer()) }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             loading = false
+        }
+        if (online) {
+            val extras = coroutineScope {
+                val bio = async { attempt { api.artistProfile(id) } }
+                val dates = async { attempt { api.artistTours(id) } }
+                bio.await() to dates.await()
+            }
+            extras.first?.let { profile = it }
+            extras.second?.let { tours = it }
+            val detail = artist
+            if (detail != null) withContext(io) { cache.save(DetailArtistPage(ArtistDetail(detail, followed, albums, appearsOn, tracks), popular.ifEmpty { null }, profile, tours), key, scope, DetailArtistPage.serializer()) }
         }
         disco?.await()
         sim?.await()

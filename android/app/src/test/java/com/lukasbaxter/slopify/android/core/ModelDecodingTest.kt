@@ -2,6 +2,8 @@ package com.lukasbaxter.slopify.android.core
 
 import com.lukasbaxter.slopify.android.core.model.AlbumDetail
 import com.lukasbaxter.slopify.android.core.model.ArtistDetail
+import com.lukasbaxter.slopify.android.core.model.ArtistProfile
+import com.lukasbaxter.slopify.android.core.model.ArtistTours
 import com.lukasbaxter.slopify.android.core.model.DownloadsPage
 import com.lukasbaxter.slopify.android.core.model.HistoryStats
 import com.lukasbaxter.slopify.android.core.model.PlaylistDetail
@@ -67,6 +69,17 @@ class ModelDecodingTest {
         assertFalse(a.followed); assertTrue(a.albums.isEmpty()); assertTrue(a.tracks.isEmpty())
         val p = SlopifyJson.decodeFromString(PlaylistDetail.serializer(), """{"id":"pl_1","name":"Mix"}""")
         assertEquals("Mix", p.playlist.name); assertTrue(p.tracks.isEmpty())
+    }
+
+    @Test fun artistProfileAndToursDecodeServerResponses() {
+        val profile = SlopifyJson.decodeFromString(ArtistProfile.serializer(),
+            """{"artistId":"ar1","name":"Björk","bio":"Bio","bioLanguage":"en","area":"Iceland","formed":"1977","genres":["Art pop"],"links":[{"label":"Official","url":"https://example.test"}],"attribution":"MusicBrainz","stale":true,"image":"abc","matchStatus":"matched"}""")
+        assertEquals("Björk", profile.name); assertEquals("Iceland", profile.area)
+        assertEquals("https://example.test", profile.links.single().url); assertTrue(profile.stale)
+        val tours = SlopifyJson.decodeFromString(ArtistTours.serializer(),
+            """{"items":[{"id":"e1","startsAt":"2026-12-20T20:00:00Z","venue":"Hall","city":"Berlin","ticketLinks":[{"url":"https://tickets.test/x?app_id=a","source":"Bandsintown"}],"eventUrl":"https://bandsintown.test/e1","attribution":"Bandsintown","latitude":52.5}],"lastUpdated":1760000000000}""")
+        assertEquals("Hall", tours.items.single().venue)
+        assertEquals("https://tickets.test/x?app_id=a", tours.items.single().ticketLinks.single().url)
     }
 
     @Test fun prefsKeepUnknownKeys() {

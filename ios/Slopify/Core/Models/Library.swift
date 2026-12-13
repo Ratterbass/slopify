@@ -82,6 +82,20 @@ struct Artist: Codable, Hashable, Identifiable, Sendable {
     var followedAt: Double?
 }
 
+struct ArtistBioLink: Codable, Hashable, Sendable { var label: String; var url: String }
+struct ArtistProfile: Codable, Hashable, Sendable {
+    var artistId: String; var name: String; var mbid: String?; var bio: String?; var bioLanguage: String?
+    var area: String?; var formed: String?; var ended: String?; var genres: [String]; var links: [ArtistBioLink]
+    var attribution: String?; var fetchedAt: Int64?; var stale: Bool
+}
+struct ArtistTicketLink: Codable, Hashable, Sendable { var url: String; var source: String }
+struct ArtistTourEvent: Codable, Hashable, Identifiable, Sendable {
+    var id: String; var startsAt: String; var timezone: String?; var venue: String
+    var city: String?; var region: String?; var country: String?; var status: String?
+    var ticketLinks: [ArtistTicketLink]; var eventUrl: String?; var attribution: String?; var source: String?
+}
+struct ArtistTours: Codable, Hashable, Sendable { var items: [ArtistTourEvent]; var lastUpdated: Int64? }
+
 struct ArtistDetail: Codable, Hashable, Sendable {
     var artist: Artist
     var followed: Bool

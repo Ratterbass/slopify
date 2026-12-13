@@ -1,6 +1,7 @@
 package com.lukasbaxter.slopify.android.features.detail
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -42,6 +44,8 @@ import com.lukasbaxter.slopify.android.app.Route
 import com.lukasbaxter.slopify.android.core.api.like
 import com.lukasbaxter.slopify.android.core.api.unlike
 import com.lukasbaxter.slopify.android.core.model.Album
+import com.lukasbaxter.slopify.android.core.model.ArtistProfile
+import com.lukasbaxter.slopify.android.core.model.ArtistTours
 import com.lukasbaxter.slopify.android.design.L
 import com.lukasbaxter.slopify.android.design.components.ActionRow
 import com.lukasbaxter.slopify.android.design.components.BigPlayButton
@@ -99,10 +103,10 @@ internal fun DetailArtistPage(id: String) {
     var popularExpanded by rememberSaveable(id) { mutableStateOf(false) }
     var discoOpen by rememberSaveable(id) { mutableStateOf(false) }
 
-    LaunchedEffect(id, user?.id) {
+    LaunchedEffect(id, user?.id, offline) {
         val api = app.account.api
         launch { model.sampleColour(api) }
-        model.load(api, user?.id, DetailCache.shared(context))
+        model.load(api, user?.id, DetailCache.shared(context), online = !offline)
     }
 
     // While a request is on its way, look again every 5 s for up to 30 minutes.
@@ -189,6 +193,7 @@ internal fun DetailArtistPage(id: String) {
                     }
                 }
                 item(key = "top-space") { Spacer(Modifier.padding(top = 8.dp)) }
+                artistInfoSection(model.profile, model.tours)
                 popularSection(model, actions, player.current?.id, player.isPlaying, offline, popularExpanded) { popularExpanded = !popularExpanded }
                 if (discoOpen) {
                     item(key = "discography") {
@@ -206,6 +211,40 @@ internal fun DetailArtistPage(id: String) {
     }
     ContextMenuSheet(actions.menu) { actions.menu = null }
     NameDialogHost(actions.nameDialog) { actions.nameDialog = null }
+}
+
+private fun LazyListScope.artistInfoSection(profile: ArtistProfile?, tours: ArtistTours?) {
+    if (profile != null && (!profile.bio.isNullOrBlank() || profile.area != null || profile.formed != null || profile.ended != null || profile.genres.isNotEmpty() || profile.links.isNotEmpty())) {
+        item(key = "artist-about") {
+            val theme = LocalTheme.current
+            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(L("About"), style = TextStyle(color = theme.fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
+                profile.bio?.takeIf { it.isNotBlank() }?.let { Text(it, style = TextStyle(color = theme.fgSub, fontSize = 14.sp)) }
+                val facts = listOfNotNull(profile.area, listOfNotNull(profile.formed, profile.ended).takeIf { it.isNotEmpty() }?.joinToString("–"), profile.genres.takeIf { it.isNotEmpty() }?.joinToString(" · "))
+                if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = TextStyle(color = theme.fgSub, fontSize = 12.sp))
+                profile.attribution?.let { Text(it, style = TextStyle(color = theme.fgSub, fontSize = 11.sp)) }
+                val uri = LocalUriHandler.current
+                profile.links.forEach { link -> if (link.url.startsWith("https://", true)) Text(link.label, modifier = Modifier.clickable { uri.openUri(link.url) }, color = theme.accent, fontSize = 13.sp) }
+                if (profile.stale) Text(L("Saved artist information may be out of date."), style = TextStyle(color = theme.fgSub, fontSize = 11.sp))
+            }
+        }
+    }
+    tours?.items?.takeIf { it.isNotEmpty() }?.let { events -> item(key = "artist-upcoming-dates") {
+        val theme = LocalTheme.current
+        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(L("Upcoming dates"), style = TextStyle(color = theme.fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
+            val uri = LocalUriHandler.current
+            events.forEach { event ->
+                Column(Modifier.fillMaxWidth().background(theme.card, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(event.venue, style = TextStyle(color = theme.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+                    Text(listOfNotNull(event.startsAt, event.city, event.region, event.country).joinToString(" · "), style = TextStyle(color = theme.fgSub, fontSize = 12.sp))
+                    (event.attribution ?: event.source)?.let { Text(it, style = TextStyle(color = theme.fgSub, fontSize = 11.sp)) }
+                    event.ticketLinks.forEach { link -> if (link.url.startsWith("https://", true)) Text(L("Tickets · {source}", "source" to link.source), color = theme.accent, fontSize = 12.sp, modifier = Modifier.clickable { uri.openUri(link.url) }) }
+                    event.eventUrl?.takeIf { it.startsWith("https://", true) }?.let { url -> Text(L("Event details"), color = theme.accent, fontSize = 12.sp, modifier = Modifier.clickable { uri.openUri(url) }) }
+                }
+            }
+        }
+    } }
 }
 
 // Popular

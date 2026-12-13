@@ -102,6 +102,22 @@ data class Artist(
     val followedAt: Double? = null,
 )
 
+@Serializable data class ArtistBioLink(val label: String, val url: String)
+@Serializable data class ArtistProfile(
+    val artistId: String, val name: String, val mbid: String? = null, val bio: String? = null,
+    val bioLanguage: String? = null, val area: String? = null, val formed: String? = null,
+    val ended: String? = null, val genres: List<String> = emptyList(), val links: List<ArtistBioLink> = emptyList(),
+    val attribution: String? = null, val fetchedAt: Long? = null, val stale: Boolean = false,
+)
+@Serializable data class ArtistTicketLink(val url: String, val source: String)
+@Serializable data class ArtistTourEvent(
+    val id: String, val startsAt: String, val timezone: String? = null, val venue: String,
+    val city: String? = null, val region: String? = null, val country: String? = null,
+    val status: String? = null, val ticketLinks: List<ArtistTicketLink> = emptyList(),
+    val eventUrl: String? = null, val attribution: String? = null, val source: String? = null,
+)
+@Serializable data class ArtistTours(val items: List<ArtistTourEvent> = emptyList(), val lastUpdated: Long? = null)
+
 @Serializable(with = ArtistDetailSerializer::class)
 data class ArtistDetail(
     val artist: Artist,

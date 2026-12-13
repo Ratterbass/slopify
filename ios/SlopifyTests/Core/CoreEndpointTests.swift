@@ -67,6 +67,19 @@ final class CoreEndpointTests: XCTestCase {
         XCTAssertEqual(result.features, ["browse.home", "future.feature"])
     }
 
+    func testArtistProfileAndToursDecodeServerResponses() throws {
+        let profileJSON = #"{"artistId":"ar1","name":"Björk","bio":"Bio","bioLanguage":"en","area":"Iceland","formed":"1977","genres":["Art pop"],"links":[{"label":"Official","url":"https://example.test"}],"attribution":"MusicBrainz","stale":true,"image":"abc","matchStatus":"matched"}"#
+        let profile = try JSONDecoder().decode(ArtistProfile.self, from: Data(profileJSON.utf8))
+        XCTAssertEqual(profile.name, "Björk")
+        XCTAssertEqual(profile.links.first?.url, "https://example.test")
+        XCTAssertTrue(profile.stale)
+
+        let toursJSON = #"{"items":[{"id":"e1","startsAt":"2026-12-20T20:00:00Z","venue":"Hall","city":"Berlin","ticketLinks":[{"url":"https://tickets.test/x?app_id=a","source":"Bandsintown"}],"eventUrl":"https://bandsintown.test/e1","attribution":"Bandsintown","latitude":52.5}],"lastUpdated":1760000000000}"#
+        let tours = try JSONDecoder().decode(ArtistTours.self, from: Data(toursJSON.utf8))
+        XCTAssertEqual(tours.items.first?.venue, "Hall")
+        XCTAssertEqual(tours.items.first?.ticketLinks.first?.url, "https://tickets.test/x?app_id=a")
+    }
+
     func testRequestAlbumPostsTheMbid() async throws {
         let api = CoreStubProtocol.client()
         CoreStubProtocol.answers = ["/api/requests": (200, #"{"status":"queued","id":12,"artist":"A","title":"T"}"#)]

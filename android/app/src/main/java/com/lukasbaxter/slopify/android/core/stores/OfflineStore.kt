@@ -89,7 +89,7 @@ class OfflineStore(
     @Synchronized fun downloadedTracks(): List<Track> = index.entries.values
         .filter { it.file.isNotEmpty() }
         .map { it.track }
-        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.id })
+        .sortedWith(compareBy<Track, String>(String.CASE_INSENSITIVE_ORDER) { track -> track.title }.thenBy { track -> track.id })
 
     /** Verify completed files before resuming the download queue; damaged copies become pending. */
     suspend fun repairFiles() = withContext(Dispatchers.IO) {
