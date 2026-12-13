@@ -66,6 +66,11 @@ implementation and relevant checks have been inspected or run.
 - 2026-12-13: Added native app version and build numbers to Android/iOS Settings. The non-interactive App version row reads the installed package/bundle metadata and shows the marketing version plus build number. Android settings logic test passes; iOS test target compiles.
 - 2026-12-13: Moved the persistent forced-offline control from Settings to the Android/iOS account drawer as a labeled switch, “Offline mode.” Android unit tests/APK build, iOS test-target build, focused server offline tests, and root lint pass.
 
+## Listening history transfer
+
+- [ ] **partial — Preserve and browse imported listens missing from the library.** Done when Koito/ListenBrainz imports retain valid unmatched metadata, include those listens in history totals and recent browsing, exclude them from library rankings, deduplicate re-imports, and preserve them in exports. Files: `server/src/db.ts`, `server/src/social.ts`, `web/src/components/History.jsx`, `web/src/styles/app.css`, `docs/listening-history-transfer.md`. Notes: migrations 51–52 store unmatched metadata and bounded reconciliation cursors; range totals/recent filters and both exports include unmatched listens, and a later library scan promotes matches. Server/web builds, scoped ESLint and diff check pass; the API regression suite has updated expectations but has not been run.
+- 2026-12-13: Implemented unmatched-listen retention, history filters, metadata export, library-scan reconciliation and a card-based transfer panel. Server and web production builds plus scoped ESLint/diff checks pass; API regressions remain unrun.
+
 ## Artist info and tour dates
 
 - [x] **done — Feasibility and provider terms.** Done when current data models, client surfaces, provider terms, quotas, licenses and legal constraints are recorded before implementation. Files: `docs/design/artist-info-tours.md`. Notes: verified official Ticketmaster, Bandsintown, MusicBrainz, Wikimedia and Songkick sources; Bandsintown persistence/redistribution requires written permission beyond an app ID and acknowledgement.

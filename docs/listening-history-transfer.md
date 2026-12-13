@@ -1,0 +1,35 @@
+# Listening history transfer
+
+History tools are available on the History page. Import accepts Koito's regular
+JSON export (`koito_export.json`), a ListenBrainz export ZIP, or extracted
+ListenBrainz JSON Lines (`.jsonl` / `.ndjson`). Export offers a streamed Koito
+JSON file and a ListenBrainz ZIP with `listens/YYYY/MM.jsonl` files. The ZIP
+filename includes `listenbrainz`, as Koito's importer expects. A raw JSONL
+ListenBrainz export is also available at `/api/history/export`.
+
+Large exports and imports are processed incrementally. The server does not
+buffer the full file or build an in-memory array. Import is capped at 1 GiB
+(2 GiB after ZIP expansion), individual records at 2 MiB, and stores listens in
+batches of 1,000. A listen is matched to a library track by normalized title
+and primary artist. Valid unmatched listens are retained with their imported
+title, artist, album, duration and available MusicBrainz IDs. They appear in
+Recent streams under the **Not in library** filter, count toward total streams,
+listening days and duration where supplied, and stay out of library track,
+artist and album rankings. Malformed lines are reported and skipped.
+
+Re-imports are safe: matched listens use the existing `(user, timestamp,
+track)` key; unmatched listens use `(user, timestamp, normalized title,
+normalized artist)`. If a later import can match an existing unmatched listen,
+Slopify moves it into the library-linked history instead of adding a second
+listen. After library changes, Slopify also retries matching unresolved listens
+in bounded batches as the user browses or exports history. Koito and
+ListenBrainz exports include retained unmatched listens.
+
+Reset history deletes the signed-in user's matched and unmatched play history
+and detailed play events. It does not delete favorites, playlists, downloads,
+or other users' history. The History page asks for an in-app confirmation
+before resetting.
+
+The export endpoint is authenticated and uses a download URL token because
+browsers cannot attach the app's Bearer header to a normal file download. Treat
+the downloaded file as private account data.

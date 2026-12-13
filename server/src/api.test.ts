@@ -378,6 +378,52 @@ describe('likes, playlists, plays, home, prefs', () => {
     expect(h.recentAlbums.length).toBe(1); expect(h.topTracks[0].id).toBe(ids[2]); expect(h.topTracks[0].plays).toBe(1); expect(h.newestAlbums.length).toBe(5);
     expect((await get('/api/history')).json().items[0].track.id).toBe(ids[2]);
   });
+  it('streams ListenBrainz JSONL history in, exports it, and resets only the current user history', async () => {
+    const db = (app as any).db;
+    const userId = db.prepare('SELECT user_id FROM tokens WHERE token = ?').get(tok).user_id;
+    db.prepare('DELETE FROM plays WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM play_events WHERE user_id = ?').run(userId);
+    const track = db.prepare('SELECT id, title, artist FROM tracks WHERE id = ?').get(ids[0]);
+    const at = Date.parse('2024-01-02T03:04:05Z');
+    const listens = [
+      { listened_at: at / 1000, track_metadata: { track_name: track.title, artist_name: track.artist, release_name: 'Album' } },
+      { listened_at: at / 1000, track_metadata: { track_name: track.title, artist_name: track.artist, release_name: 'Album' } },
+      { listened_at: at / 1000 + 1, track_metadata: { track_name: 'Missing track', artist_name: track.artist } },
+    ].map((x) => JSON.stringify(x)).join('\n') + '\n';
+    const imported = await app.inject({ method: 'POST', url: '/api/history/import', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/x-ndjson' }, payload: listens });
+    expect(imported.statusCode).toBe(200);
+    expect(imported.json()).toMatchObject({ imported: 2, duplicates: 1, unmatched: 1, invalid: 0 });
+    const historyPage = await get('/api/history?limit=10');
+    expect(historyPage.json().listens).toHaveLength(2);
+    expect(historyPage.json().listens.find((listen: any) => listen.title === 'Missing track')).toMatchObject({ inLibrary: false, albumId: null });
+    expect((await get('/api/history?range=all')).json()).toMatchObject({ total: 2, streams: 2, uniqueTracks: 1 });
+    const exported = await get('/api/history/export');
+    expect(exported.headers['content-type']).toContain('application/x-ndjson');
+    expect(exported.body).toContain('"listened_at":1704164645');
+    expect(exported.body).toContain(track.title);
+    expect(exported.body).toContain('Missing track');
+    const archive = await get('/api/history/export/listenbrainz.zip');
+    expect(archive.headers['content-type']).toContain('application/zip');
+    const { unzipSync, strFromU8 } = await import('fflate');
+    const files = unzipSync(archive.rawPayload);
+    const jsonl = Object.values(files).find((bytes) => bytes.length > 0);
+    expect(jsonl && strFromU8(jsonl)).toContain(track.title);
+    const importedZip = await app.inject({ method: 'POST', url: '/api/history/import', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/zip' }, payload: archive.rawPayload });
+    expect(importedZip.statusCode).toBe(200);
+    expect(importedZip.json()).toMatchObject({ imported: 0, duplicates: 2, unmatched: 0 });
+    const koitoExport = await get('/api/history/export/koito.json');
+    expect(koitoExport.headers['content-type']).toContain('application/json');
+    const koito = JSON.parse(koitoExport.body);
+    expect(koito).toMatchObject({ version: '1', listens: [{ listened_at: '2024-01-02T03:04:05.000Z' }] });
+    expect(koito.listens[0].track.aliases[0].alias).toBe(track.title);
+    const importedKoito = await app.inject({ method: 'POST', url: '/api/history/import', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/vnd.koito+json' }, payload: koitoExport.rawPayload });
+    expect(importedKoito.statusCode).toBe(200);
+    expect(importedKoito.json()).toMatchObject({ imported: 0, duplicates: 2, unmatched: 0 });
+    db.prepare('INSERT INTO play_events (user_id, track_id, at, ms_played, end_ms, reason) VALUES (?, ?, ?, 1, 1, ?)').run(userId, ids[0], at, 'ended');
+    const reset = await send('DELETE', '/api/history');
+    expect(reset.json()).toMatchObject({ ok: true, plays: 1, unmatched: 1, events: 1 });
+    expect((await get('/api/history?limit=10')).json().items).toEqual([]);
+  });
   it('builds Top Songs per year from plays, in local time', async () => {
     const at = (s: string) => Date.parse(s);
     for (const [i, s] of [[1, '2019-03-01T10:00Z'], [1, '2019-04-01T10:00Z'], [3, '2019-05-01T10:00Z'], [1, '2020-01-01T03:00Z']] as const)

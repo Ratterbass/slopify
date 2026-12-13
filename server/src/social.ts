@@ -4,7 +4,7 @@
 // of rows.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { DB } from './db.js';
+import { libraryVersion, type DB } from './db.js';
 import { playlistId } from './ids.js';
 import { tracksByIds } from './library.js';
 import { shuffleSize } from './libraryShuffle.js';
@@ -14,10 +14,296 @@ import { playSrc, recentSrcs } from './playsrc.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveShareDefaults } from './shareService.js';
+import { Readable } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
+import { Zip, ZipPassThrough, Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
+import { KoitoHistoryJsonReader } from './koitoHistoryJson.js';
 
 export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, cacheDir: string = dataDir) {
   const auth = { preHandler: (app as any).requireUser };
   const uid = (req: any) => req.user.id as string;
+  const normalizeHistoryName = (s: unknown) => String(s || '').normalize('NFKC').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const historyMatchKey = (title: unknown, artist: unknown) => JSON.stringify([normalizeHistoryName(title), normalizeHistoryName(artist)]);
+  let cachedLibraryMatches: { version: string; tracks: Map<string, string> } | null = null;
+  const libraryMatches = (version: string) => {
+    if (cachedLibraryMatches?.version === version) return cachedLibraryMatches.tracks;
+    const tracks = new Map<string, string>();
+    for (const t of db.prepare('SELECT id, title, artist FROM tracks').iterate() as Iterable<any>) tracks.set(historyMatchKey(t.title, t.artist), t.id);
+    cachedLibraryMatches = { version, tracks };
+    return tracks;
+  };
+  const reconcileUnmatched = (user: string) => {
+    const version = libraryVersion(db);
+    let state = db.prepare('SELECT library_version, cursor_at, cursor_key, complete FROM history_reconcile WHERE user_id = ?').get(user) as any;
+    if (state?.library_version === version && state.complete) return;
+    if (state?.library_version !== version) {
+      db.prepare(`INSERT INTO history_reconcile (user_id, library_version, cursor_at, cursor_key, complete) VALUES (?, ?, -1, '', 0)
+        ON CONFLICT(user_id) DO UPDATE SET library_version=excluded.library_version, cursor_at=-1, cursor_key='', complete=0`).run(user, version);
+      state = { library_version: version, cursor_at: -1, cursor_key: '', complete: 0 };
+    }
+    const rows = db.prepare(`SELECT at, dedupe_key, title, artist, client FROM unmatched_plays WHERE user_id = ?
+      AND (at > ? OR (at = ? AND dedupe_key > ?)) ORDER BY at, dedupe_key LIMIT 500`).all(user, state.cursor_at, state.cursor_at, state.cursor_key) as any[];
+    const tracks = libraryMatches(version);
+    const remove = db.prepare('DELETE FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?');
+    const add = db.prepare('INSERT OR IGNORE INTO plays (user_id, track_id, at, client) VALUES (?, ?, ?, ?)');
+    db.transaction(() => {
+      for (const row of rows) {
+        const trackId = tracks.get(historyMatchKey(row.title, row.artist));
+        if (trackId) { remove.run(user, row.at, row.dedupe_key); add.run(user, trackId, row.at, row.client); }
+      }
+      const last = rows[rows.length - 1];
+      const cursorAt = last?.at ?? state.cursor_at, cursorKey = last?.dedupe_key ?? state.cursor_key;
+      const complete = rows.length < 500 ? 1 : 0;
+      db.prepare(`INSERT INTO history_reconcile (user_id, library_version, cursor_at, cursor_key, complete) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET library_version=excluded.library_version, cursor_at=excluded.cursor_at, cursor_key=excluded.cursor_key, complete=excluded.complete`)
+        .run(user, version, cursorAt, cursorKey, complete);
+    })();
+  };
+
+  // ListenBrainz listens exports are JSONL: one listen per line. Keep both
+  // directions streaming so multi-hundred-MB imports never become a Buffer or
+  // a giant JS array. Koito accepts this ListenBrainz listen representation.
+  app.addContentTypeParser(['application/x-ndjson', 'application/zip', 'application/vnd.koito+json'], (_req, payload, done) => done(null, payload));
+  app.get('/api/history/export', auth, async (req, reply) => {
+    const user = uid(req);
+    reconcileUnmatched(user);
+    const artistMbids = new Map((db.prepare('SELECT id, mbid FROM artists WHERE mbid IS NOT NULL').all() as any[]).map((a) => [a.id, a.mbid]));
+    const rows = db.prepare(`SELECT p.track_id, p.at, p.client, t.title, t.artist, t.album, t.mbid,
+        t.release_mbid, t.artist_ids, NULL AS artist_mbids_json
+      FROM plays p JOIN tracks t ON t.id = p.track_id WHERE p.user_id = ?
+      UNION ALL
+      SELECT NULL AS track_id, at, client, title, artist, album, recording_mbid AS mbid,
+        release_mbid, '[]' AS artist_ids, artist_mbids_json
+      FROM unmatched_plays WHERE user_id = ? ORDER BY at`).iterate(user, user) as Iterable<any>;
+    async function* listens() {
+      for (const row of rows) {
+        const artistIds = JSON.parse(row.artist_ids || '[]') as string[];
+        const artists = row.artist_mbids_json ? JSON.parse(row.artist_mbids_json) : artistIds.map((id) => artistMbids.get(id)).filter(Boolean);
+        const listen = {
+          listened_at: Math.floor(row.at / 1000),
+          track_metadata: {
+            artist_name: row.artist,
+            track_name: row.title,
+            release_name: row.album,
+            additional_info: {
+              ...(row.mbid ? { recording_mbid: row.mbid } : {}),
+              ...(row.release_mbid ? { release_mbid: row.release_mbid } : {}),
+              ...(artists.length ? { artist_mbids: artists } : {}),
+              ...(row.client ? { submission_client: row.client } : {}),
+            },
+          },
+        };
+        yield `${JSON.stringify(listen)}\n`;
+      }
+    }
+    reply.header('Cache-Control', 'no-store').header('Content-Disposition', 'attachment; filename="slopify-listens.jsonl"').type('application/x-ndjson');
+    return reply.send(Readable.from(listens()));
+  });
+  app.get('/api/history/export/listenbrainz.zip', auth, async (req, reply) => {
+    const user = uid(req);
+    reconcileUnmatched(user);
+    const artistMbids = new Map((db.prepare('SELECT id, mbid FROM artists WHERE mbid IS NOT NULL').all() as any[]).map((a) => [a.id, a.mbid]));
+    const rows = db.prepare(`SELECT p.track_id, p.at, p.client, t.title, t.artist, t.album, t.mbid,
+        t.release_mbid, t.artist_ids, NULL AS artist_mbids_json
+      FROM plays p JOIN tracks t ON t.id = p.track_id WHERE p.user_id = ?
+      UNION ALL
+      SELECT NULL AS track_id, at, client, title, artist, album, recording_mbid AS mbid,
+        release_mbid, '[]' AS artist_ids, artist_mbids_json
+      FROM unmatched_plays WHERE user_id = ? ORDER BY at`).iterate(user, user) as Iterable<any>;
+    async function* archive() {
+      const chunks: Uint8Array[] = [];
+      let failed: Error | null = null;
+      const zip = new Zip((error, chunk) => { if (error) failed = error; else chunks.push(chunk); });
+      const drain = function* () { while (chunks.length) yield chunks.shift()!; };
+      let entry: ZipPassThrough | null = null, current = '';
+      try {
+        for (const row of rows) {
+          const date = new Date(row.at);
+          const folder = `listens/${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, '0')}.jsonl`;
+          if (folder !== current) {
+            if (entry) { entry.push(new Uint8Array(0), true); yield* drain(); }
+            entry = new ZipPassThrough(folder); zip.add(entry); current = folder;
+          }
+          const artistIds = JSON.parse(row.artist_ids || '[]') as string[];
+          const artists = row.artist_mbids_json ? JSON.parse(row.artist_mbids_json) : artistIds.map((id) => artistMbids.get(id)).filter(Boolean);
+          const listen = { listened_at: Math.floor(row.at / 1000), track_metadata: { artist_name: row.artist, track_name: row.title, release_name: row.album, additional_info: {
+            ...(row.mbid ? { recording_mbid: row.mbid } : {}), ...(row.release_mbid ? { release_mbid: row.release_mbid } : {}),
+            ...(artists.length ? { artist_mbids: artists } : {}), ...(row.client ? { submission_client: row.client } : {}),
+          } } };
+          entry!.push(new TextEncoder().encode(`${JSON.stringify(listen)}\n`));
+          if (failed) throw failed;
+          yield* drain();
+        }
+        if (entry) { entry.push(new Uint8Array(0), true); yield* drain(); }
+        zip.end();
+        if (failed) throw failed;
+        yield* drain();
+      } finally { zip.terminate(); }
+    }
+    reply.header('Cache-Control', 'no-store').header('Content-Disposition', 'attachment; filename="slopify-listenbrainz.zip"').type('application/zip');
+    return reply.send(Readable.from(archive()));
+  });
+  app.get('/api/history/export/koito.json', auth, async (req, reply) => {
+    const user = uid(req);
+    reconcileUnmatched(user);
+    const username = (db.prepare('SELECT name FROM users WHERE id = ?').get(user) as any)?.name || '';
+    const artistMbids = new Map((db.prepare('SELECT id, mbid FROM artists WHERE mbid IS NOT NULL').all() as any[]).map((a) => [a.id, a.mbid]));
+    const rows = db.prepare(`SELECT p.track_id, p.at, p.client, t.title, t.artist, t.artists, t.artist_ids,
+        t.album, t.album_artist, t.mbid, t.release_mbid, t.duration_ms, NULL AS artist_mbids_json
+      FROM plays p JOIN tracks t ON t.id = p.track_id WHERE p.user_id = ?
+      UNION ALL
+      SELECT NULL AS track_id, at, client, title, artist, artist_names_json AS artists, '[]' AS artist_ids,
+        album, '' AS album_artist, recording_mbid AS mbid, release_mbid, duration_ms, artist_mbids_json
+      FROM unmatched_plays WHERE user_id = ? ORDER BY at`).iterate(user, user) as Iterable<any>;
+    async function* koitoExport() {
+      yield `{"version":"1","exported_at":${JSON.stringify(new Date().toISOString())},"user":${JSON.stringify(username)},"listens":[`;
+      let first = true;
+      for (const row of rows) {
+        const artistIds = JSON.parse(row.artist_ids || '[]') as string[];
+        const artistNames = JSON.parse(row.artists || '[]') as string[];
+        const artistMbidsForRow = row.artist_mbids_json ? JSON.parse(row.artist_mbids_json) : [];
+        const artists = artistNames.map((name, i) => ({
+          image_url: '', mbid: artistMbidsForRow[i] || artistMbids.get(artistIds[i]) || null, is_primary: i === 0,
+          aliases: [{ alias: name, source: 'Canonical', is_primary: true }],
+        }));
+        const album = {
+          image_url: '', mbid: row.release_mbid || null,
+          aliases: [{ alias: row.album, source: 'Canonical', is_primary: true }],
+          various_artists: /^(various artists|various)$/i.test(row.album_artist || ''),
+        };
+        const listen = {
+          listened_at: new Date(row.at).toISOString(), ...(row.client ? { client: row.client } : {}),
+          track: { mbid: row.mbid || null, duration: Math.round((row.duration_ms || 0) / 1000), aliases: [{ alias: row.title, source: 'Canonical', is_primary: true }] },
+          album, artists,
+        };
+        yield `${first ? '' : ','}${JSON.stringify(listen)}`; first = false;
+      }
+      yield ']}';
+    }
+    reply.header('Cache-Control', 'no-store').header('Content-Disposition', 'attachment; filename="koito_export.json"').type('application/json');
+    return reply.send(Readable.from(koitoExport()));
+  });
+  app.post('/api/history/import', { ...auth, bodyLimit: 1024 * 1024 * 1024, config: { rateLimit: false } }, async (req: any, reply) => {
+    const contentType = String(req.headers['content-type'] || '').split(';')[0];
+    const zipped = contentType === 'application/zip';
+    const koitoJson = contentType === 'application/vnd.koito+json';
+    if (!req.body || typeof req.body[Symbol.asyncIterator] !== 'function') return reply.code(415).send({ error: 'upload a ListenBrainz JSONL file or ZIP export' });
+    const matches = libraryMatches(libraryVersion(db));
+    const user = uid(req);
+    const add = db.prepare('INSERT OR IGNORE INTO plays (user_id, track_id, at, client) VALUES (?, ?, ?, ?)');
+    const addMissing = db.prepare(`INSERT OR IGNORE INTO unmatched_plays
+      (user_id, at, dedupe_key, title, artist, album, duration_ms, client, recording_mbid, release_mbid, artist_names_json, artist_mbids_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const removeMissing = db.prepare('DELETE FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?');
+    const hasMissing = db.prepare('SELECT 1 FROM unmatched_plays WHERE user_id = ? AND at = ? AND dedupe_key = ?');
+    let line = '', bytes = 0, lines = 0, inserted = 0, unmatched = 0, duplicates = 0, invalid = 0, pending: any[] = [];
+    let inflated = 0, listenFiles = 0;
+    const decoder = new StringDecoder('utf8');
+    const processText = (text: string, state: { line: string; decoder: StringDecoder }) => {
+      const parts = (state.line + text).split('\n'); state.line = parts.pop() || '';
+      for (const part of parts) {
+        if (part.length > 2 * 1024 * 1024) throw new Error('record too large');
+        consume(part.replace(/\r$/, ''));
+      }
+      if (state.line.length > 2 * 1024 * 1024) throw new Error('record too large');
+    };
+    const flush = () => {
+      if (!pending.length) return;
+      const batch = pending; pending = [];
+      db.transaction(() => {
+        for (const item of batch) {
+          if (item.trackId) {
+            const wasMissing = hasMissing.get(user, item.at, item.dedupeKey);
+            if (wasMissing) removeMissing.run(user, item.at, item.dedupeKey);
+            const changed = add.run(user, item.trackId, item.at, item.client).changes;
+            if (wasMissing) duplicates++;
+            else if (changed) inserted++;
+            else duplicates++;
+          } else if (addMissing.run(user, item.at, item.dedupeKey, item.title, item.artist, item.album,
+            item.durationMs, item.client, item.recordingMbid, item.releaseMbid, item.artistNamesJson, item.artistMbidsJson).changes) {
+            inserted++; unmatched++;
+          } else duplicates++;
+        }
+      })();
+    };
+    const consume = (raw: string | any) => {
+      if (typeof raw === 'string' && !raw.trim()) return;
+      lines++;
+      let value: any; try { value = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { invalid++; return; }
+      // ListenBrainz JSONL and Koito's ListenBrainz-compatible listen objects.
+      const metadata = value?.track_metadata || value?.metadata || {};
+      const primaryAlias = (item: any) => item?.aliases?.find((a: any) => a?.is_primary)?.alias || item?.aliases?.[0]?.alias;
+      const primaryArtist = value?.artists?.find((a: any) => a?.is_primary) || value?.artists?.[0];
+      const title = metadata.track_name || value?.track?.title || primaryAlias(value?.track) || value?.track_name;
+      const artist = metadata.artist_name || primaryArtist?.name || primaryAlias(primaryArtist) || value?.artist_name || value?.artist;
+      const listened = value?.listened_at ?? value?.timestamp ?? value?.at;
+      const at = typeof listened === 'number' ? (listened < 100000000000 ? listened * 1000 : listened) : Date.parse(String(listened || ''));
+      if (!title || !artist || !Number.isSafeInteger(at) || at < 0 || at > Date.now() + 86400000) { invalid++; return; }
+      const dedupeKey = historyMatchKey(title, artist);
+      const id = matches.get(dedupeKey);
+      const source = String(value?.client || metadata?.additional_info?.submission_client || (koitoJson ? 'koito-import' : 'listenbrainz-import')).slice(0, 80);
+      const trackDuration = Number(value?.track?.duration ?? metadata?.additional_info?.duration ?? 0);
+      const durationMs = Math.round(trackDuration > 0 && trackDuration < 86400 ? trackDuration * 1000 : Number(metadata?.additional_info?.duration_ms || 0));
+      const artistNames = (Array.isArray(value?.artists) ? value.artists : []).map((a: any) => a?.name || primaryAlias(a)).filter((n: any) => typeof n === 'string').slice(0, 20).map((n: string) => n.slice(0, 256));
+      if (!artistNames.length) artistNames.push(String(artist).slice(0, 256));
+      const artistMbids = (Array.isArray(value?.artists) ? value.artists.map((a: any) => a?.mbid) : metadata?.additional_info?.artist_mbids || []).filter((m: any) => typeof m === 'string').slice(0, 20).map((m: string) => m.slice(0, 128));
+      const album = metadata.release_name || primaryAlias(value?.album) || value?.album_name || null;
+      pending.push({
+        trackId: id || null, at, dedupeKey, title: String(title).slice(0, 512), artist: String(artist).slice(0, 512), album: album ? String(album).slice(0, 512) : null,
+        durationMs: Number.isSafeInteger(durationMs) && durationMs > 0 && durationMs <= 86400000 ? durationMs : 0,
+        client: source,
+        recordingMbid: String(value?.track?.mbid || metadata?.additional_info?.recording_mbid || '').slice(0, 128) || null,
+        releaseMbid: String(value?.album?.mbid || metadata?.additional_info?.release_mbid || '').slice(0, 128) || null,
+        artistNamesJson: JSON.stringify(artistNames), artistMbidsJson: JSON.stringify(artistMbids),
+      });
+      if (pending.length >= 1000) flush();
+    };
+    try {
+      const unzip = zipped ? new Unzip((file) => {
+        if (!/^listens\/\d{4}\/\d{2}\.jsonl$/i.test(file.name)) return;
+        listenFiles++;
+        const state = { line: '', decoder: new StringDecoder('utf8') };
+        file.ondata = (error, data, final) => {
+          if (error) throw error;
+          inflated += data.length;
+          if (inflated > 2 * 1024 * 1024 * 1024) throw new Error('expanded archive exceeds 2 GiB limit');
+          processText(state.decoder.write(data), state);
+          if (final) { state.line += state.decoder.end(); if (state.line.trim()) consume(state.line); }
+        };
+        file.start();
+      }) : null;
+      const koitoReader = koitoJson ? new KoitoHistoryJsonReader((record) => consume(record)) : null;
+      unzip?.register(UnzipInflate); unzip?.register(UnzipPassThrough);
+      for await (const chunk of req.body as AsyncIterable<Buffer | string>) {
+        const bytesChunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+        bytes += bytesChunk.length;
+        if (bytes > 1024 * 1024 * 1024) return reply.code(413).send({ error: 'import exceeds 1 GiB limit' });
+        if (unzip) unzip.push(bytesChunk);
+        else if (koitoReader) koitoReader.push(decoder.write(bytesChunk));
+        else processText(decoder.write(bytesChunk), { get line() { return line; }, set line(value) { line = value; }, decoder });
+      }
+      if (unzip) unzip.push(new Uint8Array(0), true);
+      else if (koitoReader) { koitoReader.push(decoder.end()); koitoReader.finish(); }
+      else { line += decoder.end(); if (line.trim()) consume(line); }
+      if (zipped && !listenFiles) return reply.code(400).send({ error: 'ZIP has no ListenBrainz listens JSONL files' });
+      flush();
+    } catch (e: any) {
+      req.log.warn({ err: e }, 'listening history import stopped');
+      return reply.code(400).send({ error: 'could not read listening history upload' });
+    }
+    return { ok: true, lines, imported: inserted, duplicates, unmatched, invalid };
+  });
+  app.delete('/api/history', auth, async (req) => {
+    const user = uid(req);
+    const reset = db.transaction(() => {
+      const plays = db.prepare('DELETE FROM plays WHERE user_id = ?').run(user).changes;
+      const unmatched = db.prepare('DELETE FROM unmatched_plays WHERE user_id = ?').run(user).changes;
+      const events = db.prepare('DELETE FROM play_events WHERE user_id = ?').run(user).changes;
+      db.prepare('DELETE FROM history_reconcile WHERE user_id = ?').run(user);
+      return { plays, unmatched, events };
+    });
+    return { ok: true, ...reset() };
+  });
 
   // --- likes ---
   app.get('/api/likes', auth, async (req) => {
@@ -252,6 +538,7 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
   // and the same numbers for the range before it).
   app.get('/api/history', auth, async (req) => {
     const q = req.query as any; const u = uid(req);
+    reconcileUnmatched(u);
     const rowsOf = (ids: string[]) => new Map(tracksByIds(db, [...new Set(ids)]).map((t) => [t.id, t]));
     if (q.range) {
       const tzo = Number(q.tzo) || 0; // minutes, as the browser reports it
@@ -264,8 +551,9 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
       else if (q.range === 'year') { const d = new Date(now - tzo * 60000); from = Date.UTC(d.getUTCFullYear(), 0, 1) + tzo * 60000; prevFrom = Date.UTC(d.getUTCFullYear() - 1, 0, 1) + tzo * 60000; }
       else if (spans[q.range]) { from = now - spans[q.range] * 86400000; prevFrom = from - spans[q.range] * 86400000; }
       const plays = db.prepare('SELECT track_id, at FROM plays WHERE user_id = ? AND at >= ? ORDER BY at DESC').all(u, prevFrom) as any[];
+      const missingPlays = db.prepare('SELECT at, duration_ms FROM unmatched_plays WHERE user_id = ? AND at >= ? ORDER BY at DESC').all(u, prevFrom) as any[];
       const by = rowsOf(plays.map((r) => r.track_id));
-      const stats = (rows: any[]) => {
+      const stats = (rows: any[], missing: any[]) => {
         let minutes = 0; const tr = new Map<string, any>(), ar = new Map<string, any>(), al = new Map<string, any>(), ge = new Map<string, number>(), days = new Set<number>();
         for (const r of rows) {
           const t = by.get(r.track_id); if (!t) continue;
@@ -275,27 +563,56 @@ export function registerSocial(app: FastifyInstance, db: DB, dataDir: string, ca
           const L = al.get(t.albumId) || { albumId: t.albumId, name: t.album, artist: t.albumArtist, count: 0, seconds: 0 }; L.count++; L.seconds += secs; al.set(t.albumId, L);
           for (const g of t.genres) ge.set(g, (ge.get(g) || 0) + 1);
         }
+        for (const r of missing) { minutes += (r.duration_ms || 0) / 60000; days.add(dayStart(r.at)); }
         const top = (m: Map<string, any>) => [...m.values()].sort((a, b) => b.count - a.count || b.seconds - a.seconds).slice(0, 50);
-        return { streams: rows.length, minutes: Math.round(minutes), daysStreamed: days.size, uniqueTracks: tr.size, uniqueArtists: ar.size, uniqueAlbums: al.size, topTracks: top(tr), topArtists: top(ar), topAlbums: top(al), topGenres: [...ge.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name]) => ({ id: name, name })) };
+        return { streams: rows.length + missing.length, minutes: Math.round(minutes), daysStreamed: days.size, uniqueTracks: tr.size, uniqueArtists: ar.size, uniqueAlbums: al.size, topTracks: top(tr), topArtists: top(ar), topAlbums: top(al), topGenres: [...ge.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name]) => ({ id: name, name })) };
       };
       const cur = plays.filter((r) => r.at >= from), prev = plays.filter((r) => r.at < from);
+      const curMissing = missingPlays.filter((r) => r.at >= from), prevMissing = missingPlays.filter((r) => r.at < from);
       const perDay = new Map<number, { count: number; minutes: number }>();
       const byHour = new Array(24).fill(0), byHourSeconds = new Array(24).fill(0);
       for (const r of cur) {
         const d = dayStart(r.at); const e = perDay.get(d) || { count: 0, minutes: 0 }; const secs = (by.get(r.track_id)?.durationMs || 0) / 1000; e.count++; e.minutes += secs / 60; perDay.set(d, e);
         const h = new Date(r.at - tzo * 60000).getUTCHours(); byHour[h]++; byHourSeconds[h] += secs;
       }
+      for (const r of curMissing) {
+        const d = dayStart(r.at); const e = perDay.get(d) || { count: 0, minutes: 0 }; const secs = (r.duration_ms || 0) / 1000;
+        e.count++; e.minutes += secs / 60; perDay.set(d, e);
+        const h = new Date(r.at - tzo * 60000).getUTCHours(); byHour[h]++; byHourSeconds[h] += secs;
+      }
       const dayKey = (t: number) => new Date(t - tzo * 60000).toISOString().slice(0, 10);
-      const total = (db.prepare('SELECT COUNT(*) n FROM plays WHERE user_id = ?').get(u) as any).n;
-      const { topTracks: _pt, topArtists: _pa, topAlbums: _pl, topGenres: _pg, ...prevStats } = stats(prev); void _pt; void _pa; void _pl; void _pg;
-      return { connected: true, total, sources: {}, ...stats(cur), prev: from ? prevStats : null, byHour, byHourSeconds: byHourSeconds.map(Math.round), perDay: [...perDay.entries()].sort((a, b) => a[0] - b[0]).map(([d, e]) => ({ day: dayKey(d), count: e.count, minutes: Math.round(e.minutes) })) };
+      const matchedTotal = (db.prepare('SELECT COUNT(*) n FROM plays WHERE user_id = ?').get(u) as any).n;
+      const missingTotal = (db.prepare('SELECT COUNT(*) n FROM unmatched_plays WHERE user_id = ?').get(u) as any).n;
+      const { topTracks: _pt, topArtists: _pa, topAlbums: _pl, topGenres: _pg, ...prevStats } = stats(prev, prevMissing); void _pt; void _pa; void _pl; void _pg;
+      return { connected: true, total: matchedTotal + missingTotal, sources: {}, ...stats(cur, curMissing), prev: from ? prevStats : null, byHour, byHourSeconds: byHourSeconds.map(Math.round), perDay: [...perDay.entries()].sort((a, b) => a[0] - b[0]).map(([d, e]) => ({ day: dayKey(d), count: e.count, minutes: Math.round(e.minutes) })) };
     }
     const limit = Math.min(500, Number(q.limit) || 100);
     const before = Number(q.before) || Number.MAX_SAFE_INTEGER;
-    const rows = db.prepare('SELECT track_id, at, client FROM plays WHERE user_id = ? AND at < ? ORDER BY at DESC LIMIT ?').all(u, before, limit) as any[];
-    const by = rowsOf(rows.map((r) => r.track_id));
-    const items = rows.map((r) => ({ at: r.at, client: r.client, track: by.get(r.track_id) })).filter((x) => x.track);
-    return { items, listens: items.map((x) => ({ ts: x.at, id: x.track.id, title: x.track.title, artist: x.track.artist, artistId: x.track.artistIds[0] || null, album: x.track.album, albumId: x.track.albumId, seconds: Math.round(x.track.durationMs / 1000) })) };
+    const scope = q.scope === 'missing' || q.scope === 'library' ? q.scope : 'all';
+    const rows = scope === 'missing'
+      ? db.prepare(`SELECT NULL AS track_id, at, client, title, artist, album, duration_ms, 0 AS in_library
+          FROM unmatched_plays WHERE user_id = ? AND at < ? ORDER BY at DESC LIMIT ?`).all(u, before, limit) as any[]
+      : scope === 'library'
+        ? db.prepare(`SELECT p.track_id, p.at, p.client, NULL AS title, NULL AS artist, NULL AS album, NULL AS duration_ms, 1 AS in_library
+            FROM plays p WHERE p.user_id = ? AND p.at < ? ORDER BY p.at DESC LIMIT ?`).all(u, before, limit) as any[]
+        : db.prepare(`SELECT p.track_id, p.at, p.client, NULL AS title, NULL AS artist, NULL AS album, NULL AS duration_ms, 1 AS in_library
+            FROM plays p WHERE p.user_id = ? AND p.at < ?
+            UNION ALL
+            SELECT NULL AS track_id, at, client, title, artist, album, duration_ms, 0 AS in_library
+            FROM unmatched_plays WHERE user_id = ? AND at < ?
+            ORDER BY at DESC LIMIT ?`).all(u, before, u, before, limit) as any[];
+    const by = rowsOf(rows.filter((r) => r.track_id).map((r) => r.track_id));
+    const items = rows.filter((r) => r.track_id && by.has(r.track_id)).map((r) => ({ at: r.at, client: r.client, track: by.get(r.track_id) }));
+    const listens: any[] = [];
+    for (const r of rows) {
+      if (r.in_library) {
+        const track = by.get(r.track_id); if (!track) continue;
+        listens.push({ ts: r.at, id: track.id, title: track.title, artist: track.artist, artistId: track.artistIds[0] || null, album: track.album, albumId: track.albumId, seconds: Math.round(track.durationMs / 1000), inLibrary: true, src: r.client });
+        continue;
+      }
+      listens.push({ ts: r.at, id: `missing:${r.at}:${r.title}:${r.artist}`, title: r.title, artist: r.artist, album: r.album, albumId: null, seconds: Math.round((r.duration_ms || 0) / 1000), inLibrary: false, src: r.client });
+    }
+    return { items, listens };
   });
 
   // --- prefs (a JSON blob per user, patched) ---

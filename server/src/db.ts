@@ -460,6 +460,23 @@ export const MIGRATIONS: string[] = [
      PRIMARY KEY(provider, provider_event_id, artist_id)
    );
    CREATE INDEX tour_events_artist_date ON tour_events(artist_id, starts_at);`,
+  // 51: retain valid imported listens even when their tracks are not in the library.
+  `CREATE TABLE unmatched_plays (
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     at INTEGER NOT NULL, dedupe_key TEXT NOT NULL,
+     title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT,
+     duration_ms INTEGER NOT NULL DEFAULT 0, client TEXT,
+     recording_mbid TEXT, release_mbid TEXT,
+     artist_names_json TEXT NOT NULL DEFAULT '[]', artist_mbids_json TEXT NOT NULL DEFAULT '[]',
+     PRIMARY KEY(user_id, at, dedupe_key)
+   );
+   CREATE INDEX unmatched_plays_user_at ON unmatched_plays(user_id, at DESC);`,
+  // 52: promote previously unmatched imports in bounded chunks after rescans.
+  `CREATE TABLE history_reconcile (
+     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+     library_version TEXT NOT NULL, cursor_at INTEGER NOT NULL DEFAULT -1,
+     cursor_key TEXT NOT NULL DEFAULT '', complete INTEGER NOT NULL DEFAULT 0
+   );`,
 ];
 
 export type DB = Database.Database;

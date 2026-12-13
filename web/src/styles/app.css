@@ -1676,15 +1676,38 @@ button:disabled { cursor: default; }
 .sf-clock-spoke { stroke: rgba(var(--fg-rgb),.12); stroke-width: 1; }
 
 /* Recent streams */
+.sf-history-tools { margin: 0 0 24px; padding: 18px; border: 1px solid rgba(var(--fg-rgb),.08); border-radius: 16px; background: var(--card); }
+.sf-history-tools-copy h2 { margin: 0 0 4px; font-size: 18px; font-weight: 700; }
+.sf-history-tools-copy p { margin: 0; color: var(--fg-faint); font-size: 14px; }
+.sf-history-tools-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.sf-history-action { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; border: 1px solid rgba(var(--fg-rgb),.1); border-radius: 9999px; background: rgba(var(--fg-rgb),.04); padding: 8px 14px; color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; transition: background .15s, border-color .15s, transform .15s; }
+.sf-history-action:hover { background: rgba(var(--fg-rgb),.09); border-color: rgba(var(--fg-rgb),.2); }
+.sf-history-action:active { transform: scale(.97); }
+.sf-history-action.primary { border-color: var(--green); background: var(--green); color: #07140c; }
+.sf-history-action.primary:hover { filter: brightness(1.08); }
+.sf-history-action.danger { color: #ff8585; }
+.sf-history-status { margin: 14px 0 0; color: var(--fg-sub); font-size: 14px; }
+.sf-history-confirm { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; border: 1px solid rgba(248,113,113,.35); border-radius: 12px; padding: 12px 14px; color: var(--fg); }
+.sf-history-confirm > div { display: flex; gap: 8px; flex-shrink: 0; }
+.sf-history-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.sf-history-filter button { min-height: 36px; border: 1px solid rgba(var(--fg-rgb),.1); border-radius: 9999px; background: transparent; padding: 6px 13px; color: var(--fg-sub); font: inherit; font-size: 13px; cursor: pointer; }
+.sf-history-filter button:hover { color: var(--fg); background: rgba(var(--fg-rgb),.05); }
+.sf-history-filter button.selected { border-color: rgba(var(--accent-rgb),.55); background: rgba(var(--accent-rgb),.13); color: var(--fg); }
+.sf-history-filter button:disabled { cursor: default; }
 .sf-day { position: sticky; top: 92px; z-index: 29; background: var(--page); padding: 8px 0; margin: 0; }
 @media (min-width: 768px) { .sf-day { top: 98px; } }
 .sf-stream { display: block; color: inherit; text-decoration: none; cursor: pointer; }
+.sf-stream:not(.clickable) { cursor: default; }
+.sf-stream.clickable:hover .sf-stream-text h4 { color: var(--green); }
 .sf-stream-row { display: flex; justify-content: space-between; }
 .sf-stream-main { display: flex; width: 83.333%; align-items: center; gap: 12px; }
 .sf-stream-img { width: 48px; height: 48px; flex: none; overflow: hidden; background: var(--card); }
 .sf-stream-img img { width: 48px; height: 48px; object-fit: cover; display: block; }
+.sf-stream-placeholder { display: grid; width: 48px; height: 48px; place-items: center; color: var(--fg-faint); }
+.sf-stream-placeholder svg { width: 22px; height: 22px; }
 .sf-stream-text { width: 75%; overflow: hidden; line-height: 1.25; }
 .sf-stream-text p { margin: 0; }
+.sf-stream-missing-label { display: inline-block; margin-top: 4px; border-radius: 9999px; background: rgba(var(--fg-rgb),.07); padding: 2px 8px; color: var(--fg-faint); font-size: 11px; font-weight: 600; }
 .sf-stream-time { margin: 0; text-align: right; white-space: nowrap; }
 .sf-stream hr { margin: 8px 0; border: 0; border-top: 1px solid var(--card); }
 .sf-showall { display: inline-block; margin: 12px 0; font-weight: 700; text-transform: uppercase; color: var(--fg-faint); cursor: pointer; transition: color .15s; }
@@ -1698,6 +1721,7 @@ button:disabled { cursor: default; }
 .sf-skel-text { display: block; height: 16px; border-radius: 9999px; background: var(--card); animation: sfpulse 2s cubic-bezier(.4,0,.6,1) infinite; }
 .sf-skel-row { display: flex; height: 36px; align-items: center; margin-bottom: 4px; }
 .sf-right { margin-left: auto; }
+@media (max-width: 640px) { .sf-history-tools { padding: 14px; } .sf-history-tools-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .sf-history-action { padding-inline: 10px; text-align: center; } .sf-history-confirm { align-items: stretch; flex-direction: column; } .sf-history-confirm > div { justify-content: flex-end; } .sf-stream-time { font-size: 12px; } }
 @keyframes sfpulse { 50% { opacity: .5; } }
 
 /* stats.fm app extras: delta badges, per-day cards + line charts, segmented control */

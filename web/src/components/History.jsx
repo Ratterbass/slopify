@@ -21,9 +21,10 @@ const RANGES = [
   ['all', N_('lifetime'), ''],
 ];
 const fmtN = (n) => (n ?? 0).toLocaleString(language());
-const LL = (ts) => new Date(ts * 1000).toLocaleDateString(language(), { month: 'long', day: 'numeric', year: 'numeric' });
+// /api/history returns `ts` in milliseconds (the same unit as `before` paging).
+const LL = (ts) => new Date(ts).toLocaleDateString(language(), { month: 'long', day: 'numeric', year: 'numeric' });
 const fromNow = (ts) => {
-  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (s < 45) return t('a few seconds ago');
   if (s < 90) return t('a minute ago');
   if (s < 2700) return t('{n} minutes ago', { n: Math.round(s / 60) });
@@ -37,7 +38,7 @@ const fromNow = (ts) => {
   const y = Math.round(s / 31536000);
   return y === 1 ? t('1 year ago') : t('{n} years ago', { n: y });
 };
-const fullDate = (ts) => new Date(ts * 1000).toLocaleString(language(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const fullDate = (ts) => new Date(ts).toLocaleString(language(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 const hm = (secs) => { const h = Math.floor(secs / 3600), m = Math.round((secs % 3600) / 60); return h ? `${h}h ${m}m` : `${m}m`; };
 
 // stats.fm's toolbar icons (Material: grid_on, navigate_before, navigate_next, more_horiz, check, unfold_more).
@@ -251,6 +252,31 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
   const [showAll, setShowAll] = useState(false);
   const [more, setMore] = useState(false);
   const [done, setDone] = useState(false);
+  const [recentFilter, setRecentFilter] = useState('all');
+  const [transfer, setTransfer] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
+  const importRef = useRef(null);
+  const refreshHistory = () => {
+    setData({}); setRecent(null); setDone(false);
+    relayHistory(jf, { range }).then((r) => setData((d) => ({ ...d, [range]: r }))).catch((e) => setData((d) => ({ ...d, [range]: { error: e.message } })));
+    relayHistory(jf, { recent: 1, scope: recentFilter }).then((r) => setRecent(r.listens || [])).catch(() => setRecent([]));
+  };
+  const importHistory = async (file) => {
+    setTransfer(t('Importing listening history…'));
+    try {
+      const zipped = /\.zip$/i.test(file.name);
+      const koito = /\.json$/i.test(file.name);
+      const contentType = zipped ? 'application/zip' : koito ? 'application/vnd.koito+json' : 'application/x-ndjson';
+      const result = await jf._fetch('/api/history/import', { method: 'POST', raw: file, headers: { 'Content-Type': contentType }, timeoutMs: 30 * 60 * 1000 });
+      refreshHistory();
+      setTransfer(t('Imported {n} listens; {missing} saved as not in your library; {duplicates} duplicates ignored; {invalid} invalid', { n: fmtN(result.imported), missing: fmtN(result.unmatched), duplicates: fmtN(result.duplicates), invalid: fmtN(result.invalid) }));
+    } catch (e) { setTransfer(t('Import failed: {error}', { error: e.message })); }
+  };
+  const resetHistory = async () => {
+    setConfirmReset(false); setTransfer(t('Resetting listening history…'));
+    try { await jf._fetch('/api/history', { method: 'DELETE' }); refreshHistory(); setTransfer(t('Listening history reset')); }
+    catch (e) { setTransfer(t('Reset failed: {error}', { error: e.message })); }
+  };
   useEffect(() => { try { localStorage.setItem('conduit.histRange2', range); } catch {} }, [range]);
   useEffect(() => {
     if (data[range]) return undefined;
@@ -262,13 +288,13 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
   useEffect(() => {
     if (recent) return undefined;
     let alive = true;
-    relayHistory(jf, { recent: 1 }).then((r) => { if (alive) setRecent(r.listens || []); }).catch(() => { if (alive) setRecent([]); });
+    relayHistory(jf, { recent: 1, scope: recentFilter }).then((r) => { if (alive) setRecent(r.listens || []); }).catch(() => { if (alive) setRecent([]); });
     return () => { alive = false; };
-  }, [jf]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [jf, recentFilter]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadMore = async () => {
     if (!recent?.length || more) return;
     setMore(true);
-    try { const r = await relayHistory(jf, { recent: 1, before: recent[recent.length - 1].ts }); if (!r.listens?.length) setDone(true); setRecent((cur) => [...(cur || []), ...(r.listens || [])]); }
+    try { const r = await relayHistory(jf, { recent: 1, scope: recentFilter, before: recent[recent.length - 1].ts }); if (!r.listens?.length) setDone(true); setRecent((cur) => [...(cur || []), ...(r.listens || [])]); }
     catch { /* keep what we have */ }
     setMore(false);
   };
@@ -330,7 +356,8 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
   const albums = Carousel({ items: st?.topAlbums || [], itemHeight: 255, render: albumCard });
 
   // Recent streams grouped by calendar day, newest first, with a sticky day label.
-  const shownRecent = showAll ? (recent || []) : (recent || []).slice(0, 8);
+  const filteredRecent = (recent || []).filter((listen) => recentFilter === 'all' || (recentFilter === 'library' ? listen.inLibrary !== false : listen.inLibrary === false));
+  const shownRecent = showAll ? filteredRecent : filteredRecent.slice(0, 8);
   const groups = [];
   for (const l of shownRecent) { const day = LL(l.ts); const g = groups[groups.length - 1]; if (g && g.day === day) g.rows.push(l); else groups.push({ day, rows: [l] }); }
 
@@ -364,6 +391,25 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
       </div>
 
       <div className="sf-container sf-body">
+        <section className="sf-history-tools" aria-label={t('Listening history tools')}>
+          <div className="sf-history-tools-copy">
+            <h2>{t('History data')}</h2>
+            <p>{t('Import or export your listening history. Tracks outside your library stay visible in history.')}</p>
+          </div>
+          <input ref={importRef} type="file" accept=".json,.jsonl,.ndjson,.zip,application/json,application/x-ndjson,application/zip" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importHistory(f); }} />
+          <div className="sf-history-tools-actions">
+            <button className="sf-history-action primary" onClick={() => importRef.current?.click()}>{t('Import history')}</button>
+            <a className="sf-history-action" href={`${jf.baseUrl}/api/history/export/listenbrainz.zip?token=${encodeURIComponent(jf.token || '')}`} download="slopify-listenbrainz.zip">{t('Export ListenBrainz ZIP')}</a>
+            <a className="sf-history-action" href={`${jf.baseUrl}/api/history/export/koito.json?token=${encodeURIComponent(jf.token || '')}`} download="koito_export.json">{t('Export Koito JSON')}</a>
+            <button className="sf-history-action danger" onClick={() => setConfirmReset(true)}>{t('Reset history')}</button>
+          </div>
+          {transfer && <p role="status" className="sf-history-status">{transfer}</p>}
+          {confirmReset && <div className="sf-history-confirm" role="alertdialog" aria-label={t('Reset listening history')}>
+            <span>{t('Delete all listening history for this account? This cannot be undone.')}</span>
+            <div><button className="sf-history-action" onClick={() => setConfirmReset(false)}>{t('Cancel')}</button>
+              <button className="sf-history-action danger" onClick={() => void resetHistory()}>{t('Reset')}</button></div>
+          </div>}
+        </section>
         {/* Range listbox (right on desktop) + the six text-only stat cards. */}
         <section className="sf-stats-row">
           {phone ? (
@@ -443,9 +489,14 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
               </div>
             </Section>
             <Section title={t('Recent streams')} description={t('Your recently played tracks')}>
+              <div className="sf-history-filter" role="group" aria-label={t('Filter recent streams')}>
+                {[
+                  ['all', t('All')], ['library', t('In library')], ['missing', t('Not in library')],
+                ].map(([key, label]) => <button key={key} type="button" className={recentFilter === key ? 'selected' : ''} disabled={recentFilter === key} aria-pressed={recentFilter === key} onClick={() => { setRecentFilter(key); setRecent(null); setShowAll(false); setDone(false); }}>{label}</button>)}
+              </div>
               {recent === null ? (
                 <ul className="sf-streams">{[0, 1, 2, 3].map((i) => <li key={i} className="sf-stream-skel"><span className="sf-skel-img" /><span className="sf-skel-text" style={{ width: '15rem' }} /><span className="sf-skel-text sf-right" style={{ width: '4rem' }} /></li>)}</ul>
-              ) : recent.length === 0 ? (
+              ) : filteredRecent.length === 0 ? (
                 <div className="sf-empty sf-empty-icon">{I.musicOff}<p>{t("Looks like you don't have any recent streams")}</p></div>
               ) : (
                 <>
@@ -453,23 +504,24 @@ export default function History({ jf, me, onOpenArtist, onOpenAlbum, onOpenSetti
                     <React.Fragment key={g.day}>
                       <p className="sf-day">{g.day}</p>
                       {g.rows.map((r, i) => (
-                        <a key={`${r.ts}-${i}`} role="button" tabIndex={0} className="sf-stream" onClick={() => r.albumId && onOpenAlbum(r.albumId)} title={r.albumId ? t('Open album') : t('Not in your library')}>
+                        <div key={`${r.ts}-${r.id || i}`} role={r.inLibrary ? 'button' : undefined} tabIndex={r.inLibrary ? 0 : undefined} className={`sf-stream ${r.inLibrary ? 'clickable' : 'missing'}`} onClick={() => r.inLibrary && r.albumId && onOpenAlbum(r.albumId)} onKeyDown={(e) => { if (r.inLibrary && r.albumId && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpenAlbum(r.albumId); } }} title={r.inLibrary && r.albumId ? t('Open album') : t('Not in your library')}>
                           <div className="sf-stream-row">
                             <div className="sf-stream-main">
-                              <div className="sf-stream-img">{cover(r, 96) ? <img src={cover(r, 96)} alt="" loading="lazy" width={48} height={48} /> : <div className="sf-ph" />}</div>
+                              <div className="sf-stream-img">{r.inLibrary && cover(r, 96) ? <img src={cover(r, 96)} alt="" loading="lazy" width={48} height={48} /> : <div className="sf-stream-placeholder">{I.musicOff}</div>}</div>
                               <div className="sf-stream-text">
-                                <h4 className="sf-truncate">{r.track}</h4>
+                                <h4 className="sf-truncate">{r.title || r.track}</h4>
                                 <p className="sf-truncate">{[r.artist, r.album, r.src === 'spotify' ? 'Spotify' : null].filter(Boolean).join(' • ')}</p>
+                                {!r.inLibrary && <span className="sf-stream-missing-label">{t('Not in your library')}</span>}
                               </div>
                             </div>
                             <p className="sf-stream-time" title={fullDate(r.ts)}>{fromNow(r.ts)}</p>
                           </div>
                           <hr />
-                        </a>
+                        </div>
                       ))}
                     </React.Fragment>
                   ))}
-                  {!showAll && recent.length > 8 && <a role="button" tabIndex={0} className="sf-showall" onClick={() => setShowAll(true)}>{t('show all')}</a>}
+                  {!showAll && filteredRecent.length > 8 && <a role="button" tabIndex={0} className="sf-showall" onClick={() => setShowAll(true)}>{t('show all')}</a>}
                   {showAll && !done && <div ref={endRef} className="sf-spinner-wrap">{more && <span className="sf-spinner" />}</div>}
                   {showAll && done && <div className="sf-empty sf-empty-icon"><p>{t('No streams to load!')}</p></div>}
                 </>
