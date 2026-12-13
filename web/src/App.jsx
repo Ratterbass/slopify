@@ -656,11 +656,13 @@ export default function App() {
     let alive = true;
     const ok = (f) => (v) => { if (alive) f(v); };
     if (fresh('albums')) { setAlbums(jf.persisted('albumsCatalog')); setLibLoading(false); }
-    else jf.albums().then(ok((a) => { setAlbums(a.items); jf._persist('albumsCatalog', a.items); jf._persist('albumsCatalogAt', Date.now()); }))
+    else jf.albums({ onPage: (items, offset) => { if (alive) setAlbums((current) => offset === 0 ? items : [...current, ...items]); } })
+      .then(ok((a) => { setAlbums(a.items); jf._persist('albumsCatalog', a.items); jf._persist('albumsCatalogAt', Date.now()); }))
       .catch((e) => { if (alive && String(e).includes('401')) { clearSession(); setJf(null); } })
       .finally(() => { if (alive) setLibLoading(false); });
     if (fresh('artists')) setArtists(jf.persisted('artistsCatalog'));
-    else jf.artists().then(ok((r) => { setArtists(r.items); jf._persist('artistsCatalog', r.items); jf._persist('artistsCatalogAt', Date.now()); })).catch(() => {});
+    else jf.artists({ onPage: (items, offset) => { if (alive) setArtists((current) => offset === 0 ? items : [...current, ...items]); } })
+      .then(ok((r) => { setArtists(r.items); jf._persist('artistsCatalog', r.items); jf._persist('artistsCatalogAt', Date.now()); })).catch(() => {});
     const loadPlaylists = () => jf.playlists().then(ok((p) => { setPlaylists(p.items); jf._persist('playlists', p.items); })).catch(() => {});
     const loadSaved = () => jf.favoriteAlbums().then(ok((a) => { setSavedAlbums(a.items); jf._persist('savedAlbums', a.items); })).catch(() => {});
     const loadFollowed = () => jf.followedArtists().then(ok((a) => setFollowedArtists(a.items))).catch(() => {});

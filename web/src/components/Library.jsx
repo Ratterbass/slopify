@@ -706,6 +706,17 @@ export default function Library({
   const [catalogLikedOnly, setCatalogLikedOnly] = useState(() => {
     try { return localStorage.getItem('slopify.catalogLikedOnly') === 'true'; } catch { return false; }
   });
+  const [serverRecentCatalog, setServerRecentCatalog] = useState(null);
+  useEffect(() => {
+    if (!['albums', 'artists'].includes(seeAll) || catalogSort !== 'recent') { setServerRecentCatalog(null); return undefined; }
+    let active = true;
+    const kind = seeAll;
+    setServerRecentCatalog({ kind, items: [] });
+    const onPage = (items) => { if (active) setServerRecentCatalog((current) => ({ kind, items: [...(current?.kind === kind ? current.items : []), ...items] })); };
+    const request = kind === 'artists' ? jf.artists({ sort: 'recent', onPage }) : jf.albums({ sort: 'recent', onPage });
+    request.then((result) => { if (active) setServerRecentCatalog({ kind, items: result.items || [] }); }).catch(() => {});
+    return () => { active = false; };
+  }, [seeAll, catalogSort, jf]);
   // Discography filter on the artist page: 'all' | 'album' | 'single' | 'compilation'.
   const [discoFilter, setDiscoFilter] = useState('all');
   const [discoLib, setDiscoLib] = useState('all'); // 'all' | 'have' | 'missing'
@@ -1940,14 +1951,17 @@ export default function Library({
     // Top artists: Home's ranking, in its order, not the library's A to Z.
     const catalogKind = seeAll === 'artists' ? 'artist' : 'album';
     const catalogItems = seeAll === 'artists' ? artists : albums;
+    const recentItems = serverRecentCatalog?.kind === seeAll && serverRecentCatalog.items.length ? serverRecentCatalog.items : catalogItems;
     // The full catalog rows are cached independently of per-user likes. Use
     // the live saved/followed collections here so toggling a heart or Follow
     // immediately affects this filter without waiting for the catalog cache.
     const likedIds = new Set((seeAll === 'artists' ? followedArtists : savedAlbums).map((it) => it.Id));
-    const likedItems = catalogItems.filter((it) => likedIds.has(it.Id) || !!it.UserData?.IsFavorite || (seeAll === 'artists' && followed[it.Id]));
+    const likedItems = recentItems.filter((it) => likedIds.has(it.Id) || !!it.UserData?.IsFavorite || (seeAll === 'artists' && followed[it.Id]));
     const items = topList
       ? (topRanking || jf.persisted('home.topArtists') || []).map((a) => ({ ...a, Type: 'MusicArtist' }))
-      : sortCatalogItems(catalogLikedOnly ? likedItems : catalogItems, catalogKind, catalogSort, albums);
+      : (catalogSort === 'recent' && serverRecentCatalog?.kind === seeAll && serverRecentCatalog.items.length
+        ? (catalogLikedOnly ? likedItems : recentItems)
+        : sortCatalogItems(catalogLikedOnly ? likedItems : catalogItems, catalogKind, catalogSort, albums));
     const showAlphaIndex = !topList && catalogSort === 'alpha' && items.length > 0;
     const itemLetters = items.map((item) => catalogLetter(item.Name));
     const presentLetters = new Set(itemLetters);
@@ -1973,13 +1987,15 @@ export default function Library({
           <div className="catalog-heading">
             <h2>{topList ? t('Your top artists') : seeAll === 'artists' ? t('Artists') : t('Albums')}</h2>
             {!topList && <div className="catalog-controls">
-              <button className={`pill ${catalogLikedOnly ? 'on' : ''}`} type="button" aria-pressed={catalogLikedOnly} onClick={toggleLiked}>{t('Liked only')}</button>
               <label className="catalog-sort"><span>{t('Sort')}</span>
                 <select aria-label={seeAll === 'artists' ? t('Sort artists') : t('Sort albums')} value={catalogSort} onChange={(e) => setSort(e.target.value)}>
                   <option value="alpha">{t('Alphabetically')}</option>
                   <option value="recent">{t(seeAll === 'artists' ? 'Recently updated' : 'Recently added')}</option>
                 </select>
               </label>
+              <button className={`catalog-liked ${catalogLikedOnly ? 'on' : ''}`} type="button" aria-label={t('Liked only')} title={t('Liked only')} aria-pressed={catalogLikedOnly} onClick={toggleLiked}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35 10.55 20C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09A5.98 5.98 0 0 1 16.5 3C19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.51z" /></svg>
+              </button>
             </div>}
           </div>
           {!topList && catalogLikedOnly && items.length === 0 && <p className="placeholder-note">{t('No liked items yet')}</p>}

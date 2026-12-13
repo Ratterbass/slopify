@@ -416,7 +416,7 @@ export function registerLibrary(app: FastifyInstance, db: DB, dataDir: string) {
 
   app.get('/api/albums', auth, async (req) => {
     const { offset, limit } = page(req.query);
-    const sort = (req.query as any).sort === 'added' ? 'added_at DESC' : 'sort_name ASC';
+    const sort = (req.query as any).sort === 'added' ? 'added_at DESC, sort_name ASC' : 'sort_name ASC';
     const rows = db.prepare(`SELECT * FROM albums ORDER BY ${sort} LIMIT ? OFFSET ?`).all(limit, offset) as any[];
     return { items: rows.map(albumOut), total: (db.prepare('SELECT COUNT(*) n FROM albums').get() as any).n, offset, limit };
   });
@@ -428,7 +428,10 @@ export function registerLibrary(app: FastifyInstance, db: DB, dataDir: string) {
   });
   app.get('/api/artists', auth, async (req) => {
     const { offset, limit } = page(req.query);
-    const rows = db.prepare('SELECT * FROM artists ORDER BY sort_name LIMIT ? OFFSET ?').all(limit, offset) as any[];
+    const sort = (req.query as any).sort === 'updated'
+      ? 'COALESCE((SELECT MAX(added_at) FROM albums WHERE artist_id = artists.id), 0) DESC, sort_name ASC'
+      : 'sort_name ASC';
+    const rows = db.prepare(`SELECT * FROM artists ORDER BY ${sort} LIMIT ? OFFSET ?`).all(limit, offset) as any[];
     return { items: rows.map(artistOut), total: (db.prepare('SELECT COUNT(*) n FROM artists').get() as any).n, offset, limit };
   });
   app.get('/api/artists/:id', auth, async (req, reply) => {

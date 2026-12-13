@@ -242,11 +242,9 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
   const [creating, setCreating] = useState(null);
   const [name, setName] = useState('');
   const phone = usePhone();
-  // Phone: the magnifier in the header opens "Find in Your Library"; the
-  // grid / list toggle at the right of the sort row.
+  // Phone: the magnifier in the header opens "Find in Your Library".
   const [searching, setSearching] = useState(false);
   const [libQuery, setLibQuery] = useState('');
-  const [gridView, setGridView] = useState(false);
   // Phone "+": a sheet with "Playlist", then a full-screen "Give your playlist a name".
   const [createSheet, setCreateSheet] = useState(null); // { x, y }
   const [naming, setNaming] = useState(null);
@@ -379,12 +377,9 @@ export default function Sidebar({ view, onView, playlists, likedCount, onOpen, o
         ) : (
           <div className="libsort">
             <span><Icon name="sort" size={16} /> {t('Recents')}</span>
-            <button className="libview" onClick={() => setGridView((v) => !v)} title={gridView ? t('List view') : t('Grid view')} aria-label={gridView ? t('List view') : t('Grid view')}>
-              <Icon name={gridView ? 'list' : 'grid'} size={20} />
-            </button>
           </div>
         )}
-        <div className={`liblist ${gridView ? 'grid' : ''}`} ref={listRef} data-own-press={!flat ? '' : undefined}>
+        <div className="liblist" ref={listRef} data-own-press={!flat ? '' : undefined}>
           {creating && creating.kind !== 'rename' && nameForm}
           {/* Where a dragged row lands (libraryDrag.js moves it). */}
           <div className="libdrop" aria-hidden="true" />

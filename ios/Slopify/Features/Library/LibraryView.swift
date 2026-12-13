@@ -2,7 +2,7 @@ import SwiftUI
 import PhotosUI
 
 /// "Your Library" (UI.md 5.2, Sidebar.jsx on the phone): header with find / create, filter
-/// chips, the static "Recents" sort row with the grid/list toggle, then the list. Tree mode
+/// chips, the static "Recents" sort row, then the list. Tree mode
 /// (no filter, query or offline) shows folders and lets rows be dragged into a new order.
 struct LibraryView: View {
     @Environment(Navigator.self) private var nav
@@ -162,7 +162,9 @@ struct LibraryView: View {
                     Chip(label(f), on: filter == f, small: true) { filter = filter == f ? nil : f }
                 }
             }
-            Chip(L("Liked only"), on: likedOnly && !offline, small: true) { if !offline { likedOnly.toggle() } }
+            if filter != .album && filter != .artist {
+                Chip(L("Liked only"), on: likedOnly && !offline, small: true) { if !offline { likedOnly.toggle() } }
+            }
         }
         .padding(.vertical, 8)
     }
@@ -178,8 +180,14 @@ struct LibraryView: View {
             IconView(.sort, size: 16)
             if filter == .album || filter == .artist {
                 Menu {
-                    Button(L("Alphabetically")) { catalogSort = "title" }
-                    Button(L(filter == .artist ? "Recently updated" : "Recently added")) { catalogSort = "recent" }
+                    Button(L("Alphabetically")) {
+                        catalogSort = "title"
+                        Task { if filter == .artist { await store.refreshArtists() } else { await store.refreshAlbums() } }
+                    }
+                    Button(L(filter == .artist ? "Recently updated" : "Recently added")) {
+                        catalogSort = "recent"
+                        Task { if filter == .artist { await store.refreshArtists(sortRecent: true) } else { await store.refreshAlbums(sortAdded: true) } }
+                    }
                 } label: {
                     HStack(spacing: 5) { Text(catalogSort == "recent" ? L(filter == .artist ? "Recently updated" : "Recently added") : L("Alphabetically")); Image(systemName: "chevron.down") }
                         .font(.system(size: 13, weight: .semibold))
@@ -188,12 +196,16 @@ struct LibraryView: View {
                 Text(L("Recents")).font(.system(size: 13, weight: .semibold))
             }
             Spacer(minLength: 0)
-            Button { grid.toggle() } label: {
-                IconView(grid ? .list : .grid, size: 20).frame(width: 40, height: 40).contentShape(Circle())
+            if filter == .album || filter == .artist {
+                Button { if !ctx.offline { likedOnly.toggle() } } label: {
+                    IconView(likedOnly ? .heartFilled : .heart, size: 20)
+                        .foregroundStyle(likedOnly ? theme.accentInk : theme.fg)
+                        .frame(width: 40, height: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.pressFade)
+                .accessibilityLabel(L("Liked only"))
+                .accessibilityValue(likedOnly ? L("On") : L("Off"))
             }
-            .buttonStyle(.pressFade)
-            .padding(.trailing, -10)
-            .accessibilityLabel(grid ? L("List view") : L("Grid view"))
         }
         .foregroundStyle(theme.fg)
         .frame(minHeight: 40)

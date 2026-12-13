@@ -148,7 +148,7 @@ internal fun LibraryScreen() {
     var searching by remember { mutableStateOf(false) }
     var shufflingLibrary by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var grid by remember { mutableStateOf(LibraryViewMemory.grid) }
+    val grid = false
     var openFolders by remember { mutableStateOf(LibraryOpenFolders.load(kv)) }
     // While a folder is dragged every folder shows shut.
     var shut by remember { mutableStateOf(false) }
@@ -437,7 +437,9 @@ internal fun LibraryScreen() {
                 if (offline && f == LibraryFilter.Artist) continue
                 if (filter == null || filter == f) Chip(filterLabel(f), on = filter == f, small = true) { filter = if (filter == f) null else f }
             }
-            Chip(L("Liked only"), on = likedOnly && !offline, small = true) { if (!offline) likedOnly = !likedOnly }
+            if (filter != LibraryFilter.Album && filter != LibraryFilter.Artist) {
+                Chip(L("Liked only"), on = likedOnly && !offline, small = true) { if (!offline) likedOnly = !likedOnly }
+            }
         }
         if (searching) {
             // Find row (5.2.5)
@@ -485,18 +487,24 @@ internal fun LibraryScreen() {
                         modifier = Modifier.weight(1f).pressable(PressFeedback.Fade) {
                             val other = if (filter == LibraryFilter.Artist) L("Recently updated") else L("Recently added")
                             menu = MenuSheet(items = listOf(
-                                MenuItem(L("Alphabetically")) { catalogSort = "title" },
-                                MenuItem(other) { catalogSort = "recent" },
+                                MenuItem(L("Alphabetically")) {
+                                    catalogSort = "title"
+                                    ctx.scope.launch { if (filter == LibraryFilter.Artist) store.refreshArtists() else store.refreshAlbums() }
+                                },
+                                MenuItem(other) {
+                                    catalogSort = "recent"
+                                    ctx.scope.launch { if (filter == LibraryFilter.Artist) store.refreshArtists(sortRecent = true) else store.refreshAlbums(sortAdded = true) }
+                                },
                             ))
                         }.semantics { contentDescription = L("Sort options") },
                     )
                 } else Text(L("Recents"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = theme.fg, modifier = Modifier.weight(1f))
-                val label = if (grid) L("List view") else L("Grid view")
-                Box(
-                    Modifier.offset(x = 10.dp).size(40.dp).pressable(PressFeedback.Fade) { grid = !grid; LibraryViewMemory.grid = grid }
-                        .semantics { contentDescription = label },
-                    contentAlignment = Alignment.Center,
-                ) { IconView(if (grid) Icon.List else Icon.Grid, size = 20.dp, tint = theme.fg) }
+                if (filter == LibraryFilter.Album || filter == LibraryFilter.Artist) {
+                    Box(Modifier.size(40.dp).pressable(PressFeedback.Fade) { if (!offline) likedOnly = !likedOnly }
+                        .semantics { contentDescription = if (likedOnly) L("Liked only on") else L("Liked only off") },
+                        contentAlignment = Alignment.Center,
+                    ) { IconView(if (likedOnly) Icon.HeartFilled else Icon.Heart, size = 20.dp, tint = if (likedOnly) theme.accentInk else theme.fg) }
+                }
             }
         }
 

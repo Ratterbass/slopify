@@ -87,16 +87,16 @@ final class LibraryStore {
         persist()
     }
 
-    func refreshAlbums() async {
-        guard let api, let al = try? await api.albumsProgressively(onPage: { items, _, _ in
+    func refreshAlbums(sortAdded: Bool = false) async {
+        guard let api, let al = try? await api.albumsProgressively(sortAdded: sortAdded, onPage: { items, _, _ in
             self.albums = Self.mergeCatalog(self.albums, page: items, id: \.id)
         }) else { return }
         albums = al
         persist()
     }
 
-    func refreshArtists() async {
-        guard let api, let ar = try? await api.artistsProgressively(onPage: { items, _, _ in
+    func refreshArtists(sortRecent: Bool = false) async {
+        guard let api, let ar = try? await api.artistsProgressively(sortRecent: sortRecent, onPage: { items, _, _ in
             self.artists = Self.mergeCatalog(self.artists, page: items, id: \.id)
         }) else { return }
         artists = ar

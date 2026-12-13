@@ -379,8 +379,8 @@ export class Slopify {
     return this._formats.get(id);
   }
   async libraryTracks() { return ((await this._fetch('/api/library/tracks')).items || []).map(rowTrack); }
-  async _allPages(path, params = {}) {
-    const pageSize = 5000;
+  async _allPages(path, params = {}, onPage = null) {
+    const pageSize = 80;
     const items = [];
     let total = Infinity;
     while (items.length < total) {
@@ -388,21 +388,22 @@ export class Slopify {
       const page = await this._fetch(`${path}?${query}`);
       const rows = page.items || [];
       items.push(...rows);
+      onPage?.(rows, Number(page.offset) || items.length - rows.length, Number(page.total) || null);
       total = Number.isFinite(Number(page.total)) ? Number(page.total) : items.length;
       if (!rows.length) break;
     }
     return items;
   }
-  _albums() { return this._cachedFor('albums', 10 * 60 * 1000, async () => (await this._allPages('/api/albums')).map(rowAlbum)); }
-  _artists() { return this._cachedFor('artists', 10 * 60 * 1000, async () => (await this._allPages('/api/artists')).map(rowArtist)); }
-  async albums({ limit, startIndex = 0, search = null } = {}) {
+  _albums(sort = 'alpha', onPage = null) { return this._cachedFor(`albums:${sort}`, 10 * 60 * 1000, async () => (await this._allPages('/api/albums', sort === 'recent' ? { sort: 'added' } : {}, onPage ? (rows, offset, total) => onPage(rows.map(rowAlbum), offset, total) : null)).map(rowAlbum)); }
+  _artists(sort = 'alpha', onPage = null) { return this._cachedFor(`artists:${sort}`, 10 * 60 * 1000, async () => (await this._allPages('/api/artists', sort === 'recent' ? { sort: 'updated' } : {}, onPage ? (rows, offset, total) => onPage(rows.map(rowArtist), offset, total) : null)).map(rowArtist)); }
+  async albums({ limit, startIndex = 0, search = null, sort = 'alpha', onPage = null } = {}) {
     if (search) { const r = await this.search(search, limit || 40); return { items: r.albums, total: r.albums.length }; }
-    const all = await this._albums();
+    const all = await this._albums(sort, onPage);
     return { items: all.slice(startIndex, limit ? startIndex + limit : undefined), total: all.length };
   }
-  async artists({ limit, startIndex = 0, search = null } = {}) {
+  async artists({ limit, startIndex = 0, search = null, sort = 'alpha', onPage = null } = {}) {
     if (search) { const r = await this.search(search, limit || 40); return { items: r.artists, total: r.artists.length }; }
-    const all = await this._artists();
+    const all = await this._artists(sort, onPage);
     return { items: all.slice(startIndex, limit ? startIndex + limit : undefined), total: all.length };
   }
   // Kept 3 minutes; Home drops it when a song has played (the shortcuts changed).

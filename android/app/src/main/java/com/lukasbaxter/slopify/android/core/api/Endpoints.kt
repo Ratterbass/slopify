@@ -153,29 +153,30 @@ suspend fun ApiClient.searchEverywhere(q: String): EverywhereResults = get("api/
 
 // §7 albums, artists, tracks, genres
 
-suspend fun ApiClient.albumPage(offset: Int = 0, limit: Int = 200, sortAdded: Boolean = false): Page<Album> =
+suspend fun ApiClient.albumPage(offset: Int = 0, limit: Int = 80, sortAdded: Boolean = false): Page<Album> =
     get("api/albums", mapOf("limit" to limit.toString(), "offset" to offset.toString(), "sort" to if (sortAdded) "added" else null))
 
-suspend fun ApiClient.albums(sortAdded: Boolean = false, limit: Int = 200): List<Album> =
+suspend fun ApiClient.albums(sortAdded: Boolean = false, limit: Int = 80): List<Album> =
     albumsProgressively(sortAdded, limit) { _, _, _ -> }
 
 suspend fun ApiClient.album(id: String): AlbumDetail = get("api/albums/$id")
 
-suspend fun ApiClient.artistPage(offset: Int = 0, limit: Int = 200): Page<Artist> =
-    get("api/artists", mapOf("limit" to limit.toString(), "offset" to offset.toString()))
+suspend fun ApiClient.artistPage(offset: Int = 0, limit: Int = 80, sortRecent: Boolean = false): Page<Artist> =
+    get("api/artists", mapOf("limit" to limit.toString(), "offset" to offset.toString(), "sort" to if (sortRecent) "updated" else null))
 
-suspend fun ApiClient.artists(limit: Int = 200): List<Artist> = artistsProgressively(limit) { _, _, _ -> }
+suspend fun ApiClient.artists(limit: Int = 80): List<Artist> = artistsProgressively(pageSize = limit) { _, _, _ -> }
 
 suspend fun ApiClient.albumsProgressively(
     sortAdded: Boolean = false,
-    pageSize: Int = 200,
+    pageSize: Int = 80,
     onPage: suspend (items: List<Album>, offset: Int, total: Int?) -> Unit,
 ): List<Album> = loadCatalogPages(pageSize, { offset -> albumPage(offset, pageSize, sortAdded) }, onPage)
 
 suspend fun ApiClient.artistsProgressively(
-    pageSize: Int = 200,
+    sortRecent: Boolean = false,
+    pageSize: Int = 80,
     onPage: suspend (items: List<Artist>, offset: Int, total: Int?) -> Unit,
-): List<Artist> = loadCatalogPages(pageSize, { offset -> artistPage(offset, pageSize) }, onPage)
+): List<Artist> = loadCatalogPages(pageSize, { offset -> artistPage(offset, pageSize, sortRecent) }, onPage)
 
 private suspend fun <T> loadCatalogPages(
     pageSize: Int,

@@ -253,6 +253,9 @@ input, textarea, select { font-family: inherit; }
 .catalog-controls { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 .catalog-sort { display: flex; align-items: center; gap: 8px; color: var(--fg-dim); font-size: 13px; }
 .catalog-sort select { max-width: 190px; min-height: 36px; border: 1px solid var(--tint-press); border-radius: 9999px; padding: 0 32px 0 12px; color: var(--fg); background: var(--bg-elevated); }
+.catalog-liked { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border: 1px solid var(--tint-press); border-radius: 50%; color: var(--fg-dim); background: var(--bg-elevated); }
+.catalog-liked svg { width: 18px; height: 18px; fill: currentColor; }
+.catalog-liked.on { color: var(--accent, #1ed760); border-color: currentColor; }
 
 .shelf-head { display: flex; align-items: baseline; justify-content: space-between; margin: 20px 0 16px; }
 .shelf-head h2 { font-size: 24px; font-weight: 700; margin: 0; letter-spacing: -.4px; }

@@ -172,10 +172,10 @@ class LibraryStore(
         persist()
     }
 
-    suspend fun refreshAlbums() {
+    suspend fun refreshAlbums(sortAdded: Boolean = false) {
         val api = api ?: return
         val at = generation
-        val al = attempt { api.albumsProgressively { items, _, _ ->
+        val al = attempt { api.albumsProgressively(sortAdded = sortAdded) { items, _, _ ->
             if (at == generation) mutable.update { it.copy(albums = mergeCatalog(it.albums, items) { row -> row.id }) }
         } } ?: return
         if (at != generation) return
@@ -183,10 +183,10 @@ class LibraryStore(
         persist()
     }
 
-    suspend fun refreshArtists() {
+    suspend fun refreshArtists(sortRecent: Boolean = false) {
         val api = api ?: return
         val at = generation
-        val ar = attempt { api.artistsProgressively { items, _, _ ->
+        val ar = attempt { api.artistsProgressively(sortRecent = sortRecent) { items, _, _ ->
             if (at == generation) mutable.update { it.copy(artists = mergeCatalog(it.artists, items) { row -> row.id }) }
         } } ?: return
         if (at != generation) return
