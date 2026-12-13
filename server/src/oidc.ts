@@ -36,7 +36,10 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
   let loadedAt = 0;
   const health: OidcHealth = { ready: false, checkedAt: null };
   const redirectUri = config.publicUrl ? `${config.publicUrl}/auth/oidc/callback` : '';
-  const browserCookieName = redirectUri.startsWith('https:') ? '__Host-slopify_oidc' : 'slopify_oidc';
+  // A browser may open the login from HTTP (for example a LAN address) and
+  // return to the HTTPS PUBLIC_URL. The __Host- prefix is rejected when the
+  // start response is HTTP, so use the normal cookie name with Secure/HttpOnly.
+  const browserCookieName = 'slopify_oidc';
   const safeFetch: oidc.CustomFetch = async (input, init) => {
     const url = new URL(input);
     if (url.protocol !== 'https:' && !(config.oidc.allowHttp && url.protocol === 'http:' && ['localhost', '127.0.0.1', '::1'].includes(url.hostname))) throw new Error('OIDC endpoints must use HTTPS');

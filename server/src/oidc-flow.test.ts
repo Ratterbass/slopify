@@ -133,6 +133,12 @@ describe('OIDC authorization code flow', () => {
     expect(JSON.parse(failure.details).reason).toBe('browser_cookie_mismatch');
   });
 
+  it('uses a normal browser cookie name for OIDC callbacks', async () => {
+    const start = await app.inject({ url: '/auth/oidc/start' });
+    expect(String(start.headers['set-cookie'])).toContain('slopify_oidc=');
+    expect(String(start.headers['set-cookie'])).not.toContain('__Host-');
+  });
+
   it('rejects nonce mismatch and a bad signature without provisioning a user', async () => {
     const attempt = async (overrides: Record<string, unknown>, corrupt: boolean) => {
       tokenClaimOverrides = overrides; corruptSignature = corrupt;
