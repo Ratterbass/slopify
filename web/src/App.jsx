@@ -572,8 +572,10 @@ export default function App() {
       const client = new Slopify(saved);
       setJf(client);
       // Paint instantly from the last run's data; the fetch below refreshes it.
-      const alb = client.persisted('albums'); if (alb) setAlbums(alb);
-      const art = client.persisted('artists'); if (art) setArtists(art);
+      // The old catalog cache was capped at 500 rows. Keep it as a quick
+      // first paint, but only treat the versioned complete cache as fresh.
+      const alb = client.persisted('albumsCatalog') || client.persisted('albums'); if (alb) setAlbums(alb);
+      const art = client.persisted('artistsCatalog') || client.persisted('artists'); if (art) setArtists(art);
       const pls = client.persisted('playlists'); if (pls) setPlaylists(pls);
       const sal = client.persisted('savedAlbums'); if (sal) setSavedAlbums(sal);
       const lk = client.persisted('liked'); if (Array.isArray(lk)) likedCacheRef.current = new Map(lk.map((t) => [t.Id, t]));
@@ -647,18 +649,18 @@ export default function App() {
   // playlists are what "Your Library" shows.
   useEffect(() => {
     if (!jf) return;
-    // The album and artist lists cost Jellyfin 7 s and 2.4 s of a saturated
-    // core tonight, per app launch, per device. The persisted copies are used
-    // for 6 h; a library change (relay ping) or a stale copy refetches.
-    const fresh = (key) => { const at = Number(jf.persisted(`${key}At`) || 0); return Date.now() - at < 6 * 3600 * 1000 && Array.isArray(jf.persisted(key)); };
+    // Keep complete catalogs for 6 h. The legacy `albums`/`artists` cache was
+    // fetched with a 500-row cap, so it is only suitable for a temporary paint.
+    const fresh = (key) => { const cacheKey = `${key}Catalog`; const at = Number(jf.persisted(`${cacheKey}At`) || 0); return Date.now() - at < 6 * 3600 * 1000 && Array.isArray(jf.persisted(cacheKey)); };
     // An answer landing after a sign-out (or for a previous account) is dropped.
     let alive = true;
     const ok = (f) => (v) => { if (alive) f(v); };
-    if (fresh('albums')) setLibLoading(false);
-    else jf.albums({ limit: 500 }).then(ok((a) => { setAlbums(a.items); jf._persist('albums', a.items); jf._persist('albumsAt', Date.now()); }))
+    if (fresh('albums')) { setAlbums(jf.persisted('albumsCatalog')); setLibLoading(false); }
+    else jf.albums().then(ok((a) => { setAlbums(a.items); jf._persist('albumsCatalog', a.items); jf._persist('albumsCatalogAt', Date.now()); }))
       .catch((e) => { if (alive && String(e).includes('401')) { clearSession(); setJf(null); } })
       .finally(() => { if (alive) setLibLoading(false); });
-    if (!fresh('artists')) jf.artists({ limit: 500 }).then(ok((r) => { setArtists(r.items); jf._persist('artists', r.items); jf._persist('artistsAt', Date.now()); })).catch(() => {});
+    if (fresh('artists')) setArtists(jf.persisted('artistsCatalog'));
+    else jf.artists().then(ok((r) => { setArtists(r.items); jf._persist('artistsCatalog', r.items); jf._persist('artistsCatalogAt', Date.now()); })).catch(() => {});
     const loadPlaylists = () => jf.playlists().then(ok((p) => { setPlaylists(p.items); jf._persist('playlists', p.items); })).catch(() => {});
     const loadSaved = () => jf.favoriteAlbums().then(ok((a) => { setSavedAlbums(a.items); jf._persist('savedAlbums', a.items); })).catch(() => {});
     const loadFollowed = () => jf.followedArtists().then(ok((a) => setFollowedArtists(a.items))).catch(() => {});
@@ -748,7 +750,7 @@ export default function App() {
           applyTheme(next.theme); applyPlayback(next); jf._persist('prefs', next);
           return next;
         });
-        if (p._libraryChanged && p._libraryChanged !== relayLibraryPing.current) { relayLibraryPing.current = p._libraryChanged; refreshPlaylists(); jf._persist('albumsAt', 0); jf._persist('artistsAt', 0); }
+        if (p._libraryChanged && p._libraryChanged !== relayLibraryPing.current) { relayLibraryPing.current = p._libraryChanged; refreshPlaylists(); jf._persist('albumsCatalogAt', 0); jf._persist('artistsCatalogAt', 0); }
       },
       // Another client liked / unliked: keep the timestamp map and the hearts in step.
       onLike: ({ itemId, liked, at }) => { likesSet(itemId, liked, at); },

@@ -50,6 +50,32 @@ function Card({ title, subtitle, image, round, onOpen, onPlay }) {
   );
 }
 
+function catalogLetter(name) {
+  const first = Array.from(String(name || '').trim())[0] || '#';
+  const ascii = first.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleUpperCase();
+  return /^[A-Z]$/.test(ascii) ? ascii : (/^\p{L}$/u.test(first) ? first.toLocaleUpperCase() : '#');
+}
+
+function catalogLetterId(letter) { return `catalog-letter-${encodeURIComponent(letter)}`; }
+
+function AlphabeticalIndex({ letters, present, onJump }) {
+  const jumpFromPoint = (event) => {
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('[data-alpha-letter]');
+    const letter = target?.getAttribute('data-alpha-letter');
+    if (letter && present.has(letter)) onJump(letter);
+  };
+  return (
+    <nav className="catalog-alpha-index" aria-label={t('Alphabetical navigation')}
+      onPointerDown={(event) => { if (event.pointerType === 'touch') { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); } jumpFromPoint(event); }}
+      onPointerMove={(event) => { if (event.buttons || event.pointerType === 'touch') jumpFromPoint(event); }}>
+      {letters.map((letter) => (
+        <button key={letter} type="button" data-alpha-letter={letter} disabled={!present.has(letter)}
+          aria-label={t('Jump to {letter}', { letter })} onClick={() => onJump(letter)}>{letter}</button>
+      ))}
+    </nav>
+  );
+}
+
 function Shelf({ title, items, jf, round, onOpen, onPlay, onSeeAll, subtitle }) {
   if (!items.length) return null;
   return (
@@ -1922,6 +1948,13 @@ export default function Library({
     const items = topList
       ? (topRanking || jf.persisted('home.topArtists') || []).map((a) => ({ ...a, Type: 'MusicArtist' }))
       : sortCatalogItems(catalogLikedOnly ? likedItems : catalogItems, catalogKind, catalogSort, albums);
+    const showAlphaIndex = !topList && catalogSort === 'alpha' && items.length > 0;
+    const itemLetters = items.map((item) => catalogLetter(item.Name));
+    const presentLetters = new Set(itemLetters);
+    const alphaLetters = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', ...[...presentLetters].filter((letter) => letter !== '#' && !/^[A-Z]$/.test(letter)).sort((a, b) => a.localeCompare(b))];
+    const firstItemByLetter = new Map();
+    items.forEach((item, index) => { if (!firstItemByLetter.has(itemLetters[index])) firstItemByLetter.set(itemLetters[index], index); });
+    const jumpToLetter = (letter) => document.getElementById(catalogLetterId(letter))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const setSort = (value) => {
       setCatalogSort(value);
       try { localStorage.setItem('slopify.catalogSort', value); } catch { /* private browsing */ }
@@ -1936,7 +1969,7 @@ export default function Library({
         <div className="contentbar">
           <FilterPills where={seeAll} setSeeAll={setSeeAll} goHome={() => onView('home')} />
         </div>
-        <div className="pad">
+        <div className={`pad${showAlphaIndex ? ' has-alpha-index' : ''}`}>
           <div className="catalog-heading">
             <h2>{topList ? t('Your top artists') : seeAll === 'artists' ? t('Artists') : t('Albums')}</h2>
             {!topList && <div className="catalog-controls">
@@ -1951,13 +1984,20 @@ export default function Library({
           </div>
           {!topList && catalogLikedOnly && items.length === 0 && <p className="placeholder-note">{t('No liked items yet')}</p>}
           <div className="grid">
-            {items.map((it) => (
-              <Card key={it.Id} title={it.Name} subtitle={artistList ? t('Artist') : it.AlbumArtist}
-                image={jf.imageUrl(it.Id, { maxHeight: 320 })} round={artistList}
-                onOpen={() => open(it)} onPlay={() => playItem(it)} />
-            ))}
+            {items.map((it, index) => {
+              const letter = itemLetters[index];
+              const isLetterStart = firstItemByLetter.get(letter) === index;
+              return (
+                <div className="catalog-grid-entry" key={it.Id} id={showAlphaIndex && isLetterStart ? catalogLetterId(letter) : undefined}>
+                  <Card title={it.Name} subtitle={artistList ? t('Artist') : it.AlbumArtist}
+                    image={jf.imageUrl(it.Id, { maxHeight: 320 })} round={artistList}
+                    onOpen={() => open(it)} onPlay={() => playItem(it)} />
+                </div>
+              );
+            })}
           </div>
         </div>
+        {showAlphaIndex && <AlphabeticalIndex letters={alphaLetters} present={presentLetters} onJump={jumpToLetter} />}
       </div>
     );
   }

@@ -246,6 +246,7 @@ input, textarea, select { font-family: inherit; }
 .pill.on { background: var(--fg); color: var(--on-fg); }
 
 .pad { padding: 8px 24px 32px; }
+.pad.has-alpha-index { padding-right: 48px; }
 
 .catalog-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; }
 .catalog-heading h2 { margin: 0; font-size: 24px; }
@@ -260,6 +261,22 @@ input, textarea, select { font-family: inherit; }
 .shelf-head button:hover { text-decoration: underline; color: var(--fg); }
 
 .grid { display: grid; gap: 4px; grid-template-columns: repeat(auto-fill, 190px); }
+.catalog-grid-entry { min-width: 0; scroll-margin-top: 84px; }
+.catalog-grid-entry > .card { width: 100%; }
+.catalog-alpha-index {
+  position: fixed; z-index: 25; right: max(3px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%);
+  display: flex; flex-direction: column; max-height: min(82dvh, 700px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 2px 3px; border-radius: 12px; background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  box-shadow: 0 2px 12px #0005; touch-action: none; scrollbar-width: none;
+}
+.catalog-alpha-index::-webkit-scrollbar { display: none; }
+.catalog-alpha-index button {
+  width: 25px; min-height: 23px; flex: 1 0 23px; padding: 0; border: 0; border-bottom: 1px solid var(--tint-press);
+  color: var(--fg); background: transparent; font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer;
+}
+.catalog-alpha-index button:last-child { border-bottom: 0; }
+.catalog-alpha-index button:disabled { color: var(--fg-dim); opacity: .38; cursor: default; }
+.catalog-alpha-index button:not(:disabled):hover, .catalog-alpha-index button:not(:disabled):focus-visible { color: var(--accent); background: var(--tint); outline: none; }
 .shelf { display: grid; gap: 4px; grid-auto-flow: column; grid-auto-columns: 190px; overflow-x: auto; overflow-y: hidden; min-height: 290px; scroll-snap-type: x proximity; padding-bottom: 6px; scrollbar-width: thin; scrollbar-color: #4d4d4d transparent; }
 .shelf > * { scroll-snap-align: start; }
 .shelf::-webkit-scrollbar { height: 8px; }
