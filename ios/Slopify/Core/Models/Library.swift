@@ -104,6 +104,13 @@ struct UpcomingConcert: Codable, Hashable, Identifiable, Sendable {
 struct UpcomingConcerts: Codable, Sendable {
     var items: [UpcomingConcert] = []; var total: Int = 0; var locationRequired: Bool = false; var lastUpdated: Int64?
 }
+struct ArtistTourPreferences: Codable, Sendable {
+    var enabled = true; var countryCode: String?; var city: String?; var latitude: Double?; var longitude: Double?
+    var worldwide = false; var radiusKm = 100; var includeFollows = true; var includeLikedTracks = true
+    var includeLikedAlbums = true; var includeFeatured = false
+}
+struct TrackedTourArtist: Codable, Hashable, Identifiable, Sendable { var id: String; var name: String; var mbid: String? }
+struct TrackedTourArtists: Codable, Sendable { var items: [TrackedTourArtist] = []; var muted: [String] = [] }
 
 struct ArtistDetail: Codable, Hashable, Sendable {
     var artist: Artist

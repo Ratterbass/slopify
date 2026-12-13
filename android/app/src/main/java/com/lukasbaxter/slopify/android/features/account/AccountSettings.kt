@@ -121,6 +121,8 @@ internal fun AccountSettingsScreen() {
             nav.push(Route.Scrobbling)
         }
 
+        AccountConcertSettings()
+
         AccountSettingsHeading(L("Language"))
         AccountSettingsRow(L("Language"), AccountSettingsLogic.languageLabel(languagePick)) {
             val all = listOf("" to L("Automatic")) + Localizer.languages

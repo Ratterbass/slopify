@@ -127,6 +127,14 @@ data class Artist(
     val items: List<UpcomingConcert> = emptyList(), val total: Int = 0,
     val locationRequired: Boolean = false, val lastUpdated: Long? = null,
 )
+@Serializable data class ArtistTourPreferences(
+    val enabled: Boolean = true, val countryCode: String? = null, val city: String? = null,
+    val latitude: Double? = null, val longitude: Double? = null, val worldwide: Boolean = false,
+    val radiusKm: Int = 100, val includeFollows: Boolean = true, val includeLikedTracks: Boolean = true,
+    val includeLikedAlbums: Boolean = true, val includeFeatured: Boolean = false,
+)
+@Serializable data class TrackedTourArtist(val id: String, val name: String, val mbid: String? = null)
+@Serializable data class TrackedTourArtists(val items: List<TrackedTourArtist> = emptyList(), val muted: List<String> = emptyList())
 
 @Serializable(with = ArtistDetailSerializer::class)
 data class ArtistDetail(

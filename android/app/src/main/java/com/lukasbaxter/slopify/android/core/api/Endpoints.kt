@@ -9,6 +9,8 @@ import com.lukasbaxter.slopify.android.core.model.ArtistDetail
 import com.lukasbaxter.slopify.android.core.model.ArtistProfile
 import com.lukasbaxter.slopify.android.core.model.ArtistTours
 import com.lukasbaxter.slopify.android.core.model.UpcomingConcerts
+import com.lukasbaxter.slopify.android.core.model.ArtistTourPreferences
+import com.lukasbaxter.slopify.android.core.model.TrackedTourArtists
 import com.lukasbaxter.slopify.android.core.model.BrowseTile
 import com.lukasbaxter.slopify.android.core.model.Created
 import com.lukasbaxter.slopify.android.core.model.DailyMixSummaries
@@ -162,6 +164,10 @@ suspend fun ApiClient.artist(id: String): ArtistDetail = get("api/artists/$id")
 suspend fun ApiClient.artistProfile(id: String): ArtistProfile = get("api/artists/$id/profile", timeout = 8.0)
 suspend fun ApiClient.artistTours(id: String): ArtistTours = get("api/artists/$id/tours", timeout = 8.0)
 suspend fun ApiClient.upcomingConcerts(): UpcomingConcerts = get("api/me/tours/upcoming", mapOf("limit" to "16"), timeout = 8.0)
+suspend fun ApiClient.artistTourPreferences(): ArtistTourPreferences = get("api/me/tours/settings", timeout = 8.0)
+suspend fun ApiClient.saveArtistTourPreferences(settings: ArtistTourPreferences): ArtistTourPreferences = call("PUT", "api/me/tours/settings", SlopifyJson.encodeToJsonElement(ArtistTourPreferences.serializer(), settings), timeout = 8.0)
+suspend fun ApiClient.trackedTourArtists(): TrackedTourArtists = get("api/me/tours/tracked-artists", timeout = 8.0)
+suspend fun ApiClient.setTourArtistMuted(id: String, muted: Boolean) = send(if (muted) "PUT" else "DELETE", "api/me/tours/mutes/${ApiClient.segment(id)}")
 
 suspend fun ApiClient.artistPopular(id: String): List<String> = get<IdsR>("api/artists/$id/popular", timeout = 15.0).ids
 

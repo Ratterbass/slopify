@@ -107,6 +107,14 @@ extension APIClient {
     func artistProfile(_ id: String) async throws -> ArtistProfile { try await get("api/artists/\(id)/profile", timeout: 8) }
     func artistTours(_ id: String) async throws -> ArtistTours { try await get("api/artists/\(id)/tours", timeout: 8) }
     func upcomingConcerts() async throws -> UpcomingConcerts { try await get("api/me/tours/upcoming", ["limit": "16"], timeout: 8) }
+    func artistTourPreferences() async throws -> ArtistTourPreferences { try await get("api/me/tours/settings", timeout: 8) }
+    func saveArtistTourPreferences(_ settings: ArtistTourPreferences) async throws -> ArtistTourPreferences {
+        try await request("PUT", "api/me/tours/settings", query: [:], body: settings, timeout: 8)
+    }
+    func trackedTourArtists() async throws -> TrackedTourArtists { try await get("api/me/tours/tracked-artists", timeout: 8) }
+    func setTourArtistMuted(_ id: String, muted: Bool) async throws {
+        let _: OK = try await request(muted ? "PUT" : "DELETE", "api/me/tours/mutes/\(Self.segment(id))", query: [:], body: Optional<Int>.none, timeout: 8)
+    }
     func artistPopular(_ id: String) async throws -> [String] {
         struct R: Decodable { var ids: [String] }
         return try await (get("api/artists/\(id)/popular", timeout: 15) as R).ids

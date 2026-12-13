@@ -2,8 +2,9 @@
 
 Artist information and tour dates are disabled by default. Server APIs,
 conservative identity matching, an attributed TTL cache and a scheduled refresh
-are implemented. Artist profile, per-user tour and concert screens are still
-being completed. Providers run only on the server; clients do not call them.
+are implemented. Web and Android/iOS clients show artist profiles, tour dates,
+and the per-user upcoming-concert feed. Providers run only on the server;
+clients do not call them.
 
 ## Provider setup
 
@@ -111,8 +112,13 @@ Ticketmaster is the first generally usable event source after an admin supplies
 its key. Upcoming events are aggregated only for artists followed or liked by
 the current user; per-user country/city or rounded coordinates, radius, and
 mutes are applied server-side. The location settings are private and are not
-included in logs or admin status. Artist profile and concert web/native views,
-Geocoding and native-app surfaces remain in progress.
+included in logs or admin status. Native Settings › Concerts lets users set a
+city or country, opt into worldwide events, choose followed/liked artist
+sources, and mute individual artists. The city or country is sent only to
+Slopify's own server and filtered there. Native detail/home pages use cached
+data and do not refresh it while offline; the home concert shelf is hidden
+offline because it is a server-filtered feed. Geocoding and richer native
+stale/error refresh states remain future work.
 Bandsintown use is limited to written permission and is not assumed to be
 available for personal instances. Songkick does not currently expose an
 actionable public API key request flow. Setlist.fm is for historical setlists,

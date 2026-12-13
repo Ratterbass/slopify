@@ -64,6 +64,8 @@ struct SettingsView: View {
                 nav.push(.scrobbling)
             }
 
+            ArtistTourSettingsSection(api: account.api, userId: account.user?.id)
+
             AccountSettingsHeading(L("Language"))
             AccountSettingsRow(title: L("Language"), subtitle: AccountSettingsLogic.languageLabel(pick: languagePick)) {
                 sheet = languageSheet()
@@ -174,6 +176,64 @@ struct SettingsView: View {
         Localizer.shared.setUserPick(code)
         languagePick = code
         save(["language": .string(code)])
+    }
+}
+
+private struct ArtistTourSettingsSection: View {
+    let api: APIClient
+    let userId: String?
+    @Environment(\.theme) private var theme
+    @State private var settings = ArtistTourPreferences()
+    @State private var city = ""
+    @State private var country = ""
+    @State private var tracked = TrackedTourArtists()
+    @State private var saving = false
+
+    var body: some View {
+        AccountSettingsHeading(L("Concerts")).task(id: userId) { await load() }
+        Text(L("Choose a city or country to see dates for artists you follow or have liked. Your location stays private to your account."))
+            .font(.caption).foregroundStyle(theme.fgSub).padding(.horizontal, Spacing.gutter)
+        TextField(L("City"), text: $city).textFieldStyle(.roundedBorder).padding(.horizontal, Spacing.gutter)
+        TextField(L("Country code (for example DE)"), text: $country).textInputAutocapitalization(.characters).textFieldStyle(.roundedBorder).padding(.horizontal, Spacing.gutter)
+        Toggle(L("Show events worldwide"), isOn: $settings.worldwide).padding(.horizontal, Spacing.gutter)
+        Toggle(L("Include artists I follow"), isOn: $settings.includeFollows).padding(.horizontal, Spacing.gutter)
+        Toggle(L("Include artists from liked tracks"), isOn: $settings.includeLikedTracks).padding(.horizontal, Spacing.gutter)
+        Toggle(L("Include artists from liked albums"), isOn: $settings.includeLikedAlbums).padding(.horizontal, Spacing.gutter)
+        AccountSettingsRow(title: saving ? L("Saving…") : L("Save concert settings"), subtitle: L("Used for your Upcoming concerts shelf"), chevron: false) { save() }
+        if !tracked.items.isEmpty {
+            Text(L("Hidden artists")).font(.subheadline).foregroundStyle(theme.fgSub).padding(.leading, Spacing.gutter).padding(.top, 12)
+            ForEach(tracked.items) { artist in
+                let muted = tracked.muted.contains(artist.id)
+                AccountSettingsRow(title: artist.name, subtitle: muted ? L("Muted · tap to show concerts") : L("Tap to hide concerts"), chevron: false) {
+                    Task {
+                        do {
+                            try await api.setTourArtistMuted(artist.id, muted: !muted)
+                            if muted { tracked.muted.removeAll { $0 == artist.id } } else { tracked.muted.append(artist.id) }
+                        } catch { ToastCenter.shared.show(L("Could not update artist")) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func load() async {
+        guard userId != nil else { return }
+        async let prefs = try? api.artistTourPreferences()
+        async let artists = try? api.trackedTourArtists()
+        if let prefs = await prefs { settings = prefs; city = prefs.city ?? ""; country = prefs.countryCode ?? "" }
+        if let artists = await artists { tracked = artists }
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        settings.city = city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : city.trimmingCharacters(in: .whitespacesAndNewlines)
+        settings.countryCode = country.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : country.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        Task {
+            defer { saving = false }
+            do { settings = try await api.saveArtistTourPreferences(settings); ToastCenter.shared.show(L("Concert settings saved")) }
+            catch { ToastCenter.shared.show(L("Could not save settings")) }
+        }
     }
 }
 
