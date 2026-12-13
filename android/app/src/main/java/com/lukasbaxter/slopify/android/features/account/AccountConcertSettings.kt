@@ -40,22 +40,26 @@ internal fun AccountConcertSettings() {
     var tracked by remember { mutableStateOf(TrackedTourArtists()) }
     var city by remember { mutableStateOf("") }
     var country by remember { mutableStateOf("") }
+    var radius by remember { mutableStateOf("100") }
     LaunchedEffect(app.account.user.value?.id) {
         settings = runCatching { app.account.api.artistTourPreferences() }.getOrDefault(ArtistTourPreferences())
-        city = settings.city.orEmpty(); country = settings.countryCode.orEmpty()
+        city = settings.city.orEmpty(); country = settings.countryCode.orEmpty(); radius = settings.radiusKm.toString()
         tracked = runCatching { app.account.api.trackedTourArtists() }.getOrDefault(TrackedTourArtists())
     }
     AccountSettingsHeading(L("Concerts"))
     Text(L("Choose a city or country to see dates for artists you follow or have liked. Your location stays private to your account."), fontSize = 12.sp, color = theme.fgSub, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     OutlinedTextField(city, { city = it }, label = { Text(L("City")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
     OutlinedTextField(country, { country = it.take(2).uppercase() }, label = { Text(L("Country code (for example DE)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+    TourSwitch(L("Show upcoming concerts"), settings.enabled) { settings = settings.copy(enabled = it) }
     TourSwitch(L("Show events worldwide"), settings.worldwide) { settings = settings.copy(worldwide = it) }
+    if (!settings.worldwide) OutlinedTextField(radius, { radius = it.filter(Char::isDigit).take(4) }, label = { Text(L("Radius (km)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
     TourSwitch(L("Include artists I follow"), settings.includeFollows) { settings = settings.copy(includeFollows = it) }
     TourSwitch(L("Include artists from liked tracks"), settings.includeLikedTracks) { settings = settings.copy(includeLikedTracks = it) }
     TourSwitch(L("Include artists from liked albums"), settings.includeLikedAlbums) { settings = settings.copy(includeLikedAlbums = it) }
+    TourSwitch(L("Include featured artists"), settings.includeFeatured) { settings = settings.copy(includeFeatured = it) }
     AccountSettingsRow(L("Save concert settings"), L("Used for your Upcoming concerts shelf"), chevron = false) {
         scope.launch {
-            runCatching { app.account.api.saveArtistTourPreferences(settings.copy(city = city.trim().ifEmpty { null }, countryCode = country.trim().ifEmpty { null })) }
+            runCatching { app.account.api.saveArtistTourPreferences(settings.copy(city = city.trim().ifEmpty { null }, countryCode = country.trim().ifEmpty { null }, radiusKm = radius.toIntOrNull() ?: settings.radiusKm)) }
                 .onSuccess { settings = it; ToastCenter.shared.show(L("Concert settings saved")) }
                 .onFailure { ToastCenter.shared.show(L("Could not save settings: {error}", "error" to (it.message ?: ""))) }
         }

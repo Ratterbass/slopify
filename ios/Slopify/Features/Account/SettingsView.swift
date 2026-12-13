@@ -186,6 +186,7 @@ private struct ArtistTourSettingsSection: View {
     @State private var settings = ArtistTourPreferences()
     @State private var city = ""
     @State private var country = ""
+    @State private var radius = "100"
     @State private var tracked = TrackedTourArtists()
     @State private var saving = false
 
@@ -195,10 +196,13 @@ private struct ArtistTourSettingsSection: View {
             .font(.caption).foregroundStyle(theme.fgSub).padding(.horizontal, Spacing.gutter)
         TextField(L("City"), text: $city).textFieldStyle(.roundedBorder).padding(.horizontal, Spacing.gutter)
         TextField(L("Country code (for example DE)"), text: $country).textInputAutocapitalization(.characters).textFieldStyle(.roundedBorder).padding(.horizontal, Spacing.gutter)
+        Toggle(L("Show upcoming concerts"), isOn: $settings.enabled).padding(.horizontal, Spacing.gutter)
         Toggle(L("Show events worldwide"), isOn: $settings.worldwide).padding(.horizontal, Spacing.gutter)
+        if !settings.worldwide { TextField(L("Radius (km)"), text: $radius).keyboardType(.numberPad).textFieldStyle(.roundedBorder).padding(.horizontal, Spacing.gutter) }
         Toggle(L("Include artists I follow"), isOn: $settings.includeFollows).padding(.horizontal, Spacing.gutter)
         Toggle(L("Include artists from liked tracks"), isOn: $settings.includeLikedTracks).padding(.horizontal, Spacing.gutter)
         Toggle(L("Include artists from liked albums"), isOn: $settings.includeLikedAlbums).padding(.horizontal, Spacing.gutter)
+        Toggle(L("Include featured artists"), isOn: $settings.includeFeatured).padding(.horizontal, Spacing.gutter)
         AccountSettingsRow(title: saving ? L("Saving…") : L("Save concert settings"), subtitle: L("Used for your Upcoming concerts shelf"), chevron: false) { save() }
         if !tracked.items.isEmpty {
             Text(L("Hidden artists")).font(.subheadline).foregroundStyle(theme.fgSub).padding(.leading, Spacing.gutter).padding(.top, 12)
@@ -220,7 +224,7 @@ private struct ArtistTourSettingsSection: View {
         guard userId != nil else { return }
         async let prefs = try? api.artistTourPreferences()
         async let artists = try? api.trackedTourArtists()
-        if let prefs = await prefs { settings = prefs; city = prefs.city ?? ""; country = prefs.countryCode ?? "" }
+        if let prefs = await prefs { settings = prefs; city = prefs.city ?? ""; country = prefs.countryCode ?? ""; radius = String(prefs.radiusKm) }
         if let artists = await artists { tracked = artists }
     }
 
@@ -229,6 +233,7 @@ private struct ArtistTourSettingsSection: View {
         saving = true
         settings.city = city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : city.trimmingCharacters(in: .whitespacesAndNewlines)
         settings.countryCode = country.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : country.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        settings.radiusKm = min(1000, max(5, Int(radius) ?? settings.radiusKm))
         Task {
             defer { saving = false }
             do { settings = try await api.saveArtistTourPreferences(settings); ToastCenter.shared.show(L("Concert settings saved")) }
