@@ -205,13 +205,6 @@ internal class SignInModel(private val backend: SignInBackend, private val store
         finally { set { copy(busy = false) } }
     }
 
-    suspend fun accessLoginCompleted() {
-        if (flow.value.base == null) return
-        backend.cloudflareAccessCompleted()
-        set { copy(cloudflareAccessRequired = false, loginError = null) }
-        enter()
-    }
-
     // Invite
 
     /** True when `url` was an invite link (the caller then consumes it). */

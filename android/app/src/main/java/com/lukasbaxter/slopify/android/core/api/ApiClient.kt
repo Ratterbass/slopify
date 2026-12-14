@@ -43,9 +43,6 @@ class ApiClient(
     val http: OkHttpClient = defaultHttp(),
     /** Cloudflare Access Managed OAuth credential; independent of the Slopify account token. */
     @Volatile var accessToken: String? = null,
-    /** In-memory Cloudflare browser session, restricted to [accessCookieOrigin]. */
-    @Volatile var accessCookieHeader: String? = null,
-    @Volatile var accessCookieOrigin: String? = null,
     @Volatile var proxyHeaders: Map<String, String> = emptyMap(),
     @Volatile var proxyHeaderOrigin: String? = null,
 ) {
@@ -121,9 +118,8 @@ class ApiClient(
         val initialUrl = builder.build().url.toString()
         val accessHeaders = proxyHeadersFor(initialUrl)
         accessHeaders.forEach { (name, value) -> builder.header(name, value) }
-        val cookieMode = accessHeaders.containsKey("Cookie")
-        if (!cookieMode) accessToken?.let { builder.header("Authorization", "Bearer $it") }
-        token?.let { if (accessToken == null && !cookieMode) builder.header("Authorization", "Bearer $it") else builder.header("X-Slopify-Token", it) }
+        accessToken?.let { builder.header("Authorization", "Bearer $it") }
+        token?.let { if (accessToken == null) builder.header("Authorization", "Bearer $it") else builder.header("X-Slopify-Token", it) }
         builder.header("Accept", "application/json")
         val req = builder.build()
         val client = if (timeout == null) http else {
@@ -133,10 +129,17 @@ class ApiClient(
         val (status, message, data, accessChallenge) = try {
             client.newCall(req).awaitUse { r ->
                 val finalUrl = r.request.url
+                val responseType = r.header("Content-Type").orEmpty().lowercase()
+                val responseBody = r.body?.string() ?: ""
                 val redirectedToAccess = finalUrl.encodedPath.contains("/cdn-cgi/access/login", ignoreCase = true) ||
                     (finalUrl.host.endsWith(".cloudflareaccess.com") && finalUrl.encodedPath.contains("/cdn-cgi/access/", ignoreCase = true))
-                val challenge = r.header("WWW-Authenticate").orEmpty().lowercase().contains("resource_metadata") || redirectedToAccess
-                listOf(r.code, r.message, r.body?.string() ?: "", challenge)
+                // Cloudflare Access can serve its login document as HTTP 200 on mobile
+                // networks. Treat a Cloudflare HTML response as an Access gate before trying
+                // to decode it as Slopify JSON.
+                val cloudflareHtml = responseType.contains("text/html") &&
+                    (r.header("cf-ray") != null || responseBody.contains("/cdn-cgi/access/", ignoreCase = true))
+                val challenge = r.header("WWW-Authenticate").orEmpty().lowercase().contains("resource_metadata") || redirectedToAccess || cloudflareHtml
+                listOf(r.code, r.message, responseBody, challenge)
             }.let { list -> Quad(list[0] as Int, list[1] as String, list[2] as String, list[3] as Boolean) }
         } catch (e: IOException) {
             // Like the web, a timeout alone says nothing about the link (a slow server).
@@ -145,7 +148,7 @@ class ApiClient(
         }
         onReachability?.invoke(true)
         if (accessChallenge) {
-            if (!cookieMode && allowAccessRefresh && refreshAccess?.invoke() == true) return perform(builder, strategy, timeout, allowAccessRefresh = false)
+            if (allowAccessRefresh && refreshAccess?.invoke() == true) return perform(builder, strategy, timeout, allowAccessRefresh = false)
             onAccessRequired?.invoke(); throw ApiError.AccessRequired()
         }
         if (status !in 200..299) {
@@ -175,10 +178,6 @@ class ApiClient(
             }
             normalized.toHttpUrl().newBuilder().encodedPath("/").query(null).fragment(null).build().toString().trimEnd('/')
         }.getOrNull()
-        if (!requestOrigin.isNullOrBlank() && requestOrigin.equals(accessCookieOrigin?.trimEnd('/'), ignoreCase = true) && !accessCookieHeader.isNullOrBlank()) {
-            // Strict Service Auth mode ignores cookies, so never send both auth methods.
-            return mapOf("Cookie" to accessCookieHeader.orEmpty())
-        }
         return if (!requestOrigin.isNullOrBlank() && requestOrigin.equals(proxyHeaderOrigin?.trimEnd('/'), ignoreCase = true)) proxyHeaders else emptyMap()
     }
 

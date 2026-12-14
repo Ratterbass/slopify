@@ -109,6 +109,17 @@ class ApiClientCallTest {
         }
     }
 
+    @Test fun cloudflareHtmlWithHttp200MeansAccessRequiredAndReachable() = runTest {
+        StubServer().use { s ->
+            s.accessHtmlResponses += "/api/healthz"
+            val api = s.client()
+            var prompt = false
+            api.onAccessRequired = { prompt = true }
+            assertTrue(api.healthzOK(2.0))
+            assertTrue("HTTP 200 Cloudflare login HTML must not be decoded as Slopify JSON", prompt)
+        }
+    }
+
     @Test fun accessAndSlopifyCredentialsUseSeparateHeaders() = runTest {
         StubServer().use { s ->
             val api = s.client().apply { accessToken = "cf-oauth" }

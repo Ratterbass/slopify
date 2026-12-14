@@ -140,7 +140,7 @@ internal fun AccountSettingsScreen() {
         AccountSettingsRow(L("Sign in with browser"), L("Authenticate with Cloudflare Access"), chevron = false) {
             account.retryCloudflareAccessLogin()
         }
-        AccountSettingsCaption(L("Cloudflare Access opens in an in-app browser. Service Auth credentials are an optional alternative. PocketID still handles your Slopify login."))
+        AccountSettingsCaption(L("Cloudflare Access opens in your browser. Service Auth credentials are an optional alternative. Pocket ID still handles your Slopify login."))
 
         AccountSettingsHeading(L("Language"))
         AccountSettingsRow(L("Language"), AccountSettingsLogic.languageLabel(languagePick)) {

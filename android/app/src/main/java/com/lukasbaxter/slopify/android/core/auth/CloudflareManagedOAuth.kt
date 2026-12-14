@@ -119,8 +119,11 @@ internal object CloudflareManagedOAuth {
     }
 
     private fun fetchJson(http: OkHttpClient, url: String, body: okhttp3.RequestBody? = null): JSONObject {
-        val request = Request.Builder().url(secureEndpoint(url)).apply { if (body != null) post(body) }.header("Accept", "application/json").build()
+        // Match iOS URLSession's default request headers. Some Access deployments route
+        // based on Accept and return the SPA document when clients force application/json.
+        val request = Request.Builder().url(secureEndpoint(url)).apply { if (body != null) post(body) }.build()
         http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
+            val contentType = response.body?.contentType()?.toString().orEmpty()
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = if (body != null) " Enable Dynamic Client Registration and allow $CALLBACK in this Access app." else " Confirm Managed OAuth is enabled for this Access app."
@@ -128,7 +131,8 @@ internal object CloudflareManagedOAuth {
             }
             return try { JSONObject(text) }
             catch (e: org.json.JSONException) {
-                throw IllegalStateException("Cloudflare returned a non-JSON response (HTTP ${response.code}). Confirm Managed OAuth is enabled and its discovery endpoint is reachable.", e)
+                val endpoint = runCatching { Uri.parse(url).let { "${it.host}${it.encodedPath}" } }.getOrNull() ?: "the OAuth endpoint"
+                throw IllegalStateException("Cloudflare returned a non-JSON response (HTTP ${response.code}, ${contentType.ifBlank { "unknown content type" }}) from $endpoint. Confirm Managed OAuth and Dynamic Client Registration are enabled and these endpoints are reachable without a login-page redirect.", e)
             }
         }
     }

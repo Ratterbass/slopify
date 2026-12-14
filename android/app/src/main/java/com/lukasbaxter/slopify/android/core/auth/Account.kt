@@ -248,30 +248,6 @@ class Account(
         cloudflareAccessPromptSuppressed = true
         cloudflareAccessRequiredFlow.value = false
     }
-    suspend fun acceptCloudflareAccessCookies(cookieHeader: String, base: String): Boolean {
-        val allowed = setOf("CF_Authorization", "CF_Binding", "CF_AppSession", "CF_Session", "CF_Device", "cf_clearance")
-        val filtered = cookieHeader.split(';').map(String::trim).filter { part ->
-            val name = part.substringBefore('=', "")
-            name in allowed && part.contains('=')
-        }.joinToString("; ")
-        if (filtered.isBlank()) throw IllegalStateException("Cloudflare did not provide an Access session cookie for this server.")
-        api.accessCookieOrigin = runCatching { Address.origin(base) }.getOrNull()
-            ?: throw IllegalArgumentException("The configured server address is invalid.")
-        api.accessCookieHeader = filtered
-        val probe = ApiClient(base, http = api.http).apply {
-            accessCookieOrigin = api.accessCookieOrigin
-            accessCookieHeader = filtered
-        }
-        if (runCatching { probe.healthz() }.getOrDefault(false).not()) {
-            api.accessCookieHeader = null; api.accessCookieOrigin = null
-            throw IllegalStateException("Cloudflare sign-in did not unlock the Slopify server. Check that you completed the Access login and try again.")
-        }
-        cloudflareAccessRequiredFlow.value = false
-        cloudflareAccessErrorFlow.value = null
-        cloudflareAccessPromptSuppressed = false
-        onAccessRestored?.invoke()
-        return true
-    }
     fun dismissCloudflareAccessError() { cloudflareAccessErrorFlow.value = null }
     fun retryCloudflareAccessLogin() {
         cloudflareAccessErrorFlow.value = null
@@ -376,7 +352,6 @@ class Account(
 
     private fun clear() {
         store.delete(STORE_KEY)
-        api.accessCookieHeader = null; api.accessCookieOrigin = null
         savedFlow.value = null; userFlow.value = null; prefsFlow.value = emptyMap(); api.token = null
         stateFlow.value = AccountState.SignedOut
     }

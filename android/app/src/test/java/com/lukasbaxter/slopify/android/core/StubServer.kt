@@ -15,6 +15,7 @@ class StubServer : AutoCloseable {
     val answers = LinkedHashMap<String, Pair<Int, String>>()
     val accessChallenges = mutableSetOf<String>()
     val accessRedirects = mutableSetOf<String>()
+    val accessHtmlResponses = mutableSetOf<String>()
 
     init {
         server.dispatcher = object : Dispatcher() {
@@ -28,6 +29,11 @@ class StubServer : AutoCloseable {
                 }
                 if (synchronized(accessRedirects) { accessRedirects.any(path::endsWith) }) {
                     response.setResponseCode(302).setHeader("Location", server.url("/cdn-cgi/access/login/test"))
+                }
+                if (synchronized(accessHtmlResponses) { accessHtmlResponses.any(path::endsWith) }) {
+                    response.setHeader("Content-Type", "text/html; charset=utf-8")
+                        .setHeader("cf-ray", "test-ray")
+                        .setBody("<html>Cloudflare Access</html>")
                 }
                 return response
             }
