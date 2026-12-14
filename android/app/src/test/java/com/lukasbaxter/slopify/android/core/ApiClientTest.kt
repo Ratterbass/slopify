@@ -78,6 +78,16 @@ class ApiClientUrlTest {
 }
 
 class ApiClientCallTest {
+    @Test fun accessAndSlopifyCredentialsUseSeparateHeaders() = runTest {
+        StubServer().use { s ->
+            val api = s.client().apply { accessToken = "cf-oauth" }
+            s.answers["/api/auth/me"] = 200 to """{"id":"u1","name":"User","role":"user"}"""
+            api.me()
+            assertEquals("Bearer cf-oauth", s.seen[0].getHeader("Authorization"))
+            assertEquals("T", s.seen[0].getHeader("X-Slopify-Token"))
+        }
+    }
+
     @Test fun bearerAndGenrePaths() = runTest {
         StubServer().use { s ->
             val api = s.client()

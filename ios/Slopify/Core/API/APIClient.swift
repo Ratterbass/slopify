@@ -7,6 +7,8 @@ import Foundation
 final class APIClient {
     var baseURL: URL
     var token: String?
+    /// Cloudflare Access Managed OAuth credential; independent of the Slopify account token.
+    var accessToken: String?
     /// Called on any 401 (except login): the app signs out.
     var onUnauthorized: (() -> Void)?
     /// Called on 403 "password change required".
@@ -81,7 +83,11 @@ final class APIClient {
 
     func perform<T: Decodable>(_ req: URLRequest) async throws -> T {
         var req = req
-        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let accessToken { req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
+        if let token {
+            req.setValue(token, forHTTPHeaderField: accessToken == nil ? "Authorization" : "X-Slopify-Token")
+            if accessToken == nil { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        }
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let data: Data, resp: URLResponse
         do { (data, resp) = try await session.data(for: req) }

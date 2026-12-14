@@ -24,6 +24,16 @@ beforeAll(async () => {
 afterAll(async () => { await app.close(); });
 
 describe('library API', () => {
+  it('accepts a separate Slopify token when Authorization belongs to an upstream Access proxy', async () => {
+    const r = await app.inject({ method: 'GET', url: '/api/auth/me', headers: {
+      authorization: 'Bearer cloudflare-managed-oauth-token', 'x-slopify-token': tok,
+    } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().name).toBe('admin');
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: {
+      authorization: 'Bearer cloudflare-managed-oauth-token', 'x-slopify-token': 'invalid',
+    } })).statusCode).toBe(401);
+  });
   it('lists albums and artists in one query each', async () => {
     const a = (await get('/api/albums?limit=3')).json(); expect(a.total).toBe(5); expect(a.items.length).toBe(3); expect(a.items[0].cover).toBeTruthy();
     const r = (await get('/api/artists')).json(); expect(r.items.find((x: any) => x.name === 'The Fixture Band').albumCount).toBe(2);

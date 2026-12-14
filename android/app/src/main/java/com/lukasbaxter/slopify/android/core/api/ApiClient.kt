@@ -41,6 +41,8 @@ class ApiClient(
     @Volatile var baseUrl: String,
     @Volatile var token: String? = null,
     val http: OkHttpClient = defaultHttp(),
+    /** Cloudflare Access Managed OAuth credential; independent of the Slopify account token. */
+    @Volatile var accessToken: String? = null,
 ) {
     /** Any 401 (except login): the app signs out. */
     var onUnauthorized: (() -> Unit)? = null
@@ -104,7 +106,8 @@ class ApiClient(
     }
 
     suspend fun <T> perform(builder: Request.Builder, strategy: DeserializationStrategy<T>, timeout: Double?): T {
-        token?.let { builder.header("Authorization", "Bearer $it") }
+        accessToken?.let { builder.header("Authorization", "Bearer $it") }
+        token?.let { if (accessToken == null) builder.header("Authorization", "Bearer $it") else builder.header("X-Slopify-Token", it) }
         builder.header("Accept", "application/json")
         val req = builder.build()
         val client = if (timeout == null) http else {

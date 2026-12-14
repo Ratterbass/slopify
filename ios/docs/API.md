@@ -118,6 +118,7 @@ out what an id is (§7). Likes use one endpoint for all three (§9).
 ### 3.1 Token transport
 
 - Preferred: `Authorization: Bearer <token>` on every request.
+- Native clients behind an upstream identity proxy that consumes `Authorization` may send the same Slopify account token as `X-Slopify-Token`. When present, it is used for Slopify authentication; existing Bearer clients are unchanged. The proxy must still independently authorize the request.
 - `?token=<token>` query param is honoured **only on GET and HEAD**. This exists for media
   URLs (AVPlayer, image loaders, speakers). A token in the query of POST/PUT/PATCH/DELETE is
   ignored (request is treated as unsigned, 401).

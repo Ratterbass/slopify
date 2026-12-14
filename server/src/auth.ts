@@ -56,6 +56,11 @@ export function userByToken(db: DB, tok: string): User | undefined {
 // send headers). A token in the URL of a POST/PUT/DELETE is never honoured:
 // one copied out of a stream link must not be able to change the password.
 export function tokenFromRequest(req: FastifyRequest): string | null {
+  // Native clients behind Cloudflare Managed OAuth need Authorization for the
+  // Access token. Keep Slopify's account token in this explicit, backwards-
+  // compatible header when both authentication layers are active.
+  const slopify = String(req.headers['x-slopify-token'] || '').trim();
+  if (slopify) return slopify;
   const h = String(req.headers.authorization || '');
   if (h.startsWith('Bearer ')) return h.slice(7);
   if (req.method !== 'GET' && req.method !== 'HEAD') return null;
