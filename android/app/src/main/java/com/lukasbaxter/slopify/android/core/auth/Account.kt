@@ -80,6 +80,7 @@ class Account(
     private val savedFlow = MutableStateFlow<Saved?>(null)
     private val activeBaseFlow = MutableStateFlow<String?>(null)
     private val prefsFlow = MutableStateFlow<Prefs>(emptyMap())
+    private val cloudflareAccessRequiredFlow = MutableStateFlow(false)
 
     val state: StateFlow<AccountState> = stateFlow.asStateFlow()
     val user: StateFlow<User?> = userFlow.asStateFlow()
@@ -88,6 +89,7 @@ class Account(
     val activeBase: StateFlow<String?> = activeBaseFlow.asStateFlow()
     /** Shallow prefs object (API.md §16). Unknown keys are kept. */
     val prefs: StateFlow<Prefs> = prefsFlow.asStateFlow()
+    val cloudflareAccessRequired: StateFlow<Boolean> = cloudflareAccessRequiredFlow.asStateFlow()
 
     val onHome: Boolean get() = savedFlow.value?.home != null && activeBaseFlow.value == savedFlow.value?.home
 
@@ -100,12 +102,17 @@ class Account(
 
     init {
         api.onUnauthorized = { clear() }
+        api.onAccessRequired = { cloudflareAccessRequiredFlow.value = true }
         api.onPasswordChangeRequired = { stateFlow.value = AccountState.PasswordChange }
         store.loadJson(STORE_KEY, Saved.serializer())?.let { s ->
             savedFlow.value = s; userFlow.value = s.user
             api.baseUrl = s.main; api.token = s.token; activeBaseFlow.value = s.main
             stateFlow.value = if (s.user.mustChangePassword == true) AccountState.PasswordChange else AccountState.SignedIn
         }
+        store.loadJson(accessStoreKey(api.baseUrl), CloudflareManagedOAuth.Stored.serializer())?.tokens?.let {
+            api.accessToken = it.accessToken
+        }
+        api.refreshAccess = { refreshCloudflareAccess() }
         api.onReachability = { connectivity.note(it) }
         connectivity.healthCheck = { timeout ->
             activeBaseFlow.value?.let { ApiClient(it, http = api.http).healthzOK(timeout) } ?: false
@@ -146,10 +153,48 @@ class Account(
     suspend fun startOidc(base: String): String {
         val verifier = ByteArray(32).also { SecureRandom().nextBytes(it) }.base64Url()
         val challenge = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.UTF_8)).base64Url()
-        val url = ApiClient(base, http = api.http).startNativeOidc("Slopify · $deviceName", challenge)
+        val url = ApiClient(base, http = api.http, accessToken = api.accessToken).startNativeOidc("Slopify · $deviceName", challenge)
         store.save("oidc.pending", "$base\n$verifier")
         return url
     }
+
+    suspend fun startCloudflareAccess(base: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val started = CloudflareManagedOAuth.start(base, api.http)
+        store.saveJson(accessStoreKey(base), CloudflareManagedOAuth.Stored.serializer(), CloudflareManagedOAuth.Stored(started.pending))
+        started.authorizationUrl
+    }
+
+    fun useCloudflareAccess(base: String) {
+        api.accessToken = store.loadJson(accessStoreKey(base), CloudflareManagedOAuth.Stored.serializer())?.tokens?.accessToken
+    }
+
+    fun dismissCloudflareAccessPrompt() { cloudflareAccessRequiredFlow.value = false }
+
+    suspend fun completeCloudflareAccess(callback: String, base: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val saved = store.loadJson(accessStoreKey(base), CloudflareManagedOAuth.Stored.serializer())
+            ?: throw IllegalStateException("Start Cloudflare Access sign-in again.")
+        val tokens = CloudflareManagedOAuth.complete(callback, saved.pending, api.http)
+        store.saveJson(accessStoreKey(base), CloudflareManagedOAuth.Stored.serializer(), CloudflareManagedOAuth.Stored(saved.pending, tokens))
+        api.accessToken = tokens.accessToken
+        cloudflareAccessRequiredFlow.value = false
+    }
+
+    private suspend fun refreshCloudflareAccess(): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val base = api.baseUrl
+        val key = accessStoreKey(base)
+        val saved = store.loadJson(key, CloudflareManagedOAuth.Stored.serializer()) ?: return@withContext false
+        val refresh = saved.tokens?.refreshToken ?: return@withContext false
+        runCatching {
+            val tokens = CloudflareManagedOAuth.refresh(saved.pending, refresh, api.http).let {
+                if (it.refreshToken == null) it.copy(refreshToken = refresh) else it
+            }
+            store.saveJson(key, CloudflareManagedOAuth.Stored.serializer(), CloudflareManagedOAuth.Stored(saved.pending, tokens))
+            api.accessToken = tokens.accessToken
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun accessStoreKey(base: String): String = "cloudflare.access.${java.net.URI(base).let { "${it.scheme}://${it.authority}" }}"
 
     suspend fun completeOidc(ticket: String, base: String, main: String? = null) {
         val pending = store.load("oidc.pending")?.split('\n', limit = 2)
@@ -163,7 +208,7 @@ class Account(
 
     /** Invite sign-up, then the normal sign-in so the token carries this device's name. */
     suspend fun register(base: String, main: String? = null, invite: String, username: String, password: String) {
-        ApiClient(base, http = api.http).register(invite, username, password)
+        ApiClient(base, http = api.http, accessToken = api.accessToken).register(invite, username, password)
         signIn(base, main, username, password)
     }
 

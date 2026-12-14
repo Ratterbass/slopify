@@ -14,6 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -34,6 +35,7 @@ class ImageLoader(
     /** Bytes to a drawable image; the default decodes with BitmapFactory. Tests swap it. */
     private val decode: (ByteArray) -> ImageBitmap? = { decodeBitmap(it) },
 ) {
+    @Volatile var accessAuthorization: (() -> Pair<String, String?>?)? = null
     val http: OkHttpClient = (base?.newBuilder() ?: OkHttpClient.Builder())
         .apply { if (cacheDir != null && diskBytes > 0) cache(Cache(File(cacheDir, "artwork"), diskBytes)) }
         .callTimeout(30, TimeUnit.SECONDS)
@@ -62,7 +64,13 @@ class ImageLoader(
     /** Raw bytes (for colour sampling without keeping a second decode). */
     suspend fun data(url: String): ByteArray? = withContext(Dispatchers.IO) {
         val req = try {
-            Request.Builder().url(url).header("Accept", "image/webp,image/jpeg").build()
+            Request.Builder().url(url).header("Accept", "image/webp,image/jpeg").apply {
+                val origin = accessAuthorization?.invoke()
+                val target = runCatching { url.toHttpUrl() }.getOrNull()
+                if (origin != null && target?.host == origin.first && !origin.second.isNullOrBlank()) {
+                    header("Authorization", "Bearer ${origin.second}")
+                }
+            }.build()
         } catch (_: IllegalArgumentException) {
             return@withContext null
         }

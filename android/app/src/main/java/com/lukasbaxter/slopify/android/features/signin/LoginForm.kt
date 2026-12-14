@@ -67,6 +67,17 @@ internal fun LoginForm(model: SignInModel) {
             )
         }
         s.loginError?.let { ErrorBanner(it) }
+        if (s.cloudflareAccessRequired) {
+            LoginButton(L("Continue with Cloudflare Access"), enabled = !s.busy) {
+                scope.launch {
+                    model.startCloudflareAccess()?.let { url ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            .onFailure { model.oidcBrowserLaunchFailed() }
+                    }
+                }
+            }
+            Text(L("This server is protected by Cloudflare Access. Authenticate to continue, then sign in to Slopify."), style = TextStyles.marginal, color = theme.fgDim)
+        }
         if (invite && s.passwordLoginEnabled) {
             Text(
                 L("You have been invited. Pick a username and a password (8 characters or more)."),

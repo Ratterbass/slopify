@@ -13,6 +13,8 @@ final class APIClient {
     var onUnauthorized: (() -> Void)?
     /// Access challenge is distinct from an invalid Slopify account token.
     var onAccessRequired: (() -> Void)?
+    /// Return true after refreshing the separate Access credential.
+    var refreshAccess: (() async -> Bool)?
     /// Called on 403 "password change required".
     var onPasswordChangeRequired: (() -> Void)?
     /// true after any server answer, false when the server could not be reached (Connectivity).
@@ -84,6 +86,15 @@ final class APIClient {
     }
 
     func perform<T: Decodable>(_ req: URLRequest) async throws -> T {
+        try await perform(req, allowAccessRefresh: true)
+    }
+
+    func applyAuth(to request: inout URLRequest) {
+        if let accessToken { request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
+        if let token { request.setValue(accessToken == nil ? "Bearer \(token)" : token, forHTTPHeaderField: accessToken == nil ? "Authorization" : "X-Slopify-Token") }
+    }
+
+    private func perform<T: Decodable>(_ req: URLRequest, allowAccessRefresh: Bool) async throws -> T {
         var req = req
         if let accessToken { req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
         if let token {
@@ -103,7 +114,10 @@ final class APIClient {
         guard (200..<300).contains(status) else {
             let msg = (try? decoder.decode(ErrorBody.self, from: data))?.error ?? HTTPURLResponse.localizedString(forStatusCode: status)
             let challenge = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "WWW-Authenticate")?.contains("resource_metadata") == true
-            if status == 401 && challenge { onAccessRequired?(); throw APIError.accessRequired }
+            if status == 401 && challenge {
+                if allowAccessRefresh, let refreshAccess, await refreshAccess() { return try await perform(req, allowAccessRefresh: false) }
+                onAccessRequired?(); throw APIError.accessRequired
+            }
             if status == 401 && !(req.url?.path.hasSuffix("/auth/login") ?? false) { onUnauthorized?(); throw APIError.unauthorized }
             if status == 403 && msg == "password change required" { onPasswordChangeRequired?(); throw APIError.passwordChangeRequired }
             throw APIError.http(status, msg)

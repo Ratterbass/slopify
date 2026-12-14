@@ -40,6 +40,7 @@ extension APIClient: PlayerBackend {
     func imageData(id: String, size: Int) async -> Data? {
         var req = URLRequest(url: imageURL(id: id, size: size))
         req.setValue("image/webp,image/jpeg", forHTTPHeaderField: "Accept")
+        applyAuth(to: &req)
         guard let (data, resp) = try? await session.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { return nil }
         return data
@@ -50,7 +51,8 @@ extension APIClient: PlayerBackend {
     /// then its init segment and first two segments.
     func prewarm(master: URL) async {
         func text(_ u: URL) async -> String? {
-            guard let (d, r) = try? await session.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            var request = URLRequest(url: u); applyAuth(to: &request)
+            guard let (d, r) = try? await session.data(for: request), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             return String(data: d, encoding: .utf8)
         }
         guard let m = await text(master), let first = HLSPlaylist.variants(m).first,
@@ -61,7 +63,7 @@ extension APIClient: PlayerBackend {
             guard let pl = await text(variant) else { return }
             if pl.contains("#EXT-X-ENDLIST") {
                 for seg in HLSPlaylist.segments(pl, count: 2) {
-                    if let u = URL(string: seg, relativeTo: variant) { _ = try? await session.data(from: u) }
+                    if let u = URL(string: seg, relativeTo: variant) { var request = URLRequest(url: u); applyAuth(to: &request); _ = try? await session.data(for: request) }
                 }
                 return
             }

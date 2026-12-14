@@ -13,6 +13,8 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.CoroutineScope
@@ -194,7 +196,17 @@ class Media3AudioEngine(context: Context, private val scope: CoroutineScope) : A
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(45_000)
-        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http))
+        val raw = DefaultDataSource.Factory(context, http)
+        val authorized = ResolvingDataSource.Factory(raw) { spec: DataSpec ->
+            val api = PlaybackBridge.api
+            val access = api?.accessToken
+            val headers = buildMap {
+                if (!access.isNullOrBlank()) put("Authorization", "Bearer $access")
+                if (!api?.token.isNullOrBlank()) put(if (access.isNullOrBlank()) "Authorization" else "X-Slopify-Token", if (access.isNullOrBlank()) "Bearer ${api?.token}" else api?.token.orEmpty())
+            }
+            if (headers.isEmpty()) spec else spec.withRequestHeaders(headers)
+        }
+        val sources = DefaultMediaSourceFactory(authorized)
         return ExoPlayer.Builder(context)
             .setMediaSourceFactory(sources)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)

@@ -7,7 +7,21 @@ final class AccountSignInBackend: SignInBackend {
 
     init(account: Account) { self.account = account }
 
-    func probe(_ url: URL, timeout: TimeInterval) async -> Bool { await Account.probe(url, timeout: timeout) }
+    private(set) var accessRequired = false
+    func probe(_ url: URL, timeout: TimeInterval) async -> Bool {
+        account.useCloudflareAccess(base: url)
+        let client = APIClient(baseURL: url, session: account.api.session)
+        client.accessToken = account.api.accessToken
+        client.onAccessRequired = { [weak self] in self?.accessRequired = true }
+        return await client.healthzOK(timeout: timeout)
+    }
+    func cloudflareAccessRequired(base: URL) -> Bool { accessRequired }
+    func cloudflareAccessSignIn(base: URL) async throws {
+        let start = try await account.startCloudflareAccess(base: base)
+        let callback = try await NativeOIDC.shared.authenticate(start, callbackHost: "access")
+        try await account.completeCloudflareAccess(callback: callback, base: base)
+    }
+    func completeCloudflareAccess(callback: URL, base: URL) async throws { try await account.completeCloudflareAccess(callback: callback, base: base) }
 
     func tryDemo(base: URL) async -> Bool { await account.tryDemo(base: base) }
 
@@ -21,9 +35,13 @@ final class AccountSignInBackend: SignInBackend {
 
     func pair(base: URL, code: String) async throws { try await account.pair(base: base, code: code) }
     func pair(base: URL, main: URL, code: String) async throws { try await account.pair(base: base, main: main, code: code) }
-    func passwordLoginEnabled(base: URL) async -> Bool { (try? await APIClient(baseURL: base).passwordLoginEnabled()) ?? true }
+    func passwordLoginEnabled(base: URL) async -> Bool {
+        let client = APIClient(baseURL: base, session: account.api.session); client.accessToken = account.api.accessToken
+        return (try? await client.passwordLoginEnabled()) ?? true
+    }
     func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?) {
-        guard let config = try? await APIClient(baseURL: base).oidcConfig() else { return (false, nil) }
+        let client = APIClient(baseURL: base, session: account.api.session); client.accessToken = account.api.accessToken
+        guard let config = try? await client.oidcConfig() else { return (false, nil) }
         return (config.enabled, config.providerName)
     }
     func oidcSignIn(base: URL, main: URL?) async throws {

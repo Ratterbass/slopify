@@ -43,6 +43,13 @@ struct LoginForm: View {
                 LoginButton(title: L("Pair this device"), enabled: model.canPair, action: pair)
             }
             if let e = model.loginError { ErrorBanner(message: e) }
+            if model.cloudflareAccessRequired {
+                LoginButton(title: L("Continue with Cloudflare Access"), enabled: !model.busy) {
+                    Task { await model.signInWithCloudflareAccess() }
+                }
+                Text(L("This server is protected by Cloudflare Access. Authenticate to continue, then sign in to Slopify."))
+                    .font(.system(size: 12)).foregroundStyle(theme.fgDim).padding(.top, 2)
+            }
             if model.invite != nil {
                 Text(L("You have been invited. Pick a username and a password (8 characters or more)."))
                     .font(.system(size: 12)).foregroundStyle(theme.fgDim)

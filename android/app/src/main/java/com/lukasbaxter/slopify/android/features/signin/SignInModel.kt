@@ -24,6 +24,9 @@ internal interface SignInBackend {
     suspend fun oidcConfig(base: String): Pair<Boolean, String?> = false to null
     suspend fun startOidc(base: String): String = error("SSO is unavailable")
     suspend fun completeOidc(ticket: String, base: String, main: String?) { error("SSO is unavailable") }
+    suspend fun startCloudflareAccess(base: String): String = error("Cloudflare Access is unavailable")
+    suspend fun completeCloudflareAccess(callback: String, base: String) { error("Cloudflare Access is unavailable") }
+    fun cloudflareAccessRequired(base: String): Boolean = false
     suspend fun register(base: String, main: String?, invite: String, username: String, password: String)
     suspend fun changePassword(new: String)
     /** A home address typed before sign-in, applied once signed in. */
@@ -55,6 +58,7 @@ internal data class SignInUiState(
     val passwordLoginEnabled: Boolean = true,
     val oidcEnabled: Boolean = false,
     val oidcProviderName: String? = null,
+    val cloudflareAccessRequired: Boolean = false,
     val loginError: String? = null,
     val busy: Boolean = false,
     /** Invite code from an invite link: the form becomes sign-up. */
@@ -171,7 +175,24 @@ internal class SignInModel(private val backend: SignInBackend, private val store
             set { copy(stage = SignInStage.Starting) }
             if (backend.tryDemo(base)) return
         }
-        set { copy(stage = SignInStage.Login, passwordLoginEnabled = passwordEnabled, oidcEnabled = oidcEnabled, oidcProviderName = oidcProviderName) }
+        set { copy(stage = SignInStage.Login, passwordLoginEnabled = passwordEnabled, oidcEnabled = oidcEnabled, oidcProviderName = oidcProviderName, cloudflareAccessRequired = backend.cloudflareAccessRequired(base)) }
+    }
+
+    suspend fun startCloudflareAccess(): String? {
+        val base = flow.value.base ?: return null
+        return runCatching { backend.startCloudflareAccess(base) }.onFailure { set { copy(loginError = SignInRules.message(it)) } }.getOrNull()
+    }
+
+    suspend fun completeCloudflareAccess(callback: String) {
+        val base = flow.value.base ?: return
+        set { copy(busy = true, loginError = null) }
+        try {
+            backend.completeCloudflareAccess(callback, base)
+            set { copy(cloudflareAccessRequired = false) }
+            enter()
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { set { copy(loginError = SignInRules.message(e)) } }
+        finally { set { copy(busy = false) } }
     }
 
     // Invite

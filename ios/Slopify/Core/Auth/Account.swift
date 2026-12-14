@@ -29,6 +29,7 @@ final class Account {
     var onHome: Bool { saved?.home != nil && activeBase?.absoluteString == saved?.home }
     /// Shallow prefs object (API.md §16). Unknown keys are kept.
     private(set) var prefs: [String: JSONValue] = [:]
+    private(set) var cloudflareAccessNeedsLogin = false
 
     let api: APIClient
     /// Called after the base URL moves (the session reconnects there).
@@ -45,12 +46,18 @@ final class Account {
     init() {
         api = APIClient(baseURL: URL(string: "http://localhost")!)
         api.onUnauthorized = { [weak self] in self?.signedOutRemotely() }
+        api.onAccessRequired = { [weak self] in self?.cloudflareAccessNeedsLogin = true }
         api.onPasswordChangeRequired = { [weak self] in self?.state = .passwordChange }
         if let s = Keychain.load(Saved.self, for: Self.key), let main = URL(string: s.main) {
             saved = s; user = s.user
             api.baseURL = main; api.token = s.token; activeBase = main
             state = s.user.mustChangePassword == true ? .passwordChange : .signedIn
         }
+        if let base = URL(string: api.baseURL.absoluteString),
+           let access = Keychain.load(CloudflareManagedOAuth.Stored.self, for: Self.accessKey(base)), let tokens = access.tokens {
+            api.accessToken = tokens.accessToken
+        }
+        api.refreshAccess = { [weak self] in await self?.refreshCloudflareAccess() ?? false }
         api.onReachability = { reachable in Connectivity.shared.note(reachable: reachable) }
         Connectivity.shared.healthCheck = { [weak self] timeout in
             guard let self, let base = self.activeBase else { return false }
@@ -119,9 +126,58 @@ final class Account {
         }
         let verifier = Self.base64URL(Data(bytes))
         let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
-        let start = try await APIClient(baseURL: base, session: api.session).startNativeOIDC(device: "Slopify · \(Self.deviceName)", challenge: challenge)
+        let client = APIClient(baseURL: base, session: api.session); client.accessToken = api.accessToken
+        let start = try await client.startNativeOIDC(device: "Slopify · \(Self.deviceName)", challenge: challenge)
         Keychain.save(PendingOIDC(base: base.absoluteString, verifier: verifier), for: Self.oidcPendingKey)
         return start
+    }
+
+    func startCloudflareAccess(base: URL) async throws -> URL {
+        let (url, pending) = try await CloudflareManagedOAuth.start(base: base, session: api.session)
+        Keychain.save(CloudflareManagedOAuth.Stored(pending: pending), for: Self.accessKey(base))
+        return url
+    }
+
+    func useCloudflareAccess(base: URL) {
+        api.accessToken = Keychain.load(CloudflareManagedOAuth.Stored.self, for: Self.accessKey(base))?.tokens?.accessToken
+    }
+
+    func completeCloudflareAccess(callback: URL, base: URL) async throws {
+        guard let stored = Keychain.load(CloudflareManagedOAuth.Stored.self, for: Self.accessKey(base)) else {
+            throw NSError(domain: "CloudflareAccess", code: 2, userInfo: [NSLocalizedDescriptionKey: "Start Cloudflare Access sign-in again."])
+        }
+        let tokens = try await CloudflareManagedOAuth.complete(callback: callback, pending: stored.pending, session: api.session)
+        Keychain.save(CloudflareManagedOAuth.Stored(pending: stored.pending, tokens: tokens), for: Self.accessKey(base))
+        api.accessToken = tokens.accessToken
+        cloudflareAccessNeedsLogin = false
+    }
+
+    func dismissCloudflareAccessPrompt() { cloudflareAccessNeedsLogin = false }
+
+    func reauthenticateCloudflareAccess() async throws {
+        guard let base = activeBase else { throw NSError(domain: "CloudflareAccess", code: 3) }
+        let start = try await startCloudflareAccess(base: base)
+        let callback = try await NativeOIDC.shared.authenticate(start, callbackHost: "access")
+        try await completeCloudflareAccess(callback: callback, base: base)
+    }
+
+    private func refreshCloudflareAccess() async -> Bool {
+        let key = Self.accessKey(api.baseURL)
+        guard let stored = Keychain.load(CloudflareManagedOAuth.Stored.self, for: key), let refresh = stored.tokens?.refreshToken else { return false }
+        do {
+            let refreshed = try await CloudflareManagedOAuth.refresh(stored.pending, refreshToken: refresh, session: api.session)
+            let tokens = CloudflareManagedOAuth.Tokens(accessToken: refreshed.accessToken,
+                refreshToken: refreshed.refreshToken ?? refresh, expiresAt: refreshed.expiresAt)
+            Keychain.save(CloudflareManagedOAuth.Stored(pending: stored.pending, tokens: tokens), for: key)
+            api.accessToken = tokens.accessToken
+            return true
+        } catch { return false }
+    }
+
+    private static func accessKey(_ base: URL) -> String {
+        var c = URLComponents(url: base, resolvingAgainstBaseURL: false)!
+        c.path = ""; c.query = nil; c.fragment = nil
+        return "cloudflare.access.\(c.string ?? base.absoluteString)"
     }
 
     func completeOIDC(ticket: String, base: URL, main: URL? = nil) async throws {
@@ -139,7 +195,8 @@ final class Account {
 
     /// Invite sign-up, then the normal sign-in so the token carries this device's name.
     func register(base: URL, main: URL? = nil, invite: String, username: String, password: String) async throws {
-        _ = try await APIClient(baseURL: base).register(invite: invite, username: username, password: password)
+        let client = APIClient(baseURL: base, session: api.session); client.accessToken = api.accessToken
+        _ = try await client.register(invite: invite, username: username, password: password)
         try await signIn(base: base, main: main, username: username, password: password)
     }
 

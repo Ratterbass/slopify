@@ -6,13 +6,13 @@ final class NativeOIDC: NSObject, ASWebAuthenticationPresentationContextProvidin
     static let shared = NativeOIDC()
     private var session: ASWebAuthenticationSession?
 
-    func authenticate(_ url: URL) async throws -> URL {
+    func authenticate(_ url: URL, callbackHost: String = "oidc") async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             let auth = ASWebAuthenticationSession(url: url, callbackURLScheme: "slopify") { [weak self] callback, error in
                 self?.session = nil
                 if let error { continuation.resume(throwing: error); return }
                 guard let callback,
-                      callback.scheme == "slopify", callback.host == "oidc", callback.path == "/complete" else {
+                      callback.scheme == "slopify", callback.host == callbackHost, callback.path == "/complete" else {
                     continuation.resume(throwing: URLError(.badServerResponse)); return
                 }
                 continuation.resume(returning: callback)

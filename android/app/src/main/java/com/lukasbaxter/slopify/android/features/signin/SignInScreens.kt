@@ -92,6 +92,8 @@ private fun SignInInviteLinks(model: SignInModel) {
         if (model.acceptInvite(url)) activity.intent = Intent(activity.intent).setData(null)
         else if (url.startsWith("slopify://oidc/complete")) {
             model.completeOidc(url); activity.intent = Intent(activity.intent).setData(null)
+        } else if (url.startsWith("slopify://access/complete")) {
+            model.completeCloudflareAccess(url); activity.intent = Intent(activity.intent).setData(null)
         }
     }
     DisposableEffect(activity, model) {
@@ -101,6 +103,9 @@ private fun SignInInviteLinks(model: SignInModel) {
                 else if (url.startsWith("slopify://oidc/complete")) {
                     activity.intent = Intent(intent).setData(null)
                     scope.launch { model.completeOidc(url) }
+                } else if (url.startsWith("slopify://access/complete")) {
+                    activity.intent = Intent(intent).setData(null)
+                    scope.launch { model.completeCloudflareAccess(url) }
                 }
             }
         }

@@ -142,7 +142,7 @@ class ApiClientCallTest {
             s.answers["/api/browse"] = 200 to """{"tiles":[]}"""
             val api = s.client()
             api.albums(limit = 2); api.artists(limit = 1); api.browse(); api.albums(sortAdded = true, limit = 3)
-            assertEquals(listOf("limit=2", "limit=1", null, "limit=3&sort=added"), s.seen.map { it.requestUrl!!.encodedQuery })
+            assertEquals(listOf("limit=2&offset=0", "limit=1&offset=0", null, "limit=3&offset=0&sort=added"), s.seen.map { it.requestUrl!!.encodedQuery })
         }
     }
 

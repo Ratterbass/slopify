@@ -194,6 +194,12 @@ final class Player {
         self.account = account
         let audio = AudioSessionController()
         let engine = AVAudioOutput()
+        engine.accessToken = { [weak account] in account?.api.accessToken }
+        engine.slopifyToken = { [weak account] in account?.api.token }
+        engine.refreshAccess = { [weak account] in
+            guard let account, await account.api.refreshAccess?() == true else { return nil }
+            return account.api.accessToken
+        }
         let center = NowPlayingCenter(handlers: lockScreenHandlers(), artwork: { [weak account] id in
             await account?.api.imageData(id: id, size: 640)
         })

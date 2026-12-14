@@ -41,6 +41,9 @@ protocol SignInBackend: AnyObject {
     func changePassword(new: String) async throws
     /// A home address typed before sign-in, applied once signed in.
     func setHome(_ url: URL)
+    func cloudflareAccessRequired(base: URL) -> Bool
+    func cloudflareAccessSignIn(base: URL) async throws
+    func completeCloudflareAccess(callback: URL, base: URL) async throws
 }
 
 extension SignInBackend {
@@ -49,6 +52,9 @@ extension SignInBackend {
     func passwordLoginEnabled(base: URL) async -> Bool { true }
     func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?) { (false, nil) }
     func oidcSignIn(base: URL, main: URL?) async throws { throw NSError(domain: "SlopifyOIDC", code: 1) }
+    func cloudflareAccessRequired(base: URL) -> Bool { false }
+    func cloudflareAccessSignIn(base: URL) async throws { throw NSError(domain: "CloudflareAccess", code: 1) }
+    func completeCloudflareAccess(callback: URL, base: URL) async throws { throw NSError(domain: "CloudflareAccess", code: 1) }
     func signIn(base: URL, main: URL, username: String, password: String) async throws {
         try await signIn(base: base, username: username, password: password)
     }
@@ -85,6 +91,7 @@ final class SignInModel {
     private(set) var passwordLoginEnabled = true
     private(set) var oidcEnabled = false
     private(set) var oidcProviderName: String?
+    private(set) var cloudflareAccessRequired = false
     private(set) var loginError: String?
     private(set) var busy = false
     /// Invite code from an invite link: the form becomes sign-up.
@@ -180,6 +187,8 @@ final class SignInModel {
     /// Demo check, then the form (web Login: `tryingDemo`). Invite links skip the demo check.
     private func enter() async {
         guard let base else { return }
+        cloudflareAccessRequired = backend.cloudflareAccessRequired(base: base)
+        if cloudflareAccessRequired { stage = .login; return }
         passwordLoginEnabled = await backend.passwordLoginEnabled(base: base)
         let oidc = await backend.oidcConfig(base: base)
         oidcEnabled = oidc.enabled
@@ -189,6 +198,22 @@ final class SignInModel {
             if await backend.tryDemo(base: base) { return }
         }
         stage = .login
+    }
+
+    func signInWithCloudflareAccess() async {
+        guard !busy, let base else { return }
+        busy = true; loginError = nil
+        defer { busy = false }
+        do { try await backend.cloudflareAccessSignIn(base: base); cloudflareAccessRequired = false; await enter() }
+        catch { loginError = error.localizedDescription }
+    }
+
+    func completeCloudflareAccess(_ callback: URL) async {
+        guard let base else { return }
+        busy = true; loginError = nil
+        defer { busy = false }
+        do { try await backend.completeCloudflareAccess(callback: callback, base: base); cloudflareAccessRequired = false; await enter() }
+        catch { loginError = error.localizedDescription }
     }
 
     // MARK: invite

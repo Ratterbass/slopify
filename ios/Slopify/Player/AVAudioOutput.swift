@@ -6,6 +6,10 @@ import AVFoundation
 /// which hands over without a gap by itself.
 @MainActor
 final class AVAudioOutput: NSObject, AudioEngine {
+    var accessToken: (() -> String?)?
+    var slopifyToken: (() -> String?)?
+    var refreshAccess: (() async -> String?)?
+    private var resourceLoaders: [ObjectIdentifier: CloudflareAssetLoader] = [:]
     weak var events: AudioEngineEvents?
 
     /// Main-actor only; Sendable so the KVO closures can hand it back to the main actor.
@@ -185,7 +189,18 @@ final class AVAudioOutput: NSObject, AudioEngine {
     // MARK: internals
 
     private func makeItem(_ item: AudioItem) -> AVPlayerItem {
-        let av = AVPlayerItem(asset: AVURLAsset(url: item.url))
+        let asset: AVURLAsset
+        if accessToken?() != nil, var parts = URLComponents(url: item.url, resolvingAgainstBaseURL: false) {
+            parts.scheme = "slopify-access"
+            if let protectedURL = parts.url {
+                let protectedAsset = AVURLAsset(url: protectedURL)
+                let loader = CloudflareAssetLoader(accessToken: { [weak self] in self?.accessToken?() }, slopifyToken: { [weak self] in self?.slopifyToken?() }, refresh: { [weak self] in await self?.refreshAccess?() ?? nil })
+                protectedAsset.resourceLoader.setDelegate(loader, queue: DispatchQueue(label: "slopify.access.asset"))
+                asset = protectedAsset
+                resourceLoaders[ObjectIdentifier(asset)] = loader
+            } else { asset = AVURLAsset(url: item.url) }
+        } else { asset = AVURLAsset(url: item.url) }
+        let av = AVPlayerItem(asset: asset)
         let id = ObjectIdentifier(av)
         itemObservers[id] = [
             av.observe(\.status, options: [.new]) { [weak self, weak av] _, _ in
@@ -201,6 +216,7 @@ final class AVAudioOutput: NSObject, AudioEngine {
     private func forget(_ av: AVPlayerItem) {
         itemObservers[ObjectIdentifier(av)]?.forEach { $0.invalidate() }
         itemObservers[ObjectIdentifier(av)] = nil
+        resourceLoaders[ObjectIdentifier(av.asset)] = nil
     }
 
     private func clear(_ s: Slot) {

@@ -3,8 +3,8 @@ import SwiftUI
 /// Owns the long-lived objects and wires them together. Injected into the environment.
 @MainActor @Observable
 final class AppModel {
-    let account = Account()
-    let session = SessionClient()
+    let account: Account
+    let session: SessionClient
     let player = Player()
     let likes = Likes()
     let nav = Navigator()
@@ -22,6 +22,10 @@ final class AppModel {
     static weak var current: AppModel?
 
     init() {
+        let account = Account()
+        self.account = account
+        self.session = SessionClient(accessToken: { account.api.accessToken })
+        ImageLoader.shared.accessAuthorization = { (account.api.baseURL.host ?? "", account.api.baseURL.port, account.api.accessToken) }
         themeStore = ThemeStore(account: account)
         library = LibraryStore()
         LibraryStore.shared = library

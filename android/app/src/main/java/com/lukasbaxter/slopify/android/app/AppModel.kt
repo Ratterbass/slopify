@@ -38,6 +38,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
  * Owns the long-lived objects and wires them together (ios App/AppModel.swift). One per
@@ -62,7 +63,7 @@ class AppModel(
     val account = Account(secureStore, connectivity, network, scope, deviceName)
     val session = SessionClient(
         scope, kv, deviceName, form,
-        makeSocket ?: { url -> OkHttpSocket(account.api.http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build(), url) },
+        makeSocket ?: { url -> OkHttpSocket(account.api.http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build(), url) { account.api.accessToken } },
     )
     val likes = Likes()
     val nav = Navigator()
@@ -85,6 +86,9 @@ class AppModel(
     private var onlineSyncJob: Job? = null
 
     init {
+        com.lukasbaxter.slopify.android.design.image.ImageLoader.shared.accessAuthorization = {
+            runCatching { account.api.baseUrl.toHttpUrl().host to account.api.accessToken }.getOrNull()
+        }
         connectivity.onChange = { offline ->
             player.offlineChanged(offline)
             if (!offline) syncOnline()

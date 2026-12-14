@@ -48,6 +48,8 @@ class ApiClient(
     var onUnauthorized: (() -> Unit)? = null
     /** Access challenge is distinct from an invalid Slopify account token. */
     var onAccessRequired: (() -> Unit)? = null
+    /** Return true after refreshing the separate Access credential. */
+    var refreshAccess: (suspend () -> Boolean)? = null
     /** 403 "password change required". */
     var onPasswordChangeRequired: (() -> Unit)? = null
     /** true after any server answer, false when the server could not be reached (Connectivity). */
@@ -107,7 +109,10 @@ class ApiClient(
         return perform(req, strategy, timeout)
     }
 
-    suspend fun <T> perform(builder: Request.Builder, strategy: DeserializationStrategy<T>, timeout: Double?): T {
+    suspend fun <T> perform(builder: Request.Builder, strategy: DeserializationStrategy<T>, timeout: Double?): T =
+        perform(builder, strategy, timeout, allowAccessRefresh = true)
+
+    private suspend fun <T> perform(builder: Request.Builder, strategy: DeserializationStrategy<T>, timeout: Double?, allowAccessRefresh: Boolean): T {
         accessToken?.let { builder.header("Authorization", "Bearer $it") }
         token?.let { if (accessToken == null) builder.header("Authorization", "Bearer $it") else builder.header("X-Slopify-Token", it) }
         builder.header("Accept", "application/json")
@@ -131,6 +136,7 @@ class ApiClient(
             val msg = runCatching { (SlopifyJson.parseToJsonElement(data) as? JsonObject)?.get("error").asString() }.getOrNull()
                 ?: message.ifEmpty { "HTTP $status" }
             if (status == 401 && accessChallenge) {
+                if (allowAccessRefresh && refreshAccess?.invoke() == true) return perform(builder, strategy, timeout, allowAccessRefresh = false)
                 onAccessRequired?.invoke(); throw ApiError.AccessRequired()
             }
             if (status == 401 && !req.url.encodedPath.endsWith("/auth/login")) {

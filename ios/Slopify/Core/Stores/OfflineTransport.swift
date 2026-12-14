@@ -22,7 +22,7 @@ enum OfflineFetchError: LocalizedError, Equatable {
 /// Fetches one file to `base` + the extension the server names (`.flac`, `.m4a`...). The
 /// store does not care how; the app uses a background URLSession, tests a stubbed one.
 protocol OfflineTransport: AnyObject {
-    @MainActor func fetch(_ url: URL, to base: URL, token: String?) async throws -> OfflineFetched
+    @MainActor func fetch(_ url: URL, to base: URL, token: String?, accessToken: String?) async throws -> OfflineFetched
     @MainActor func cancelAll()
 }
 
@@ -103,11 +103,12 @@ final class OfflineSessionTransport: OfflineTransport {
 
     init(session: URLSession) { self.session = session }
 
-    @MainActor func fetch(_ url: URL, to base: URL, token: String?) async throws -> OfflineFetched {
+    @MainActor func fetch(_ url: URL, to base: URL, token: String?, accessToken: String?) async throws -> OfflineFetched {
         let session = session
         let task = Task.detached { () throws -> OfflineFetched in
             var request = URLRequest(url: url)
-            if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            if let accessToken { request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
+            if let token { request.setValue(accessToken == nil ? "Bearer \(token)" : token, forHTTPHeaderField: accessToken == nil ? "Authorization" : "X-Slopify-Token") }
             let (tmp, resp) = try await session.download(for: request)
             return try OfflineFileNaming.place(tmp, base: base, response: resp)
         }
@@ -143,7 +144,7 @@ final class OfflineBackgroundTransport: NSObject, OfflineTransport, URLSessionDo
         return s
     }
 
-    @MainActor func fetch(_ url: URL, to base: URL, token: String?) async throws -> OfflineFetched {
+    @MainActor func fetch(_ url: URL, to base: URL, token: String?, accessToken: String?) async throws -> OfflineFetched {
         let key = base.path
         let session = session
         let running = await session.allTasks.first { $0.taskDescription == key && $0.state == .running }
@@ -155,7 +156,8 @@ final class OfflineBackgroundTransport: NSObject, OfflineTransport, URLSessionDo
                 lock.unlock()
                 if running == nil {
                     var request = URLRequest(url: url)
-                    if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                    if let accessToken { request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
+                    if let token { request.setValue(accessToken == nil ? "Bearer \(token)" : token, forHTTPHeaderField: accessToken == nil ? "Authorization" : "X-Slopify-Token") }
                     let t = session.downloadTask(with: request)
                     t.taskDescription = key
                     t.resume()

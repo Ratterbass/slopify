@@ -35,7 +35,10 @@ private struct SignInFlowContent: View {
         }
         .preferredColorScheme(.dark)
         .task { await model.start() }
-        .onOpenURL { url in Task { await model.acceptInvite(url) } }
+        .onOpenURL { url in
+            if url.scheme == "slopify", url.host == "access" { Task { await model.completeCloudflareAccess(url) } }
+            else { Task { await model.acceptInvite(url) } }
+        }
     }
 }
 

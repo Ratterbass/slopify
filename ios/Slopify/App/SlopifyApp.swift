@@ -34,6 +34,15 @@ struct RootView: View {
             case .signedOut, .passwordChange: SignInFlow()
             }
         }
+        .alert(L("Reconnect to Cloudflare Access"), isPresented: Binding(
+            get: { account.cloudflareAccessNeedsLogin },
+            set: { if !$0 { account.dismissCloudflareAccessPrompt() } }
+        )) {
+            Button(L("Continue")) { Task { try? await account.reauthenticateCloudflareAccess() } }
+            Button(L("Later"), role: .cancel) { account.dismissCloudflareAccessPrompt() }
+        } message: {
+            Text(L("Cloudflare Access needs you to sign in again. Your Slopify account remains signed in."))
+        }
         .onChange(of: account.state) { old, new in
             if new == .signedOut { app.stop() }
         }

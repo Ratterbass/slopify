@@ -2,6 +2,15 @@ import XCTest
 @testable import Slopify
 
 final class SignInRulesTests: XCTestCase {
+    func testCloudflareCallbackValidatesStateAndRejectsDuplicateParameters() {
+        let state = "state-123"
+        XCTAssertEqual(CloudflareManagedOAuth.callbackCode(URL(string: "slopify://access/complete?state=\(state)&code=code-456")!, expectedState: state), "code-456")
+        XCTAssertNil(CloudflareManagedOAuth.callbackCode(URL(string: "slopify://access/complete?state=wrong&code=x")!, expectedState: state))
+        XCTAssertNil(CloudflareManagedOAuth.callbackCode(URL(string: "slopify://access/complete?state=\(state)&code=x&code=y")!, expectedState: state))
+        XCTAssertNil(CloudflareManagedOAuth.callbackCode(URL(string: "slopify://other/complete?state=\(state)&code=x")!, expectedState: state))
+        XCTAssertNil(CloudflareManagedOAuth.callbackCode(URL(string: "slopify://access/complete?state=\(state)&error=denied")!, expectedState: state))
+    }
+
     func testNativeOIDCCallbackValidatesSchemeErrorAndSingleBoundedTicket() {
         XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?ticket=a%2Bb")!), .ticket("a+b"))
         XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?error=sso")!), .providerError)
