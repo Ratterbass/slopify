@@ -36,6 +36,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="slopify" />
             </intent-filter>
+            <!-- Cloudflare Managed OAuth native callback; keep explicit and exact. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="slopify" android:host="access" android:path="/complete" />
+            </intent-filter>
         </activity>
 
         <!-- Player: media session (notification, lock screen, headset, Android Auto browse root). -->

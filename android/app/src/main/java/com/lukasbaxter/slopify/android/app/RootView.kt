@@ -1,18 +1,14 @@
 package com.lukasbaxter.slopify.android.app
 
-import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.core.util.Consumer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lukasbaxter.slopify.android.core.auth.AccountState
 import com.lukasbaxter.slopify.android.features.signin.SignInFlow
@@ -28,33 +24,6 @@ fun RootView() {
     val accessError by app.account.cloudflareAccessError.collectAsStateWithLifecycle()
     val activity = LocalActivity.current as? ComponentActivity
     val scope = rememberCoroutineScope()
-    LaunchedEffect(activity, state) {
-        if (state == AccountState.SignedIn) {
-            val url = activity?.intent?.dataString
-            if (url?.startsWith("slopify://access/complete") == true) {
-                app.account.activeBase.value?.let { base -> scope.launch {
-                    runCatching { app.account.completeCloudflareAccess(url, base) }
-                        .onFailure(app.account::reportCloudflareAccessError)
-                } }
-                activity.intent = Intent(activity.intent).setData(null)
-            }
-        }
-    }
-    DisposableEffect(activity, state) {
-        if (activity == null || state != AccountState.SignedIn) return@DisposableEffect onDispose { }
-        val listener = Consumer<Intent> { intent ->
-            val url = intent.dataString
-            if (url?.startsWith("slopify://access/complete") == true) {
-                intent.data = null
-                app.account.activeBase.value?.let { base -> scope.launch {
-                    runCatching { app.account.completeCloudflareAccess(url, base) }
-                        .onFailure(app.account::reportCloudflareAccessError)
-                } }
-            }
-        }
-        activity.addOnNewIntentListener(listener)
-        onDispose { activity.removeOnNewIntentListener(listener) }
-    }
     when (state) {
         AccountState.SignedIn -> MainShell()
         AccountState.SignedOut, AccountState.PasswordChange -> SignInFlow()
