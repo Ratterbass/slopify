@@ -59,6 +59,17 @@ internal fun LoginForm(model: SignInModel) {
     LoginPage {
         // "Slopify" is the product name (web h1 is not translated).
         LoginHeading(title = "Slopify", subtitle = L("Your library, on any speaker in the house."))
+        // SSO is the preferred sign-in path; keep it visible before the password fields.
+        if (s.oidcEnabled && !invite) {
+            LoginButton(L("Continue with {provider}", "provider" to (s.oidcProviderName ?: "SSO")), enabled = !s.busy) {
+                scope.launch {
+                    model.startOidc()?.let { url ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            .onFailure { model.oidcBrowserLaunchFailed() }
+                    }
+                }
+            }
+        }
         if (s.passwordLoginEnabled) LoginLabeled(L("Username")) {
             LoginField(s.username, model::setUsername, SignInFieldKind.Username, ImeAction.Next, { passwordFocus.requestFocus() }, Modifier.focusRequester(userFocus))
         }
@@ -89,16 +100,6 @@ internal fun LoginForm(model: SignInModel) {
             )
         }
         if (s.passwordLoginEnabled) LoginButton(title, enabled = s.canLogIn, onClick = submit)
-        if (s.oidcEnabled && !invite) {
-            LoginButton(L("Continue with {provider}", "provider" to (s.oidcProviderName ?: "SSO")), enabled = !s.busy) {
-                scope.launch {
-                    model.startOidc()?.let { url ->
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            .onFailure { model.oidcBrowserLaunchFailed() }
-                    }
-                }
-            }
-        }
         if (!s.passwordLoginEnabled || !invite) {
             LoginLabeled(L("Pairing code")) {
                 LoginField(s.pairCode, model::setPairCode, SignInFieldKind.Username, ImeAction.Go, { scope.launch { model.pairDevice() } })
