@@ -241,32 +241,6 @@ class Account(
         api.accessToken = store.loadJson(accessStoreKey(base), CloudflareManagedOAuth.Stored.serializer())?.tokens?.accessToken
     }
 
-    /** Keep the browser-only Access session in memory, scoped to this server origin. */
-    suspend fun acceptCloudflareAccessCookies(cookieHeader: String, base: String): Boolean {
-        val allowed = setOf("CF_Authorization", "CF_Binding", "CF_AppSession", "CF_Session", "CF_Device", "cf_clearance")
-        val filtered = cookieHeader.split(';').map(String::trim).filter { part ->
-            part.substringBefore('=', "") in allowed && '=' in part
-        }.joinToString("; ")
-        require(filtered.isNotBlank()) { "Cloudflare did not provide an Access session cookie for this server." }
-        val origin = Address.origin(base)
-        api.accessCookieOrigin = origin
-        api.accessCookieHeader = filtered
-        val probe = ApiClient(base, http = api.http).apply {
-            accessCookieOrigin = origin
-            accessCookieHeader = filtered
-        }
-        if (!runCatching { probe.healthz() }.getOrDefault(false)) {
-            api.accessCookieHeader = null
-            api.accessCookieOrigin = null
-            throw IllegalStateException("Cloudflare sign-in did not unlock the Slopify server. Check that you completed Access authentication and try again.")
-        }
-        cloudflareAccessRequiredFlow.value = false
-        cloudflareAccessErrorFlow.value = null
-        cloudflareAccessPromptSuppressed = false
-        onAccessRestored?.invoke()
-        return true
-    }
-
     private fun requestCloudflareAccessPrompt() {
         if (!cloudflareAccessPromptSuppressed) cloudflareAccessRequiredFlow.value = true
     }
@@ -378,7 +352,6 @@ class Account(
 
     private fun clear() {
         store.delete(STORE_KEY)
-        api.accessCookieHeader = null; api.accessCookieOrigin = null
         savedFlow.value = null; userFlow.value = null; prefsFlow.value = emptyMap(); api.token = null
         stateFlow.value = AccountState.SignedOut
     }

@@ -18,10 +18,6 @@ internal class SignInAccountBackend(private val account: Account) : SignInBacken
     override fun cloudflareAccessCompleted() { accessRequired = false }
     override suspend fun startCloudflareAccess(base: String): String = account.startCloudflareAccess(base)
     override suspend fun completeCloudflareAccess(callback: String, base: String) = account.completeCloudflareAccess(callback, base)
-    override suspend fun acceptCloudflareAccessCookies(cookieHeader: String, base: String) {
-        account.acceptCloudflareAccessCookies(cookieHeader, base)
-    }
-
     override suspend fun tryDemo(base: String): Boolean = account.tryDemo(base)
 
     override suspend fun signIn(base: String, main: String?, username: String, password: String) =
@@ -44,8 +40,6 @@ internal class SignInAccountBackend(private val account: Account) : SignInBacken
     override fun setHome(url: String) = account.setHome(url, off = false)
 
     private fun client(base: String) = ApiClient(base, http = account.api.http, accessToken = account.api.accessToken).also {
-        it.accessCookieHeader = account.api.accessCookieHeader
-        it.accessCookieOrigin = account.api.accessCookieOrigin
         it.proxyHeaders = account.api.proxyHeaders
         it.proxyHeaderOrigin = account.api.proxyHeaderOrigin
     }

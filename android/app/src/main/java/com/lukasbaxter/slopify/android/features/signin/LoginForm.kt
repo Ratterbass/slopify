@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -37,7 +37,7 @@ internal fun LoginForm(model: SignInModel) {
     val scope = LocalAppModel.current.scope // outlives this form (the stage change removes it)
     val focus = LocalFocusManager.current
     val context = LocalContext.current
-    val showAccessLogin = remember { mutableStateOf(false) }
+    val activity = LocalActivity.current as? com.lukasbaxter.slopify.android.app.MainActivity
     val userFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { userFocus.requestFocus() } }
@@ -82,9 +82,14 @@ internal fun LoginForm(model: SignInModel) {
         s.loginError?.let { ErrorBanner(it) }
         if (s.cloudflareAccessRequired) {
             LoginButton(L("Continue with Cloudflare Access"), enabled = !s.busy) {
-                showAccessLogin.value = true
+                scope.launch {
+                    model.startCloudflareAccess()?.let { url ->
+                        runCatching { activity?.launchCloudflareAccessAuth(url) ?: error("Could not open a browser for Cloudflare Access sign-in.") }
+                            .onFailure { model.cloudflareAccessBrowserLaunchFailed() }
+                    }
+                }
             }
-            Text(L("Authenticate with Cloudflare Access to continue. This does not sign you in to Slopify."), style = TextStyles.marginal, color = theme.fgDim)
+            Text(L("Authenticate with Cloudflare Access in your browser, then return here. This does not sign you in to Slopify."), style = TextStyles.marginal, color = theme.fgDim)
         }
         if (invite && s.passwordLoginEnabled) {
             Text(
@@ -104,13 +109,4 @@ internal fun LoginForm(model: SignInModel) {
         // screen from Settings. This is the way back before signing in.
         SignInTextLink(L("Server address"), enabled = !s.busy, modifier = Modifier.fillMaxWidth().wrapContentWidth()) { model.editServer() }
     }
-    val accessBase = s.base
-    if (showAccessLogin.value && accessBase != null) CloudflareAccessLoginDialog(
-        base = accessBase,
-        busy = s.busy,
-        onCancel = { showAccessLogin.value = false },
-        onCookies = { cookies ->
-            scope.launch { if (model.completeAccessCookieLogin(cookies)) showAccessLogin.value = false }
-        },
-    )
 }

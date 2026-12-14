@@ -130,22 +130,6 @@ class ApiClientCallTest {
         }
     }
 
-    @Test fun browserAccessCookieIsScopedAndDoesNotReplaceSlopifyToken() = runTest {
-        StubServer().use { s ->
-            s.answers["/api/auth/me"] = 200 to """{"id":"u1","name":"User","role":"user"}"""
-            val api = s.client().apply {
-                accessToken = "unused-oauth"
-                accessCookieOrigin = s.base
-                accessCookieHeader = "CF_Authorization=session-cookie"
-            }
-            api.me()
-            val request = s.seen.single()
-            assertEquals("CF_Authorization=session-cookie", request.getHeader("Cookie"))
-            assertNull(request.getHeader("Authorization"))
-            assertEquals("T", request.getHeader("X-Slopify-Token"))
-        }
-    }
-
     @Test fun bearerAndGenrePaths() = runTest {
         StubServer().use { s ->
             val api = s.client()
