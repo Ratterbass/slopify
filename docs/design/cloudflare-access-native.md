@@ -8,25 +8,24 @@ must never create or change a Slopify account. The two credentials stay
 separate: Cloudflare's `CF-Access-*` headers are not Slopify credentials, and
 `X-Slopify-Token` is not a Cloudflare credential.
 
-## Android: browser authentication for Cloudflare Access
+## Android and iOS: Cloudflare Access login
 
-Android uses AndroidX Browser Auth Tab, with a Custom Tab fallback on browsers
-that do not implement Auth Tab. This is the system browser session, not an
-embedded WebView, so the browser's passkey support and Cloudflare's normal
-identity-provider flow are available. Cloudflare Access Managed OAuth uses
-authorization code + PKCE and returns to `slopify://access/complete`. The app
-stores the resulting Access OAuth credential separately from the Slopify user
-token. Passing this gate only authenticates the connection to the server; the
-user still signs in to Slopify with the server's configured method, such as
-Pocket ID.
+When a signed-out client reaches an Access-protected server, both native apps
+open a temporary embedded browser at `/api/healthz`. Cloudflare handles the
+normal redirect and identity-provider flow. Once the browser returns to the
+server origin, the app copies only the Access session cookies into process
+memory, verifies them with a native health check, and clears the embedded
+browser cookie jar. API requests send those cookies only to that exact server
+origin. The Slopify login remains separate; after Access, the user signs into
+Slopify using the configured method, such as Pocket ID.
 
-Managed OAuth and Dynamic Client Registration must be enabled for the Access
-application and the exact callback URI must be allowed. Android does not offer
-an embedded-browser or copied-cookie fallback. If discovery returns an HTML
-page with HTTP 200, the app identifies it as a Cloudflare gate and prompts for
-Access authentication; an HTML response from an OAuth metadata or registration
-endpoint is reported with the endpoint and content type so the Access routing
-configuration can be corrected.
+The Android embedded browser follows the iOS flow and does not provide
+passkey/WebAuthn support. Users need an available non-passkey Cloudflare Access
+authentication method for this initial gate. For a signed-in Android account
+whose Access session expires, Android also supports Managed OAuth in the system
+browser with authorization code + PKCE and the `slopify://access/complete`
+callback. Managed OAuth and Dynamic Client Registration must be enabled for
+that reauthentication path.
 
 ## Optional fallback: Service Auth headers
 
@@ -59,14 +58,14 @@ endpoint to Cloudflare's OAuth metadata service.
 
 ## Request coverage
 
-Android's API client applies the Access OAuth credential or Service Auth headers to REST requests. Media3 applies them
+Android's API client applies the in-memory Access cookie, OAuth credential, or Service Auth headers to REST requests. Media3 applies them
 to progressive and HLS audio requests; the offline downloader and WebSocket
 upgrade use the same origin-scoped configuration. iOS applies them through its
 API client, WebSocket upgrade, image loader, background download transport, and
 AVAsset resource loader. The AVAsset loader preserves byte ranges and rewrites
 HLS playlists so child playlists and segments retain authenticated requests.
 
-Requests to a different host, scheme, or port do not receive Access credentials or service tokens.
+Requests to a different host, scheme, or port do not receive Access cookies or service tokens.
 This avoids sending it to a detected local address when the app switches between
 the public server and a home address. Health checks use the configured headers
 when they target the configured origin. An Access challenge indicates that the
@@ -77,9 +76,9 @@ Slopify.
 
 1. Add a browser-based Access policy to the Slopify application and make sure
    its identity provider is configured (for example, Pocket ID).
-2. Sign into Slopify on a network that can reach the app. If Access challenges
-   a later request, complete authentication in the Android system browser tab or
-   the iOS system authentication session, then return to Slopify.
+2. Sign into Slopify on a network that can reach the app. Complete the Access
+   gate in the native temporary browser view; signed-in Android reauthentication
+   opens the system browser when Managed OAuth is enabled.
 3. If the deployment intentionally uses Service Auth instead, create a Service
    Token and enter its Client ID and Client Secret under Settings → Connection
    → Cloudflare Access.

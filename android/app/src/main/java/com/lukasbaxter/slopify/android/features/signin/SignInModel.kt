@@ -26,6 +26,7 @@ internal interface SignInBackend {
     suspend fun completeOidc(ticket: String, base: String, main: String?) { error("SSO is unavailable") }
     suspend fun startCloudflareAccess(base: String): String = error("Cloudflare Access is unavailable")
     suspend fun completeCloudflareAccess(callback: String, base: String) { error("Cloudflare Access is unavailable") }
+    suspend fun acceptCloudflareAccessCookies(cookieHeader: String, base: String) { error("Cloudflare Access browser sign-in is unavailable") }
     fun cloudflareAccessRequired(base: String): Boolean = false
     fun cloudflareAccessCompleted() {}
     suspend fun register(base: String, main: String?, invite: String, username: String, password: String)
@@ -170,6 +171,10 @@ internal class SignInModel(private val backend: SignInBackend, private val store
     private suspend fun enter() {
         val s = flow.value
         val base = s.base ?: return
+        if (backend.cloudflareAccessRequired(base)) {
+            set { copy(stage = SignInStage.Login, cloudflareAccessRequired = true) }
+            return
+        }
         val passwordEnabled = backend.passwordLoginEnabled(base)
         val (oidcEnabled, oidcProviderName) = backend.oidcConfig(base)
         if (s.invite == null) {
@@ -190,6 +195,27 @@ internal class SignInModel(private val backend: SignInBackend, private val store
 
     fun cloudflareAccessBrowserLaunchFailed() {
         set { copy(loginError = "Could not open a browser for Cloudflare Access sign-in.") }
+    }
+
+    suspend fun accessLoginCompleted() {
+        val base = flow.value.base ?: return
+        backend.cloudflareAccessCompleted()
+        set { copy(cloudflareAccessRequired = false, loginError = null) }
+        enter()
+    }
+
+    suspend fun completeAccessCookieLogin(cookieHeader: String): Boolean {
+        val base = flow.value.base ?: return false
+        set { copy(busy = true, loginError = null) }
+        return try {
+            backend.acceptCloudflareAccessCookies(cookieHeader, base)
+            backend.cloudflareAccessCompleted()
+            set { copy(cloudflareAccessRequired = false) }
+            enter()
+            true
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { set { copy(loginError = SignInRules.message(e)) }; false }
+        finally { set { copy(busy = false) } }
     }
 
     suspend fun completeCloudflareAccess(callback: String) {
