@@ -102,6 +102,11 @@ byte ranges and never sees the ladder at all (that was the Cancun report:
 FLAC at 900-1450 kbps, 20-30 s to start). Set the phone quality to Very high
 to get 96k starts that climb to 320k.
 
+New accounts start with phoneQuality set to lossless-320: compatible lossy files
+play as-is, while lossless files are transcoded at up to 320 kbps. Existing
+accounts retain their saved preference; accounts without a saved preference
+continue to use the 320 kbps server fallback.
+
 ## Browser playback of ALAC sources
 
 Firefox and some Chromium/Electron builds cannot decode ALAC source files. For

@@ -852,8 +852,10 @@ extensions); `track.mp3` on a non-MP3 or with `bitrate`/`startAt` becomes the MP
 | Normal | `normal` | `hls/master.m3u8?max=aac-160&norm=track` |
 | Low | `low` | `hls/master.m3u8?max=aac-96&norm=track` |
 
-Phones read `prefs.phoneQuality` (default `"high"`); desktops/tablets read `prefs.quality`
-(default `"original"`). The web caps one rung lower for a while after stalls on cellular
+New accounts receive `prefs.phoneQuality: "lossless-320"`; compatible lossy
+files play as-is and lossless files transcode at up to 320 kbps. Existing
+accounts without a saved choice keep the historical `"high"` behavior.
+Desktops/tablets read `prefs.quality` (default `"original"`). The web caps one rung lower for a while after stalls on cellular
 (`player/linkWatch.js`, client-side only).
 
 Speakers (Cast/BluOS/AirPlay via the server) always get the original file; that is server-side.
@@ -1114,7 +1116,7 @@ Keys the web uses (all optional; unknown keys must be preserved):
 | Key | Type | Meaning / default |
 |---|---|---|
 | `quality` | `"original"\|"high"\|"normal"\|"low"` | desktop/tablet streaming quality, default `original` |
-| `phoneQuality` | same | phone streaming quality, default `high` |
+| `phoneQuality` | includes `lossless-320` | phone streaming quality; new accounts default to `lossless-320`, old accounts without this key keep `high` |
 | `normalize` | bool | loudness normalisation, default true (`!== false`) |
 | `crossfade` | number seconds | 0 (off), offered 0,1,2,3,5,8,12 |
 | `gapless` | bool | default true |

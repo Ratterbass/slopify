@@ -39,6 +39,7 @@ describe('OIDC public surface and password-login gate', () => {
     const registered = await app.inject({ method: 'POST', url: '/api/auth/register', payload: { invite, username: 'pw-user', password: 'a user password 1' } });
     expect(registered.statusCode).toBe(200);
     const target = registered.json().user.id;
+    expect((await app.inject({ url: '/api/prefs', headers: { authorization: `Bearer ${registered.json().token}` } })).json()).toMatchObject({ phoneQuality: 'lossless-320' });
     (app as any).db.prepare("INSERT INTO kv(k,v) VALUES('security:password-login','0')").run();
     expect((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'a secure test password' } })).statusCode).toBe(403);
     expect((await app.inject({ method: 'POST', url: '/api/auth/register', payload: { invite, username: 'pw-user2', password: 'a user password 2' } })).statusCode).toBe(403);

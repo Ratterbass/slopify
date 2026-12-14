@@ -3413,7 +3413,7 @@ Source: `components/Library.jsx:863-875` (ContextMenu with a `header`). Sheet ch
 
 | Sheet `kind` | Header icon | Header title | Header subtitle | Items (label → saved value) | Selected = |
 |---|---|---|---|---|---|
-| `phoneQuality` | `MI.play` | `'Streaming quality on phones'` | `'Applies from the next track on every phone signed in as you.'` | 4 QUALITIES (table below) → `phoneQuality: id` | `prefs.phoneQuality \|\| 'high'` |
+| `phoneQuality` | `MI.play` | `'Streaming quality on phones'` | `'Applies from the next track on every phone signed in as you.'` | phone quality options, including `lossless-320` → `phoneQuality: id` | `prefs.phoneQuality \|\| 'high'` for old accounts without the key; new accounts are seeded with `lossless-320` |
 | `quality` | `MI.play` | `'Streaming quality elsewhere'` | `'Desktop and tablet. Applies from the next track. Speakers always get the original file.'` | 4 QUALITIES → `quality: id` | `prefs.quality \|\| 'original'` |
 | `crossfade` | `MI.play` | `'Crossfade'` | `'Songs that end by themselves fade into the next. Albums played in order stay gapless.'` | `Off`, `1 second`, `2 seconds`, `3 seconds`, `5 seconds`, `8 seconds`, `12 seconds` → `crossfade: 0/1/2/3/5/8/12` (number) | `Number(prefs.crossfade) \|\| 0` |
 | `language` | `MI.gear` | `'Language'` | `'Saved to your account. Automatic follows the server, then this device.'` | `'Automatic'` (value `''`), then the 22 LANGUAGES (labels are native names, not translated) → `language: code` | localStorage `slopify.lang.user` (`''` = Automatic) |
@@ -3452,7 +3452,7 @@ Incoming patches from other clients (`App.jsx:707-714`): merge, with `theme` re-
 
 | Setting (label key) | Control (phone) | Options | Default | Storage | Effect |
 |---|---|---|---|---|---|
-| `'Streaming quality on phones'` | row → sheet | `original` / `high` / `normal` / `low` | `'high'` (320 kbps MP3) | account pref `phoneQuality` | The stream format on any client whose viewport is <= 760 px. Takes effect from the next track. **Native iOS app: always use this one.** (`App.jsx:316, 318-324`) |
+| `'Streaming quality on phones'` | row → sheet | `original` / `high` / `lossless-320` / `normal` / `low` | new accounts: `lossless-320`; old accounts without the key: `'high'` (320 kbps) | account pref `phoneQuality` | The stream format on any client whose viewport is <= 760 px. Takes effect from the next track. **Native iOS app: always use this one.** (`App.jsx:316, 318-324`) |
 | `'Streaming quality elsewhere'` | row → sheet | same | `'original'` | account pref `quality` | Desktop and tablet stream format. Speakers always get the original. |
 | (implicit) | none | | phone = true | `jf.losslessHls = isMobile` | Phones fetch `original` as Apple Lossless HLS (`App.jsx:320`) |
 | `'Normalize volume'` | toggle row | on / off | on (`normalize !== false`) | account pref `normalize` (bool) | Loudness-normalise to -14 LUFS. An album played in order keeps its own balance. Not applied on speakers or to lossless on iPhone (desktop hint, `Library.jsx:919`). |

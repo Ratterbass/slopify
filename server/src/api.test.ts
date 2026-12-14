@@ -130,6 +130,27 @@ describe('streaming', () => {
       await app.inject({ method: 'PATCH', url: '/api/prefs', payload: { phoneQuality: 'high' }, headers });
     }
   });
+  it('uses the 320 kbps mobile transcode fallback when a user has no phone quality preference', async () => {
+    const album = (await get('/api/albums?limit=1')).json().items[0];
+    const tid = (await get(`/api/albums/${album.id}`)).json().tracks[1].id;
+    const db = (app as any).db;
+    const uid = `mobile-default-${Date.now()}`;
+    const token = `mobile-default-token-${Date.now()}`;
+    db.prepare("INSERT INTO users (id,name,pass_hash,role,created) VALUES (?,?,'x','user',?)").run(uid, uid, Date.now());
+    db.prepare('INSERT INTO tokens (token,user_id,device,kind,created,last_seen) VALUES (?,?,?,\'phone\',?,?)').run(token, uid, 'test phone', Date.now(), Date.now());
+    db.prepare('INSERT INTO prefs (user_id,json,updated) VALUES (?,?,?)').run(uid, JSON.stringify({ preserveLossy: false }), Date.now());
+    const headers = { authorization: `Bearer ${token}`, 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' };
+    const quality = await app.inject({ method: 'GET', url: `/api/stream/${tid}/quality?mode=hls&max=aac-160`, headers });
+    expect(quality.statusCode).toBe(200);
+    expect(quality.json().format).toMatchObject({ codec: 'AAC', lossless: false, bitrate: 320000 });
+    const master = await app.inject({ method: 'GET', url: `/api/stream/${tid}/hls/master.m3u8?max=aac-160`, headers });
+    expect(master.statusCode).toBe(200);
+    expect(master.body).toContain('aac-320/index.m3u8');
+    expect(master.body).not.toContain('aac-160/index.m3u8');
+    db.prepare('DELETE FROM tokens WHERE token=?').run(token);
+    db.prepare('DELETE FROM prefs WHERE user_id=?').run(uid);
+    db.prepare('DELETE FROM users WHERE id=?').run(uid);
+  });
   it('serves the original with byte ranges', async () => {
     const t = (await get('/api/albums?limit=1')).json().items[0];
     const id = (await get(`/api/albums/${t.id}`)).json().tracks[0].id;
@@ -447,7 +468,7 @@ describe('likes, playlists, plays, home, prefs', () => {
   });
   it('patches prefs', async () => {
     await send('PATCH', '/api/prefs', { quality: 'aac-160' }); await send('PATCH', '/api/prefs', { theme: 'dark' });
-    expect((await get('/api/prefs')).json()).toEqual({ preserveLossy: false, quality: 'aac-160', phoneQuality: 'high', theme: 'dark' });
+    expect((await get('/api/prefs')).json()).toEqual({ preserveLossy: false, quality: 'aac-160', phoneQuality: 'lossless-320', theme: 'dark' });
   });
   it('admin status and scan trigger', async () => {
     const s = (await send('POST', '/api/admin/scan')).json(); expect(s.started).toBe(true);

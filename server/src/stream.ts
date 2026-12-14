@@ -420,6 +420,8 @@ export function registerStream(app: FastifyInstance, db: DB, cacheDir: string, s
         case 'low': return 'aac-96';
         case 'normal': return 'aac-160';
         case 'original': return LOSSLESS;
+        // `lossless-320` and unknown/missing choices use 320 kbps as the
+        // ceiling; keepOriginal still passes through compatible lossy sources.
         default: return 'aac-320';
       }
     }

@@ -86,6 +86,7 @@ describe('OIDC authorization code flow', () => {
     expect(exchange.json().user.name).toBe('mock-person');
     signedUserToken = exchange.json().token;
     expect((app as any).db.prepare('SELECT local_password FROM users WHERE id=?').get(exchange.json().user.id).local_password).toBe(0);
+    expect((await app.inject({ url: '/api/prefs', headers: { authorization: `Bearer ${signedUserToken}` } })).json()).toMatchObject({ phoneQuality: 'lossless-320' });
     expect((await app.inject({ method: 'POST', url: '/api/auth/oidc/exchange', payload: { ticket } })).statusCode).toBe(401);
   });
 

@@ -4,7 +4,7 @@ import * as oidc from 'openid-client';
 import type { DB } from './db.js';
 import { config } from './config.js';
 import { token as newToken, userId } from './ids.js';
-import { publicUser, type User } from './auth.js';
+import { publicUser, seedNewUserPrefs, type User } from './auth.js';
 import { auditEvent } from './audit.js';
 import { passwordLoginEnabled, setRuntimePasswordRecovery } from './security-settings.js';
 
@@ -209,6 +209,7 @@ export async function registerOidc(app: FastifyInstance, db: DB) {
           uid = userId();
           const admin = !!config.oidc.adminGroup && groupList.includes(config.oidc.adminGroup);
           db.prepare('INSERT INTO users (id,name,pass_hash,role,must_change_pw,created,local_password) VALUES (?,?,?,?,0,?,0)').run(uid, name, await import('argon2').then((a) => a.default.hash(newToken(), { type: a.default.argon2id })), admin ? 'admin' : 'user', now);
+          seedNewUserPrefs(db, uid);
         }
       }
       if (!identity) db.prepare('INSERT INTO user_identities (user_id,issuer,subject,email,created_at,last_login_at) VALUES (?,?,?,?,?,?)').run(uid!, issuer, sub, email || null, now, now);

@@ -18,6 +18,12 @@ const INVITE_TTL = 7 * 86400000;
 const ARGON2_OPTIONS = { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 1 } as const;
 const hashPassword = (password: string) => argon2.hash(password, ARGON2_OPTIONS);
 
+/** Defaults for accounts created after the mobile lossless-aware quality option was added. */
+export function seedNewUserPrefs(db: DB, id: string) {
+  db.prepare('INSERT INTO prefs (user_id, json, updated) VALUES (?, ?, ?)')
+    .run(id, JSON.stringify({ phoneQuality: 'lossless-320' }), Date.now());
+}
+
 // A temporary password an admin reads out or types into a message: three
 // groups of four from letters and digits nobody confuses (no 0/o, 1/l/i),
 // about 60 bits. Only good until the user picks their own.
@@ -36,7 +42,9 @@ export async function ensureAdmin(db: DB, name: string, pass: string) {
   }
   const hash = await hashPassword(pass);
   const weak = pass === 'admin';
-  db.prepare('INSERT INTO users (id, name, pass_hash, role, must_change_pw, created) VALUES (?, ?, ?, ?, ?, ?)').run(userId(), name, hash, 'admin', weak ? 1 : 0, Date.now());
+  const id = userId();
+  db.prepare('INSERT INTO users (id, name, pass_hash, role, must_change_pw, created) VALUES (?, ?, ?, ?, ?, ?)').run(id, name, hash, 'admin', weak ? 1 : 0, Date.now());
+  seedNewUserPrefs(db, id);
 }
 
 export function userByToken(db: DB, tok: string): User | undefined {
@@ -280,6 +288,7 @@ export function registerAuth(app: FastifyInstance, db: DB) {
       if (!inviteOk()) return 'invite';
       if (nameTaken()) return 'name';
       db.prepare('INSERT INTO users (id, name, pass_hash, role, must_change_pw, created) VALUES (?, ?, ?, ?, 0, ?)').run(id, body.data.username, hash, 'user', Date.now());
+      seedNewUserPrefs(db, id);
       db.prepare('DELETE FROM kv WHERE k IN (?, ?)').run(...inviteKeys);
       db.prepare('INSERT INTO tokens (token, user_id, device, kind, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)').run(t, id, 'web', 'web', Date.now(), Date.now());
       auditEvent(db, req, 'user.registered', id, body.data.username, id, { method: 'invite' });
