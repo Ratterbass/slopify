@@ -10,11 +10,11 @@ separate: Cloudflare's `CF-Access-*` headers are not Slopify credentials, and
 
 ## Cloudflare Access login on Android and iOS
 
-Android uses AndroidX Auth Tab (with a system Custom Tabs fallback) and
-Cloudflare Managed OAuth authorization code + PKCE. This runs the Access
-identity-provider flow in the system browser, which supports the device's
-passkey providers. The app receives a scoped OAuth Access token through the
-`slopify://access/complete` callback; it does not copy browser cookies. This is
+Android opens the installed system browser directly and uses Cloudflare Managed
+OAuth authorization code + PKCE. This lets Chrome or the user's chosen browser
+handle the Access identity-provider flow and passkeys. The app receives a scoped
+OAuth Access token through the `slopify://access/complete` app link; it does not
+copy browser cookies. This is
 separate from Slopify login, which still uses the configured method such as
 Pocket ID. Managed OAuth and Dynamic Client Registration must be enabled for
 the Slopify Access application, and the callback URI must be explicitly allowed.

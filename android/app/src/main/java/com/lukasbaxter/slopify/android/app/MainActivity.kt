@@ -4,10 +4,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.net.Uri
 import androidx.activity.ComponentActivity
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.browser.auth.AuthTabIntent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.lukasbaxter.slopify.android.core.auth.AccountState
@@ -18,15 +16,8 @@ import com.lukasbaxter.slopify.android.features.widget.WidgetLink
 val LocalAppModel = staticCompositionLocalOf<AppModel> { error("AppModel not provided") }
 
 class MainActivity : ComponentActivity() {
-    private lateinit var cloudflareAuthLauncher: ActivityResultLauncher<Intent>
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        cloudflareAuthLauncher = AuthTabIntent.registerActivityResultLauncher(this) { result ->
-            if (result.resultCode == AuthTabIntent.RESULT_OK) {
-                result.resultUri?.let { onNewIntent(Intent(Intent.ACTION_VIEW, it)) }
-            }
-        }
         enableEdgeToEdge()
         val model = (application as SlopifyApplication).model
         if (savedInstanceState == null) openWidgetLink(intent)
@@ -39,11 +30,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         openWidgetLink(intent)
     }
 
+    /** Use the installed browser itself so platform passkeys can participate in Access login. */
     fun launchCloudflareAccessAuth(url: String) {
-        AuthTabIntent.Builder().build().launch(cloudflareAuthLauncher, Uri.parse(url), "slopify")
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
     /** A home screen widget was tapped (`slopify://widget/...`): now playing, or a recent tile's page. */
