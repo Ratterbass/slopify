@@ -72,9 +72,15 @@ internal fun LoginForm(model: SignInModel) {
         s.loginError?.let { ErrorBanner(it) }
         if (s.cloudflareAccessRequired) {
             LoginButton(L("Continue with Cloudflare Access"), enabled = !s.busy) {
-                showAccessLogin.value = true
+                scope.launch {
+                    model.startCloudflareAccess()?.let { url ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            .onFailure { model.cloudflareAccessBrowserLaunchFailed() }
+                    }
+                }
             }
-            Text(L("This server is protected by Cloudflare Access. Authenticate to continue, then sign in to Slopify."), style = TextStyles.marginal, color = theme.fgDim)
+            Text(L("Opens your system browser so you can use passkeys. Cloudflare Managed OAuth must be enabled."), style = TextStyles.marginal, color = theme.fgDim)
+            SignInTextLink(L("Use the in-app browser instead"), enabled = !s.busy) { showAccessLogin.value = true }
         }
         if (invite && s.passwordLoginEnabled) {
             Text(

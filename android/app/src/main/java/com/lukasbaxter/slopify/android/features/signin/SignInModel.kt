@@ -181,7 +181,15 @@ internal class SignInModel(private val backend: SignInBackend, private val store
 
     suspend fun startCloudflareAccess(): String? {
         val base = flow.value.base ?: return null
-        return runCatching { backend.startCloudflareAccess(base) }.onFailure { set { copy(loginError = SignInRules.message(it)) } }.getOrNull()
+        set { copy(busy = true, loginError = null) }
+        return try { backend.startCloudflareAccess(base) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { set { copy(loginError = SignInRules.message(e)) }; null }
+        finally { set { copy(busy = false) } }
+    }
+
+    fun cloudflareAccessBrowserLaunchFailed() {
+        set { copy(loginError = "Could not open a browser for Cloudflare Access sign-in.") }
     }
 
     suspend fun completeCloudflareAccess(callback: String) {
@@ -189,6 +197,7 @@ internal class SignInModel(private val backend: SignInBackend, private val store
         set { copy(busy = true, loginError = null) }
         try {
             backend.completeCloudflareAccess(callback, base)
+            backend.cloudflareAccessCompleted()
             set { copy(cloudflareAccessRequired = false) }
             enter()
         } catch (e: CancellationException) { throw e }

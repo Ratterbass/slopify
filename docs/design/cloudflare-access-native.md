@@ -8,7 +8,19 @@ must never create or change a Slopify account. The two credentials stay
 separate: Cloudflare's `CF-Access-*` headers are not Slopify credentials, and
 `X-Slopify-Token` is not a Cloudflare credential.
 
-## Recommended mobile setup: in-app Access login
+## Android: system-browser Access login for passkeys
+
+Android's primary Cloudflare Access sign-in opens the system browser and uses
+Managed OAuth authorization code + PKCE, returning to `slopify://access/complete`.
+This gives Cloudflare's login page a browser with passkey support and returns a
+scoped Access OAuth token to the app instead of trying to copy browser cookies.
+The Access application must have Managed OAuth and Dynamic Client Registration
+enabled, and allow the exact callback URI. If discovery or registration is not
+available, the sign-in screen offers the embedded-browser fallback; the fallback
+does not support Cloudflare passkeys on devices whose WebView reports them as
+unavailable.
+
+## Embedded-browser fallback: Access cookie session
 
 When a user request is challenged, the native app opens an embedded browser at
 the server's `/api/healthz` endpoint. Cloudflare Access handles its normal
@@ -25,9 +37,10 @@ after copying the session; iOS uses a non-persistent WebKit data store. The
 session lasts in the app process until Cloudflare expires it or the app exits.
 After expiry, the app opens the login page again.
 
-The same flow is available before Slopify sign-in. The app first accepts the
-Access cookie, then loads password and OIDC configuration through that session,
-so the Pocket ID sign-in button appears when the server advertises it.
+The embedded flow remains available before Slopify sign-in and for deployments
+that do not enable Managed OAuth. The app first accepts the Access cookie, then
+loads password and OIDC configuration through that session, so the Pocket ID
+sign-in button appears when the server advertises it.
 
 The cookie is a bearer credential. Native requests restrict it by exact origin
 (scheme, host, and port), never send it to local playback devices, and do not
@@ -61,12 +74,11 @@ The current deployment returned the Slopify SPA HTML from NPM for
 native app therefore cannot use Cloudflare Managed OAuth discovery at this
 origin. The embedded browser flow does not depend on that endpoint.
 
-Managed OAuth remains an option for a deployment that serves valid Cloudflare
-OAuth metadata and enables Dynamic Client Registration. It uses authorization
-code + PKCE, a public native client, and a separately registered callback such
-as `slopify://access/complete`. Cloudflare Managed OAuth is separate from the
-Pocket ID login flow. If discovery returns non-JSON, the Access application or
-proxy is not serving the expected metadata.
+Managed OAuth uses authorization code + PKCE, a public native client, and the
+registered callback `slopify://access/complete`. It is separate from Slopify's
+Pocket ID login flow. If discovery returns non-JSON, enable Managed OAuth for
+the Access application and verify that the `/.well-known/oauth-authorization-server`
+request reaches Cloudflare Access instead of a cached or SPA fallback response.
 
 ## Request coverage
 

@@ -87,6 +87,8 @@ private class SignInFakeBackend : SignInBackend {
     var signInError: Exception? = null
     var oidcEnabled = false
     var oidcStartError: Exception? = null
+    var accessRequired = false
+    var accessCompletions = 0
     val probes = mutableListOf<Pair<String, Double>>()
     val signIns = mutableListOf<List<String?>>()
     val registers = mutableListOf<List<String?>>()
@@ -106,6 +108,9 @@ private class SignInFakeBackend : SignInBackend {
     override suspend fun completeOidc(ticket: String, base: String, main: String?) {
         oidcCompletions += listOf(ticket, base, main)
     }
+    override fun cloudflareAccessRequired(base: String): Boolean = accessRequired
+    override fun cloudflareAccessCompleted() { accessRequired = false; accessCompletions++ }
+    override suspend fun completeCloudflareAccess(callback: String, base: String) = Unit
     override suspend fun signIn(base: String, main: String?, username: String, password: String) {
         signInError?.let { throw it }
         signIns += listOf(base, main, username, password)
@@ -301,6 +306,23 @@ class SignInModelTest {
         val m = make(SignInFakeBackend())
         m.use("http://192.168.1.10:8080")
         assertEquals("http://192.168.1.10:8080", m.state.value.main)
+    }
+
+    @Test fun cloudflareBrowserCallbackClearsChallengeBeforeLoadingSlopifyLoginOptions() = runTest {
+        val backend = SignInFakeBackend().apply {
+            answering = setOf("https://music.example.com")
+            accessRequired = true
+        }
+        val model = make(backend)
+        model.setMain("music.example.com")
+        model.connect()
+        assertTrue(model.state.value.cloudflareAccessRequired)
+
+        model.completeCloudflareAccess("slopify://access/complete?state=state&code=code")
+
+        assertEquals(1, backend.accessCompletions)
+        assertFalse(model.state.value.cloudflareAccessRequired)
+        assertEquals(SignInStage.Login, model.state.value.stage)
     }
 }
 
