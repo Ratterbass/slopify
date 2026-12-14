@@ -3,6 +3,9 @@ package com.lukasbaxter.slopify.android.features.account
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +51,7 @@ internal fun AccountSettingsScreen() {
     val scope = rememberCoroutineScope()
     val prefs by account.prefs.collectAsStateWithLifecycle()
     val user by account.user.collectAsStateWithLifecycle()
+    val saved by account.saved.collectAsStateWithLifecycle()
     val colors by app.themeStore.colors.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val appVersion = remember(context) {
@@ -55,6 +60,9 @@ internal fun AccountSettingsScreen() {
         AccountSettingsLogic.appVersion(info.versionName, info.longVersionCode)
     }
     var sheet by remember { mutableStateOf<AccountSettingsSheet?>(null) }
+    var showCloudflareToken by remember { mutableStateOf(false) }
+    var cloudflareClientId by remember { mutableStateOf("") }
+    var cloudflareClientSecret by remember { mutableStateOf("") }
     var languagePick by remember { mutableStateOf(Localizer.shared.userPick) }
     LaunchedEffect(prefs["language"]) { languagePick = Localizer.shared.userPick }
 
@@ -123,6 +131,17 @@ internal fun AccountSettingsScreen() {
 
         AccountConcertSettings()
 
+        AccountSettingsHeading(L("Connection"))
+        AccountSettingsRow(L("Cloudflare Access"), if (saved?.cloudflareClientId.isNullOrBlank()) L("Service token not configured") else L("Service token configured")) {
+            cloudflareClientId = saved?.cloudflareClientId.orEmpty()
+            cloudflareClientSecret = saved?.cloudflareClientSecret.orEmpty()
+            showCloudflareToken = true
+        }
+        AccountSettingsRow(L("Sign in with browser"), L("Authenticate with Cloudflare Access"), chevron = false) {
+            account.retryCloudflareAccessLogin()
+        }
+        AccountSettingsCaption(L("Cloudflare Access opens in an in-app browser. Service Auth credentials are an optional alternative. PocketID still handles your Slopify login."))
+
         AccountSettingsHeading(L("Language"))
         AccountSettingsRow(L("Language"), AccountSettingsLogic.languageLabel(languagePick)) {
             val all = listOf("" to L("Automatic")) + Localizer.languages
@@ -162,6 +181,19 @@ internal fun AccountSettingsScreen() {
         AccountAboutBlock()
     }
     AccountSettingsSheetHost(sheet) { sheet = null }
+    if (showCloudflareToken) AlertDialog(
+        onDismissRequest = { showCloudflareToken = false },
+        title = { Text(L("Cloudflare Service Token")) },
+        text = {
+            Column {
+                Text(L("Enter the Client ID and Client Secret from a Cloudflare Access Service Auth policy. Values are encrypted with Android Keystore and sent only to this server address."), modifier = Modifier.padding(bottom = 12.dp))
+                OutlinedTextField(cloudflareClientId, { cloudflareClientId = it }, label = { Text(L("Client ID")) }, singleLine = true, modifier = Modifier.padding(bottom = 8.dp))
+                OutlinedTextField(cloudflareClientSecret, { cloudflareClientSecret = it }, label = { Text(L("Client Secret")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            }
+        },
+        confirmButton = { TextButton(onClick = { account.setCloudflareServiceToken(cloudflareClientId, cloudflareClientSecret); showCloudflareToken = false }) { Text(L("Save")) } },
+        dismissButton = { TextButton(onClick = { cloudflareClientId = ""; cloudflareClientSecret = ""; account.setCloudflareServiceToken("", ""); showCloudflareToken = false }) { Text(L("Remove")) } },
+    )
 }
 
 private fun qualitySheet(key: AccountSettingsLogic.QualityKey, prefs: Prefs, save: (Prefs) -> Unit): AccountSettingsSheet {

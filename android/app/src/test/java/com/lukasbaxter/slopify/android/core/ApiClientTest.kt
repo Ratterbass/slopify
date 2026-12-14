@@ -37,6 +37,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -85,9 +86,26 @@ class ApiClientCallTest {
             s.accessChallenges += "/api/healthz"
             val api = s.client()
             var signedOut = false
+            var accessRequired = false
             api.onUnauthorized = { signedOut = true }
+            api.onAccessRequired = { accessRequired = true }
             assertTrue(api.healthzOK(2.0))
             assertEquals(false, signedOut)
+            assertTrue("Access challenge asks the signed-in UI to authenticate", accessRequired)
+        }
+    }
+
+    @Test fun followedCloudflareLoginRedirectMeansAccessRequiredAndReachable() = runTest {
+        StubServer().use { s ->
+            s.accessRedirects += "/api/healthz"
+            val api = s.client()
+            var prompt = false
+            var signedOut = false
+            api.onAccessRequired = { prompt = true }
+            api.onUnauthorized = { signedOut = true }
+            assertTrue(api.healthzOK(2.0))
+            assertTrue(prompt)
+            assertFalse(signedOut)
         }
     }
 

@@ -11,7 +11,7 @@ final class ImageLoader: @unchecked Sendable {
     static let shared = ImageLoader()
 
     let session: URLSession
-    @MainActor var accessAuthorization: (() -> (host: String, port: Int?, token: String?))?
+    @MainActor var accessAuthorization: (() -> (host: String, port: Int?, token: String?, proxyHeaders: [String: String]))?
     private let memory = NSCache<NSURL, UIImage>()
     private let lock = NSLock()
     private var inflight: [NSURL: Task<UIImage?, Never>] = [:]
@@ -66,6 +66,9 @@ final class ImageLoader: @unchecked Sendable {
         let auth = await MainActor.run { accessAuthorization?() }
         if let auth, url.host?.lowercased() == auth.host.lowercased(), url.port == auth.port, let token = auth.token {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let auth, url.host?.lowercased() == auth.host.lowercased(), url.port == auth.port {
+            auth.proxyHeaders.forEach { req.setValue($0.value, forHTTPHeaderField: $0.key) }
         }
         guard let (data, resp) = try? await session.data(for: req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty else { return nil }

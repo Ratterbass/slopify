@@ -25,8 +25,13 @@ struct CloudflareManagedOAuth {
         var root = URLComponents(); root.scheme = "https"; root.host = host; root.port = base.port
         guard let origin = root.url else { throw error("Invalid server address.") }
         let metadataURL = origin.appending(path: ".well-known/oauth-authorization-server")
-        let (data, _) = try await session.data(from: metadataURL)
-        let metadata = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        let (data, response) = try await session.data(from: metadataURL)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw error("Cloudflare OAuth discovery failed (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)). Confirm Managed OAuth is enabled for this Access application.")
+        }
+        let metadata: [String: Any]
+        do { metadata = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:] }
+        catch { throw Self.error("Cloudflare OAuth discovery returned a non-JSON response. Confirm the Access app is configured for Managed OAuth and that its discovery endpoint is reachable.") }
         guard let authText = metadata["authorization_endpoint"] as? String,
               let tokenText = metadata["token_endpoint"] as? String,
               let registrationText = metadata["registration_endpoint"] as? String,
@@ -42,11 +47,16 @@ struct CloudflareManagedOAuth {
         var request = URLRequest(url: registration)
         request.httpMethod = "POST"; request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        let (registered, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 || (response as? HTTPURLResponse)?.statusCode == 201,
-              let json = try JSONSerialization.jsonObject(with: registered) as? [String: Any],
-              let clientId = json["client_id"] as? String, !clientId.isEmpty, clientId.count <= 512 else {
-            throw error("Cloudflare Access could not register this app. Check Managed OAuth and dynamic client registration settings.")
+        let (registered, registrationResponse) = try await session.data(for: request)
+        let registrationStatus = (registrationResponse as? HTTPURLResponse)?.statusCode ?? 0
+        guard registrationStatus == 200 || registrationStatus == 201 else {
+            throw error("Cloudflare rejected native client registration (HTTP \(registrationStatus)). Enable dynamic client registration and allow the redirect URI \(callback.absoluteString) in the Access application.")
+        }
+        let registrationJSON: [String: Any]
+        do { registrationJSON = try JSONSerialization.jsonObject(with: registered) as? [String: Any] ?? [:] }
+        catch { throw Self.error("Cloudflare client registration returned a non-JSON response (HTTP \(registrationStatus)). Check Managed OAuth and Dynamic Client Registration for this Access app.") }
+        guard let clientId = registrationJSON["client_id"] as? String, !clientId.isEmpty, clientId.count <= 512 else {
+            throw error("Cloudflare client registration did not return a client_id. Check the Access app's dynamic client registration settings and allowed redirect URI.")
         }
         let pending = Pending(clientId: clientId, verifier: verifier, state: state, authorizationEndpoint: auth, tokenEndpoint: token, resource: origin.absoluteString)
         var c = URLComponents(url: auth, resolvingAgainstBaseURL: false)!

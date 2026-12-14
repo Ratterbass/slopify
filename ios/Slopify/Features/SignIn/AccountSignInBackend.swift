@@ -10,12 +10,12 @@ final class AccountSignInBackend: SignInBackend {
     private(set) var accessRequired = false
     func probe(_ url: URL, timeout: TimeInterval) async -> Bool {
         account.useCloudflareAccess(base: url)
-        let client = APIClient(baseURL: url, session: account.api.session)
-        client.accessToken = account.api.accessToken
+        let client = client(base: url)
         client.onAccessRequired = { [weak self] in self?.accessRequired = true }
         return await client.healthzOK(timeout: timeout)
     }
     func cloudflareAccessRequired(base: URL) -> Bool { accessRequired }
+    func cloudflareAccessCompleted() { accessRequired = false }
     func cloudflareAccessSignIn(base: URL) async throws {
         let start = try await account.startCloudflareAccess(base: base)
         let callback = try await NativeOIDC.shared.authenticate(start, callbackHost: "access")
@@ -36,11 +36,11 @@ final class AccountSignInBackend: SignInBackend {
     func pair(base: URL, code: String) async throws { try await account.pair(base: base, code: code) }
     func pair(base: URL, main: URL, code: String) async throws { try await account.pair(base: base, main: main, code: code) }
     func passwordLoginEnabled(base: URL) async -> Bool {
-        let client = APIClient(baseURL: base, session: account.api.session); client.accessToken = account.api.accessToken
+        let client = client(base: base)
         return (try? await client.passwordLoginEnabled()) ?? true
     }
     func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?) {
-        let client = APIClient(baseURL: base, session: account.api.session); client.accessToken = account.api.accessToken
+        let client = client(base: base)
         guard let config = try? await client.oidcConfig() else { return (false, nil) }
         return (config.enabled, config.providerName)
     }
@@ -71,4 +71,19 @@ final class AccountSignInBackend: SignInBackend {
     }
 
     func setHome(_ url: URL) { account.setHome(url, off: false) }
+
+    private func client(base: URL) -> APIClient {
+        APIClient(baseURL: base, session: account.api.session).withAccess(from: account.api)
+    }
+}
+
+private extension APIClient {
+    func withAccess(from source: APIClient) -> APIClient {
+        accessToken = source.accessToken
+        accessCookieHeader = source.accessCookieHeader
+        accessCookieOrigin = source.accessCookieOrigin
+        proxyHeaders = source.proxyHeaders
+        proxyHeaderOrigin = source.proxyHeaderOrigin
+        return self
+    }
 }

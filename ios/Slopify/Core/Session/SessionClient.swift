@@ -73,8 +73,8 @@ final class SessionClient {
     @ObservationIgnored private var rxAt: [NowPlaying: Double] = [:]
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
-    convenience init(accessToken: @escaping () -> String? = { nil }) {
-        self.init(defaults: .standard, makeSocket: { SocketConnection(url: $0, accessToken: accessToken()) })
+    convenience init(accessToken: @escaping () -> String? = { nil }, proxyHeaders: @escaping () -> [String: String] = { [:] }) {
+        self.init(defaults: .standard, makeSocket: { SocketConnection(url: $0, accessToken: accessToken(), proxyHeaders: proxyHeaders()) })
     }
 
     init(defaults: UserDefaults, makeSocket: @escaping (URL) -> SocketTransport) {

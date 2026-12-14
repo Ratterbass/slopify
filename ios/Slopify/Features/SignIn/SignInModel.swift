@@ -42,6 +42,7 @@ protocol SignInBackend: AnyObject {
     /// A home address typed before sign-in, applied once signed in.
     func setHome(_ url: URL)
     func cloudflareAccessRequired(base: URL) -> Bool
+    func cloudflareAccessCompleted()
     func cloudflareAccessSignIn(base: URL) async throws
     func completeCloudflareAccess(callback: URL, base: URL) async throws
 }
@@ -53,6 +54,7 @@ extension SignInBackend {
     func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?) { (false, nil) }
     func oidcSignIn(base: URL, main: URL?) async throws { throw NSError(domain: "SlopifyOIDC", code: 1) }
     func cloudflareAccessRequired(base: URL) -> Bool { false }
+    func cloudflareAccessCompleted() {}
     func cloudflareAccessSignIn(base: URL) async throws { throw NSError(domain: "CloudflareAccess", code: 1) }
     func completeCloudflareAccess(callback: URL, base: URL) async throws { throw NSError(domain: "CloudflareAccess", code: 1) }
     func signIn(base: URL, main: URL, username: String, password: String) async throws {
@@ -206,6 +208,13 @@ final class SignInModel {
         defer { busy = false }
         do { try await backend.cloudflareAccessSignIn(base: base); cloudflareAccessRequired = false; await enter() }
         catch { loginError = error.localizedDescription }
+    }
+
+    func accessLoginCompleted() async {
+        guard base != nil else { return }
+        backend.cloudflareAccessCompleted()
+        cloudflareAccessRequired = false
+        await enter()
     }
 
     func completeCloudflareAccess(_ callback: URL) async {

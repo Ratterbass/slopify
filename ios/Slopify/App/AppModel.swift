@@ -24,8 +24,8 @@ final class AppModel {
     init() {
         let account = Account()
         self.account = account
-        self.session = SessionClient(accessToken: { account.api.accessToken })
-        ImageLoader.shared.accessAuthorization = { (account.api.baseURL.host ?? "", account.api.baseURL.port, account.api.accessToken) }
+        self.session = SessionClient(accessToken: { account.api.accessToken }, proxyHeaders: { account.api.proxyHeaders(for: account.api.webSocketURL) })
+        ImageLoader.shared.accessAuthorization = { (account.api.baseURL.host ?? "", account.api.baseURL.port, account.api.accessToken, account.api.proxyHeaders(for: account.api.baseURL)) }
         themeStore = ThemeStore(account: account)
         library = LibraryStore()
         LibraryStore.shared = library
@@ -53,6 +53,7 @@ final class AppModel {
         ToastCenter.shared.themeStore = themeStore
         Localizer.shared.follow(account)
         account.onBaseChanged = { [weak self] base in self?.session.move(to: base) }
+        account.onAccessRestored = { [weak self] in Task { await self?.start() } }
         account.onPrefsPatched = { [weak self] patch in self?.session.sendPrefs(patch) }
         session.onLike = { [weak self] id, liked in self?.likes.remote(id, liked: liked) }
         session.onPrefs = { [weak self] patch in

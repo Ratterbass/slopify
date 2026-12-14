@@ -8,11 +8,13 @@ final class CloudflareAssetLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     private let session: URLSession
     private let accessToken: @MainActor @Sendable () -> String?
     private let slopifyToken: @MainActor @Sendable () -> String?
+    private let proxyHeaders: @MainActor @Sendable (URL) -> [String: String]
     private let refresh: @MainActor @Sendable () async -> String?
 
-    init(accessToken: @escaping @MainActor @Sendable () -> String?, slopifyToken: @escaping @MainActor @Sendable () -> String?, refresh: @escaping @MainActor @Sendable () async -> String?) {
+    init(accessToken: @escaping @MainActor @Sendable () -> String?, slopifyToken: @escaping @MainActor @Sendable () -> String?, proxyHeaders: @escaping @MainActor @Sendable (URL) -> [String: String] = { _ in [:] }, refresh: @escaping @MainActor @Sendable () async -> String?) {
         self.accessToken = accessToken
         self.slopifyToken = slopifyToken
+        self.proxyHeaders = proxyHeaders
         self.refresh = refresh
         let config = URLSessionConfiguration.default
         config.waitsForConnectivity = false
@@ -37,13 +39,16 @@ final class CloudflareAssetLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
             let end = dataRequest.requestsAllDataToEndOfResource ? nil : start + Int64(dataRequest.requestedLength) - 1
             request.setValue(end.map { "bytes=\(start)-\($0)" } ?? "bytes=\(start)-", forHTTPHeaderField: "Range")
         }
-        if let token = await accessToken() {
+        let accessHeaders = await proxyHeaders(url)
+        let cookieMode = accessHeaders["Cookie"] != nil
+        if !cookieMode, let token = await accessToken() {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             if let slopify = await slopifyToken() { request.setValue(slopify, forHTTPHeaderField: "X-Slopify-Token") }
         }
+        for (name, value) in accessHeaders { request.setValue(value, forHTTPHeaderField: name) }
         do {
             var (data, response) = try await session.data(for: request)
-            if (response as? HTTPURLResponse)?.statusCode == 401, let renewed = await refresh() {
+            if !cookieMode, (response as? HTTPURLResponse)?.statusCode == 401, let renewed = await refresh() {
                 request.setValue("Bearer \(renewed)", forHTTPHeaderField: "Authorization")
                 if let slopify = await slopifyToken() { request.setValue(slopify, forHTTPHeaderField: "X-Slopify-Token") }
                 (data, response) = try await session.data(for: request)

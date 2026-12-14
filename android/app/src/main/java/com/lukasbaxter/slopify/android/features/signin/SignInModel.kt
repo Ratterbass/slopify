@@ -27,6 +27,7 @@ internal interface SignInBackend {
     suspend fun startCloudflareAccess(base: String): String = error("Cloudflare Access is unavailable")
     suspend fun completeCloudflareAccess(callback: String, base: String) { error("Cloudflare Access is unavailable") }
     fun cloudflareAccessRequired(base: String): Boolean = false
+    fun cloudflareAccessCompleted() {}
     suspend fun register(base: String, main: String?, invite: String, username: String, password: String)
     suspend fun changePassword(new: String)
     /** A home address typed before sign-in, applied once signed in. */
@@ -193,6 +194,13 @@ internal class SignInModel(private val backend: SignInBackend, private val store
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { set { copy(loginError = SignInRules.message(e)) } }
         finally { set { copy(busy = false) } }
+    }
+
+    suspend fun accessLoginCompleted() {
+        if (flow.value.base == null) return
+        backend.cloudflareAccessCompleted()
+        set { copy(cloudflareAccessRequired = false, loginError = null) }
+        enter()
     }
 
     // Invite

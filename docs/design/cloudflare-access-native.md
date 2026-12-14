@@ -1,91 +1,105 @@
 # Native apps behind Cloudflare Access
 
-## Scope and separation
+## Authentication layers
 
-The native apps have two independent authentication layers. Cloudflare Access
-protects the network path to the configured Slopify origin; Pocket ID remains
-Slopify's OIDC identity provider and supplies the Slopify account token. Passing
-Access must never create a Slopify account, change the Slopify user, or replace
-the Slopify bearer token. Access tokens and Slopify tokens are stored separately.
+Cloudflare Access protects the network path to Slopify. Pocket ID remains
+Slopify's OIDC provider and issues the Slopify account token. Passing Access
+must never create or change a Slopify account. The two credentials stay
+separate: Cloudflare's `CF-Access-*` headers are not Slopify credentials, and
+`X-Slopify-Token` is not a Cloudflare credential.
 
-## Current client behavior
+## Recommended mobile setup: in-app Access login
 
-Android (Kotlin/Compose) and iOS (SwiftUI) use independent API clients and
-platform secure storage. Each can hold two separate credentials: a Slopify
-session token and a Cloudflare Access OAuth token. REST calls send the Access
-token as `Authorization: Bearer ...` and the Slopify token as
-`X-Slopify-Token`. Without Access, existing Slopify bearer authentication stays
-unchanged. WebSockets authenticate Access on the HTTP upgrade; Slopify's token
-continues in the existing `hello` frame. Media requests carry both headers too,
-including artwork and offline downloads. Android attaches them through Media3's
-request resolver. iOS uses an AVAsset resource loader that forwards byte ranges
-and rewrites HLS playlists so child playlists and segments use the same
-authenticated loader. Tokens are not put in media URLs.
+When a user request is challenged, the native app opens an embedded browser at
+the server's `/api/healthz` endpoint. Cloudflare Access handles its normal
+browser redirect and identity-provider login (for example Pocket ID). After
+the redirect reaches Slopify, the app copies Access cookies for that exact
+server origin into process memory and verifies them with a native health check.
+Subsequent API, WebSocket, artwork, download, and audio requests send those
+cookies only to that same origin. The Slopify account token remains separate.
 
-## Proposed native Access flow
+This works with ordinary Access browser policies and does not require Managed
+OAuth discovery or a manually entered credential. The app does not save these
+cookies to preferences or secure storage. Android clears its WebView cookie jar
+after copying the session; iOS uses a non-persistent WebKit data store. The
+session lasts in the app process until Cloudflare expires it or the app exits.
+After expiry, the app opens the login page again.
 
-Cloudflare Access Managed OAuth (authorization code + PKCE, public native
-client, dynamic client registration) runs independently from Slopify OIDC. On
-an Access challenge, the apps fetch OAuth metadata from the configured server,
-register a public client, open the system browser, validate the exact callback
-and `state`, exchange the code, and store Access tokens in Android encrypted
-preferences or the iOS Keychain. Refresh tokens are retained if the server does
-not rotate them. On an expired Access token the Slopify session stays signed in
-and the app offers Access reauthentication. Pocket ID remains the provider for
-the Slopify user account after Access succeeds.
+The same flow is available before Slopify sign-in. The app first accepts the
+Access cookie, then loads password and OIDC configuration through that session,
+so the Pocket ID sign-in button appears when the server advertises it.
 
-Cloudflare Managed OAuth uses `Authorization: Bearer <Access token>`. Since
-Slopify uses that header too, native requests that have both credentials need a
-separate Slopify credential header; legacy clients continue using the existing
-Bearer header. WebSocket Access authentication belongs on the HTTP upgrade,
-while Slopify's existing hello-frame token remains unchanged.
+The cookie is a bearer credential. Native requests restrict it by exact origin
+(scheme, host, and port), never send it to local playback devices, and do not
+log it. Cloudflare strict Service Auth headers and browser cookies are mutually
+exclusive in request construction because Service Auth mode ignores cookies.
 
-## Media and reachability constraints
+## Optional fallback: Service Auth headers
 
-Every request to an Access-protected origin must satisfy Access, including
-artwork, downloads, HLS playlists and segments, progressive audio, and WebSocket
-upgrade. A health probe should count a valid Cloudflare Access challenge as
-evidence that the origin is reachable, not as Slopify API health. Login and
-refresh endpoints themselves must be reachable before an Access token exists.
+The mobile apps use the same custom-header pattern as Immich. Create a
+Cloudflare Service Token and a Service Auth policy scoped to the Slopify Access
+application. In Slopify Settings → Connection → Cloudflare Access, enter the
+token's Client ID and Client Secret. Android encrypts them with Android
+Keystore; iOS stores them in the device-only Keychain. Both apps restrict the
+headers to the configured server origin and apply them to REST requests,
+WebSocket upgrades, artwork, offline downloads, and audio requests. Values do
+not appear in URLs or logs.
 
-Managed OAuth's opaque Access token is accepted as an HTTP Bearer token by
-Cloudflare; it is distinct from the browser `CF_Authorization` cookie. The iOS
-custom resource loader is required because AVPlayer has no stable public
-per-request header API for HLS redirects and nested segments. The Access token
-is sent only to the configured Slopify origin; the Slopify credential uses the
-separate header introduced by the server's backward-compatible auth alias.
+Pocket ID still performs the user's Slopify login after Cloudflare allows the
+request through. A Service Auth policy represents the service token, so anyone
+holding it can pass the Access layer. Protect and rotate the token like a
+password, and scope the policy to this application.
 
-## Cloudflare configuration and verification
+Immich's mobile API service exposes configured custom headers to its network
+layer; this is the reference pattern for the Slopify implementation:
+[Immich mobile API service](https://github.com/immich-app/immich/blob/main/mobile/lib/services/api.service.dart).
 
-For a self-hosted Access application, an administrator must enable Managed
-OAuth and dynamic client registration and allow the exact redirect URI
-`slopify://access/complete`. Configure the app's Access policy for the users who
-may reach Slopify; a valid Access session does not sign the user into a Slopify
-account. The native apps do not contain a Cloudflare app ID, client secret, or
-service token. The apps currently register a public OAuth client when the user
-chooses “Continue with Cloudflare Access.”
+## Managed OAuth
 
-If the Access policy requires interactive authentication, the system browser
-handles it and returns to Slopify. The callback scheme is registered by the
-native apps and is separate from the Slopify OIDC callback. If an Access token
-expires while the Slopify app is in use, API calls attempt its stored refresh
-token once; if refresh fails or Access requests a new interactive session, the
-app presents a separate Access sign-in prompt. This does not sign out the
-Slopify account.
+The current deployment returned the Slopify SPA HTML from NPM for
+`/.well-known/oauth-authorization-server`, rather than OAuth metadata. The
+native app therefore cannot use Cloudflare Managed OAuth discovery at this
+origin. The embedded browser flow does not depend on that endpoint.
+
+Managed OAuth remains an option for a deployment that serves valid Cloudflare
+OAuth metadata and enables Dynamic Client Registration. It uses authorization
+code + PKCE, a public native client, and a separately registered callback such
+as `slopify://access/complete`. Cloudflare Managed OAuth is separate from the
+Pocket ID login flow. If discovery returns non-JSON, the Access application or
+proxy is not serving the expected metadata.
+
+## Request coverage
+
+Android's API client applies the cookie or headers to REST requests. Media3 applies them
+to progressive and HLS audio requests; the offline downloader and WebSocket
+upgrade use the same origin-scoped configuration. iOS applies them through its
+API client, WebSocket upgrade, image loader, background download transport, and
+AVAsset resource loader. The AVAsset loader preserves byte ranges and rewrites
+HLS playlists so child playlists and segments retain authenticated requests.
+
+Requests to a different host, scheme, or port do not receive the Access cookie or service token.
+This avoids sending it to a detected local address when the app switches between
+the public server and a home address. Health checks use the configured headers
+when they target the configured origin. An Access challenge indicates that the
+server path answered but remains gated; it does not sign the user out of
+Slopify.
+
+## Cloudflare configuration
+
+1. Add a browser-based Access policy to the Slopify application and make sure
+   its identity provider is configured (for example, Pocket ID).
+2. Sign into Slopify on a network that can reach the app. If Access challenges
+   a later request, complete the sign-in in the in-app browser.
+3. If the deployment intentionally uses Service Auth instead, create a Service
+   Token and enter its Client ID and Client Secret under Settings → Connection
+   → Cloudflare Access.
+
+If the Access policy must authenticate an individual Cloudflare user, configure
+Managed OAuth instead and ensure its discovery endpoint and registration
+endpoint return JSON. The app does not bundle Cloudflare IDs, secrets, or
+service tokens.
 
 Cloudflare documentation consulted 2026-12-14:
 
-- [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/): protected-resource challenge/discovery, public client flow, PKCE, redirect URI configuration and opaque Access tokens.
-- [Authorization cookie](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/): browser Access cookies are distinct from non-browser Managed OAuth credentials.
-
-## Verification and limits
-
-Android's Access auth is covered by callback validation and API challenge
-tests; its Kotlin compilation and focused unit tests should be run with the
-normal native build. iOS has callback validation tests plus standalone Swift
-type-checking for the OAuth and HLS loader. A real Cloudflare Access tenant is
-needed to verify DCR, policy behavior, native callback return, and playback end
-to end. If DCR is disabled or the app's redirect URI is not allowed, the flow
-fails with an actionable login error; Access policy denial remains an Access
-denial. Keep `X-Slopify-Token` accepted only as the application's ordinary
-Slopify credential and do not treat it as an Access credential.
+- [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/): metadata, public client flow, PKCE and redirect URI configuration.
+- [Authorization cookie](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/): browser Access cookies differ from non-browser credentials.

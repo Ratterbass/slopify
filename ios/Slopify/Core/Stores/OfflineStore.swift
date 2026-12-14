@@ -373,7 +373,7 @@ final class OfflineStore {
         for attempt in 0..<3 {
             if Task.isCancelled { return .paused }
             do {
-                let got = try await transport.fetch(url, to: base, token: api.token, accessToken: api.accessToken)
+                let got = try await transport.fetch(url, to: base, token: api.token, accessToken: api.accessToken, proxyHeaders: api.proxyHeaders(for: url))
                 guard index.tracks[tid] != nil else {
                     // Its collection went while it downloaded.
                     deleteUnheld([got.file.lastPathComponent]); return .failed(L("Download was cancelled"))

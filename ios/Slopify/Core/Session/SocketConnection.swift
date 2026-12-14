@@ -17,7 +17,7 @@ final class SocketConnection: NSObject, URLSessionWebSocketDelegate, @unchecked 
     private var task: URLSessionWebSocketTask!
     private var finished = false
 
-    init(url: URL, accessToken: String? = nil) {
+    init(url: URL, accessToken: String? = nil, proxyHeaders: [String: String] = [:]) {
         (events, continuation) = AsyncStream.makeStream(of: Event.self)
         super.init()
         let q = OperationQueue()
@@ -27,7 +27,8 @@ final class SocketConnection: NSObject, URLSessionWebSocketDelegate, @unchecked 
         cfg.waitsForConnectivity = false
         session = URLSession(configuration: cfg, delegate: self, delegateQueue: q)
         var request = URLRequest(url: url)
-        if let accessToken { request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
+        if proxyHeaders["Cookie"] == nil, let accessToken { request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
+        proxyHeaders.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
         task = session.webSocketTask(with: request)
         // Before hello the server closes frames > 2 KB; after it, a queue can be up to 4 MiB.
         task.maximumMessageSize = 8 * 1024 * 1024

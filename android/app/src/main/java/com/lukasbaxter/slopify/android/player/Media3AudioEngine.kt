@@ -201,8 +201,11 @@ class Media3AudioEngine(context: Context, private val scope: CoroutineScope) : A
             val api = PlaybackBridge.api
             val access = api?.accessToken
             val headers = buildMap {
-                if (!access.isNullOrBlank()) put("Authorization", "Bearer $access")
-                if (!api?.token.isNullOrBlank()) put(if (access.isNullOrBlank()) "Authorization" else "X-Slopify-Token", if (access.isNullOrBlank()) "Bearer ${api?.token}" else api?.token.orEmpty())
+                val accessHeaders = api?.proxyHeadersFor(spec.uri.toString()).orEmpty()
+                putAll(accessHeaders)
+                val cookieMode = accessHeaders.containsKey("Cookie")
+                if (!cookieMode && !access.isNullOrBlank()) put("Authorization", "Bearer $access")
+                if (!api?.token.isNullOrBlank()) put(if (access.isNullOrBlank() && !cookieMode) "Authorization" else "X-Slopify-Token", if (access.isNullOrBlank() && !cookieMode) "Bearer ${api?.token}" else api?.token.orEmpty())
             }
             if (headers.isEmpty()) spec else spec.withRequestHeaders(headers)
         }

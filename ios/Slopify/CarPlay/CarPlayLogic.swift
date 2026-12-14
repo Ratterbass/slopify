@@ -152,11 +152,13 @@ enum CarPlayLogic {
             let recent = d.recent.filter { held.contains($0.id) }.prefix(perSection).map(albumRow)
             return recent.isEmpty ? [] : [Section(title: L("Downloaded"), rows: Array(recent))]
         }
-        let counts = HomeLogic.Counts(mixes: mixSeeds.count, years: d.topYears.count,
+        let counts = HomeLogic.Counts(albums: d.newestAlbums?.count ?? 0, mixes: mixSeeds.count, years: d.topYears.count,
                                       recentArtists: d.recentArtists.count, radar: 0, topArtists: d.topArtists.count)
         var out: [Section] = []
         for s in HomeLogic.sections(filter: .all, counts: counts) {
             switch s {
+            case .recentlyAddedAlbums:
+                out.append(Section(title: L("Recently added albums"), rows: (d.newestAlbums ?? []).prefix(perSection).map(albumRow)))
             case .madeForYou:
                 out.append(Section(title: L("Made For You"), rows: mixSeeds.prefix(perSection).enumerated().map { mixRow($0.element, number: $0.offset + 1, summary: d.mixSummaries?[$0.element.id]) }))
             case .topSongs:

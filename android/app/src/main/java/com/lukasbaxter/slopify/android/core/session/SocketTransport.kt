@@ -32,7 +32,7 @@ interface SocketTransport {
  * One OkHttp WebSocket. Frames are parsed on OkHttp's reader thread; the session consumes
  * `events` in order on its own scope.
  */
-class OkHttpSocket(private val client: OkHttpClient, private val url: String, private val accessToken: () -> String? = { null }) : SocketTransport {
+class OkHttpSocket(private val client: OkHttpClient, private val url: String, private val accessToken: () -> String? = { null }, private val proxyHeaders: () -> Map<String, String> = { emptyMap() }) : SocketTransport {
     private val channel = Channel<SocketEvent>(Channel.UNLIMITED)
     private val finished = AtomicBoolean(false)
     private var ws: WebSocket? = null
@@ -40,7 +40,11 @@ class OkHttpSocket(private val client: OkHttpClient, private val url: String, pr
     override val events: Flow<SocketEvent> = channel.receiveAsFlow()
 
     override fun start() {
-        val request = Request.Builder().url(url).apply { accessToken()?.let { header("Authorization", "Bearer $it") } }.build()
+        val request = Request.Builder().url(url).apply {
+            val accessHeaders = proxyHeaders()
+            accessHeaders.forEach { (name, value) -> header(name, value) }
+            if (!accessHeaders.containsKey("Cookie")) accessToken()?.let { header("Authorization", "Bearer $it") }
+        }.build()
         ws = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (!finished.get()) channel.trySend(SocketEvent.Open)

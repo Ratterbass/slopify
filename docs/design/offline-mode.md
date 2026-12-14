@@ -205,13 +205,22 @@ is removed. Persist download jobs independently of the visible screen so they
 survive process restart. Verify final size and ETag/hash before marking complete;
 repair missing or corrupt files by returning them to the queue.
 
+Keep the last server preference snapshot with the locally persisted account.
+Apply it before startup requests so a custom color theme and other UI preferences
+remain in effect when the app starts offline; refresh it from the server when
+reachable and persist local or remote preference changes.
+
 Connectivity is a three-state model: `online`, `offlineAutomatic`,
 `offlineManual`. OS reachability is only a signal; `/api/healthz` determines
 server reachability. Several consecutive failures should enter automatic offline
 mode and several successes leave it, with exponential retry backoff. An
 authenticated status check can indicate login required without blocking local
 playback. Manual offline mode suppresses background network work and returns to
-normal checking only after the user disables it.
+normal checking only after the user disables it. Debounce temporary no-path
+notifications during Wi-Fi/cellular handoffs, probe immediately when a path
+returns, and classify both the Managed OAuth `WWW-Authenticate` response and a
+redirect to Cloudflare's Access login page as a reachable server that needs
+interactive sign-in.
 
 At offline transition, persist a snapshot of the server queue and current
 playback, retain available entries in order (including the play-next partition),

@@ -12,6 +12,9 @@ struct SettingsView: View {
     @State private var languagePick = Localizer.shared.userPick
     @State private var showIcons = false
     @State private var appIcon = AccountAppIcon.current
+    @State private var showCloudflareHeaders = false
+    @State private var cloudflareClientId = ""
+    @State private var cloudflareClientSecret = ""
     private var appVersion: String {
         AccountSettingsLogic.appVersion(
             Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
@@ -66,6 +69,17 @@ struct SettingsView: View {
 
             ArtistTourSettingsSection(api: account.api, userId: account.user?.id)
 
+            AccountSettingsHeading(L("Connection"))
+            AccountSettingsRow(title: L("Cloudflare Access"), subtitle: account.saved?.cloudflareClientId == nil ? L("Service token not configured") : L("Service token configured")) {
+                cloudflareClientId = account.saved?.cloudflareClientId ?? ""
+                cloudflareClientSecret = account.saved?.cloudflareClientSecret ?? ""
+                showCloudflareHeaders = true
+            }
+            AccountSettingsRow(title: L("Sign in with browser"), subtitle: L("Authenticate with Cloudflare Access"), chevron: false) {
+                account.retryCloudflareAccessLogin()
+            }
+            AccountSettingsCaption(L("Cloudflare Access opens in an in-app browser. Service Auth credentials are an optional alternative. PocketID still handles your Slopify login."))
+
             AccountSettingsHeading(L("Language"))
             AccountSettingsRow(title: L("Language"), subtitle: AccountSettingsLogic.languageLabel(pick: languagePick)) {
                 sheet = languageSheet()
@@ -90,6 +104,12 @@ struct SettingsView: View {
             AccountAboutBlock()
         }
         .accountSettingsSheet($sheet)
+        .sheet(isPresented: $showCloudflareHeaders) {
+            CloudflareServiceTokenSettings(clientId: $cloudflareClientId, clientSecret: $cloudflareClientSecret) {
+                account.setCloudflareServiceToken(clientId: cloudflareClientId, clientSecret: cloudflareClientSecret)
+                showCloudflareHeaders = false
+            }
+        }
         .bottomSheet(isPresented: $showIcons, onDismiss: { appIcon = AccountAppIcon.current }) { AccountAppIconPicker() }
         .onAppear { languagePick = Localizer.shared.userPick }
         .onChange(of: account.pref("language")) { _, _ in languagePick = Localizer.shared.userPick }
@@ -176,6 +196,37 @@ struct SettingsView: View {
         Localizer.shared.setUserPick(code)
         languagePick = code
         save(["language": .string(code)])
+    }
+}
+
+private struct CloudflareServiceTokenSettings: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var clientId: String
+    @Binding var clientSecret: String
+    let save: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(L("Client ID"), text: $clientId).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField(L("Client Secret"), text: $clientSecret).textInputAutocapitalization(.never).autocorrectionDisabled()
+                } header: {
+                    Text(L("Cloudflare Service Token"))
+                } footer: {
+                    Text(L("Use a Cloudflare Access Service Auth policy for this app. The token is stored in the device Keychain and sent only to this server address. Clearing both fields removes it."))
+                }
+                Section {
+                    Button(L("Remove service token"), role: .destructive) { clientId = ""; clientSecret = ""; save() }
+                }
+            }
+            .navigationTitle(L("Cloudflare Access"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(L("Save"), action: save) }
+            }
+        }
     }
 }
 

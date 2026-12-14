@@ -129,14 +129,16 @@ class ConnectivityTest {
 
     @Test fun noPathIsOfflineAtOnceAndRetries() = runTest {
         val c = Connectivity(backgroundScope)
+        c.pathLossGrace = 20.milliseconds
         c.retryInterval = 20.milliseconds
         c.successThreshold = 1
         var healthy = false
         var checks = 0
         c.healthCheck = { checks++; healthy }
         c.pathChanged(false)
+        assertFalse("brief path loss is debounced", c.offline.value)
+        advanceTimeBy(20); runCurrent()
         assertTrue(c.offline.value)
-        runCurrent()
         advanceTimeBy(20); runCurrent()
         assertEquals(1, checks)
         advanceTimeBy(35); runCurrent()
@@ -151,10 +153,12 @@ class ConnectivityTest {
 
     @Test fun pathBackIsCheckedFirst() = runTest {
         val c = Connectivity(backgroundScope)
+        c.pathLossGrace = 20.milliseconds
         c.retryInterval = 60.seconds
         c.successThreshold = 1
         c.healthCheck = { false }
         c.pathChanged(false)
+        advanceTimeBy(20); runCurrent()
         c.pathChanged(true)
         runCurrent()
         assertTrue("no answer yet: still offline", c.offline.value)
@@ -164,6 +168,27 @@ class ConnectivityTest {
         assertFalse(c.offline.value)
         c.reset()
         assertFalse(c.offline.value)
+    }
+
+    @Test fun satisfiedPathChangeProbesWhileOnlineForAccessExpiry() = runTest {
+        val c = Connectivity(backgroundScope)
+        var probes = 0
+        c.healthCheck = { probes++; true }
+        c.pathChanged(true)
+        runCurrent()
+        assertEquals("a Wi-Fi/mobile path transition is checked even while online", 1, probes)
+        assertFalse(c.offline.value)
+    }
+
+    @Test fun forcedOfflineDoesNotProbeOnPathChange() = runTest {
+        val c = Connectivity(backgroundScope)
+        var probes = 0
+        c.healthCheck = { probes++; true }
+        c.setManual(true)
+        c.pathChanged(true)
+        runCurrent()
+        assertEquals(0, probes)
+        assertTrue(c.offline.value)
     }
 
     @Test fun serverFailuresAndRecoveryUseHysteresis() = runTest {
@@ -187,11 +212,13 @@ class ConnectivityTest {
 
     @Test fun retriesBackOffToConfiguredMaximum() = runTest {
         val c = Connectivity(backgroundScope)
+        c.pathLossGrace = 1.milliseconds
         c.retryInterval = 20.milliseconds
         c.maxRetryInterval = 40.milliseconds
         var probes = 0
         c.healthCheck = { probes++; false }
         c.pathChanged(false)
+        advanceTimeBy(1); runCurrent()
         runCurrent()
         advanceTimeBy(20); runCurrent()
         assertEquals(1, probes)

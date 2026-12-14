@@ -40,7 +40,7 @@ class AccountTest {
         answers["/api/auth/login"] = 200 to """{"token":"tok","user":$user}"""
         answers["/api/auth/me"] = 200 to user
         answers["/api/server/addresses"] = 200 to """{"key":"abcd","lan":${lan?.let { "\"$it/\"" } ?: "null"},"public":[]}"""
-        answers["/api/prefs"] = 200 to """{"normalize":true}"""
+        answers["/api/prefs"] = 200 to """{"normalize":true,"theme":{"accent":"#c77dff","bg":"#120f18","surface":"#1e1826","fg":"#ffffff"}}"""
     }
 
     private fun account(scope: CoroutineScope, store: MemoryStore, net: FakeNetworkMonitor, check: (String) -> Boolean = { true }, calls: MutableList<String>? = null) =
@@ -78,6 +78,7 @@ class AccountTest {
             assertEquals(AccountState.SignedIn, again.state.value)
             assertEquals(main.base, again.api.baseUrl)
             assertEquals("tok", again.api.token)
+            assertEquals(a.prefs.value["theme"], again.prefs.value["theme"])
         } }
     }
 

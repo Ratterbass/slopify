@@ -11,10 +11,11 @@ internal class SignInAccountBackend(private val account: Account) : SignInBacken
     @Volatile private var accessRequired = false
     override suspend fun probe(url: String, timeout: Double): Boolean {
         account.useCloudflareAccess(url)
-        return ApiClient(url, http = account.api.http, accessToken = account.api.accessToken).also { it.onAccessRequired = { accessRequired = true } }.healthzOK(timeout)
+        return client(url).also { it.onAccessRequired = { accessRequired = true } }.healthzOK(timeout)
     }
 
     override fun cloudflareAccessRequired(base: String): Boolean = accessRequired
+    override fun cloudflareAccessCompleted() { accessRequired = false }
     override suspend fun startCloudflareAccess(base: String): String = account.startCloudflareAccess(base)
     override suspend fun completeCloudflareAccess(callback: String, base: String) = account.completeCloudflareAccess(callback, base)
 
@@ -24,9 +25,9 @@ internal class SignInAccountBackend(private val account: Account) : SignInBacken
         account.signIn(base, main, username, password)
 
     override suspend fun pair(base: String, main: String?, code: String) = account.pair(base, main, code)
-    override suspend fun passwordLoginEnabled(base: String): Boolean = runCatching { ApiClient(base, http = account.api.http, accessToken = account.api.accessToken).passwordLoginEnabled() }.getOrDefault(true)
+    override suspend fun passwordLoginEnabled(base: String): Boolean = runCatching { client(base).passwordLoginEnabled() }.getOrDefault(true)
     override suspend fun oidcConfig(base: String): Pair<Boolean, String?> = runCatching {
-        ApiClient(base, http = account.api.http, accessToken = account.api.accessToken).oidcConfig().let { it.enabled to it.providerName }
+        client(base).oidcConfig().let { it.enabled to it.providerName }
     }.getOrDefault(false to null)
     override suspend fun startOidc(base: String): String = account.startOidc(base)
     override suspend fun completeOidc(ticket: String, base: String, main: String?) = account.completeOidc(ticket, base, main)
@@ -38,4 +39,11 @@ internal class SignInAccountBackend(private val account: Account) : SignInBacken
     override suspend fun changePassword(new: String) = account.changePassword(null, new)
 
     override fun setHome(url: String) = account.setHome(url, off = false)
+
+    private fun client(base: String) = ApiClient(base, http = account.api.http, accessToken = account.api.accessToken).also {
+        it.accessCookieHeader = account.api.accessCookieHeader
+        it.accessCookieOrigin = account.api.accessCookieOrigin
+        it.proxyHeaders = account.api.proxyHeaders
+        it.proxyHeaderOrigin = account.api.proxyHeaderOrigin
+    }
 }

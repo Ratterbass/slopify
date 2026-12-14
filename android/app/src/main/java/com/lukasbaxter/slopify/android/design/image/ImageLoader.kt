@@ -35,7 +35,7 @@ class ImageLoader(
     /** Bytes to a drawable image; the default decodes with BitmapFactory. Tests swap it. */
     private val decode: (ByteArray) -> ImageBitmap? = { decodeBitmap(it) },
 ) {
-    @Volatile var accessAuthorization: (() -> Pair<String, String?>?)? = null
+    @Volatile var accessAuthorization: (() -> Triple<String, String?, Map<String, String>>?)? = null
     val http: OkHttpClient = (base?.newBuilder() ?: OkHttpClient.Builder())
         .apply { if (cacheDir != null && diskBytes > 0) cache(Cache(File(cacheDir, "artwork"), diskBytes)) }
         .callTimeout(30, TimeUnit.SECONDS)
@@ -66,9 +66,10 @@ class ImageLoader(
         val req = try {
             Request.Builder().url(url).header("Accept", "image/webp,image/jpeg").apply {
                 val origin = accessAuthorization?.invoke()
-                val target = runCatching { url.toHttpUrl() }.getOrNull()
-                if (origin != null && target?.host == origin.first && !origin.second.isNullOrBlank()) {
-                    header("Authorization", "Bearer ${origin.second}")
+                val target = runCatching { url.toHttpUrl().newBuilder().encodedPath("/").query(null).fragment(null).build().toString().trimEnd('/') }.getOrNull()
+                if (origin != null && target.equals(origin.first, ignoreCase = true)) {
+                    origin.third.forEach { (name, value) -> header(name, value) }
+                    if (!origin.second.isNullOrBlank()) header("Authorization", "Bearer ${origin.second}")
                 }
             }.build()
         } catch (_: IllegalArgumentException) {

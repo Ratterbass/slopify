@@ -6,6 +6,7 @@ final class CoreStubProtocol: URLProtocol {
     struct Seen { var method: String; var url: URL; var headers: [String: String]; var body: Data? }
     nonisolated(unsafe) static var seen: [Seen] = []
     nonisolated(unsafe) static var answers: [String: (Int, String)] = [:]
+    nonisolated(unsafe) static var responseURLs: [String: URL] = [:]
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -20,7 +21,8 @@ final class CoreStubProtocol: URLProtocol {
         Self.seen.append(Seen(method: request.httpMethod ?? "GET", url: request.url!, headers: request.allHTTPHeaderFields ?? [:], body: body))
         let path = request.url?.path ?? ""
         let (status, json) = Self.answers.first { path.hasSuffix($0.key) }?.value ?? (200, "{}")
-        let r = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        let responseURL = Self.responseURLs.first { path.hasSuffix($0.key) }?.value ?? request.url!
+        let r = HTTPURLResponse(url: responseURL, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(json.utf8))
         client?.urlProtocolDidFinishLoading(self)
@@ -28,7 +30,7 @@ final class CoreStubProtocol: URLProtocol {
     override func stopLoading() {}
 
     @MainActor static func client() -> APIClient {
-        seen = []; answers = [:]
+        seen = []; answers = [:]; responseURLs = [:]
         let cfg = URLSessionConfiguration.ephemeral
         cfg.protocolClasses = [CoreStubProtocol.self]
         return APIClient(baseURL: URL(string: "https://m.example.com")!, token: "T", session: URLSession(configuration: cfg))
@@ -65,6 +67,29 @@ final class CoreEndpointTests: XCTestCase {
         XCTAssertEqual(result.apiVersion, 1)
         XCTAssertEqual(result.version, "0.1.218")
         XCTAssertEqual(result.features, ["browse.home", "future.feature"])
+    }
+
+    func testCloudflareLoginRedirectIsReachableAndRequestsAccessSignIn() async {
+        let api = CoreStubProtocol.client()
+        CoreStubProtocol.answers = ["/api/healthz": (200, "<html>Access login</html>")]
+        CoreStubProtocol.responseURLs = ["/api/healthz": URL(string: "https://m.example.com/cdn-cgi/access/login/test")!]
+        var prompted = false
+        var signedOut = false
+        api.onAccessRequired = { prompted = true }
+        api.onUnauthorized = { signedOut = true }
+        let reachable = await api.healthzOK(timeout: 2)
+        XCTAssertTrue(reachable)
+        XCTAssertTrue(prompted)
+        XCTAssertFalse(signedOut)
+    }
+
+    func testSavedAccountRoundTripsCachedCustomTheme() throws {
+        let colors = ThemeColors(accent: "#c77dff", bg: "#120f18", surface: "#1e1826", fg: "#ffffff")
+        let saved = Account.Saved(main: "https://music.example", home: nil, homeAuto: true, homeOff: false,
+                                  token: "session", user: User(id: "u1", name: "Listener", role: "user", mustChangePassword: nil),
+                                  prefs: ["theme": colors.prefValue], demo: false)
+        let decoded = try JSONDecoder().decode(Account.Saved.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(ThemeColors(pref: decoded.prefs?["theme"]), colors)
     }
 
     func testArtistProfileAndToursDecodeServerResponses() throws {
@@ -268,15 +293,51 @@ final class CoreConnectivityTests: XCTestCase {
 
     func testNoPathIsOfflineAtOnceAndRetries() async {
         let c = Connectivity()
+        c.pathLossGrace = .milliseconds(20)
         c.retryInterval = .milliseconds(20)
         c.successThreshold = 1
         var healthy = false
         c.healthCheck = { _ in healthy }
         c.pathChanged(satisfied: false)
+        XCTAssertFalse(c.offline, "a brief path transition is debounced")
+        await wait { c.offline }
         XCTAssertTrue(c.offline)
         healthy = true
         await wait { !c.offline }
         XCTAssertFalse(c.offline, "the 15 s retry (shortened here) ends it")
+    }
+
+    func testSatisfiedPathChangeProbesWhileOnlineForAccessExpiry() async {
+        let c = Connectivity(manual: false, saveManual: { _ in })
+        var probes = 0
+        c.healthCheck = { _ in probes += 1; return true }
+        c.pathChanged(satisfied: true)
+        await wait { probes == 1 }
+        XCTAssertFalse(c.offline)
+    }
+
+    func testPathReturnRunsFastSecondConfirmationWhenAlreadyOffline() async {
+        let c = Connectivity(manual: false, saveManual: { _ in })
+        c.pathLossGrace = .milliseconds(5)
+        c.retryInterval = .seconds(60)
+        c.successThreshold = 2
+        var probes = 0
+        c.healthCheck = { _ in probes += 1; return true }
+        c.pathChanged(satisfied: false)
+        await wait { c.offline }
+        c.pathChanged(satisfied: true)
+        await wait { !c.offline }
+        XCTAssertGreaterThanOrEqual(probes, 2)
+    }
+
+    func testForcedOfflineDoesNotProbeOnPathChange() async {
+        let c = Connectivity(manual: true, saveManual: { _ in })
+        var probes = 0
+        c.healthCheck = { _ in probes += 1; return true }
+        c.pathChanged(satisfied: true)
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        XCTAssertEqual(probes, 0)
+        XCTAssertTrue(c.offline)
     }
 
     func testServerFailuresAndRecoveryUseHysteresis() async {
@@ -300,11 +361,13 @@ final class CoreConnectivityTests: XCTestCase {
 
     func testRetryDelayDoublesAndStopsAtCap() async {
         let c = Connectivity()
+        c.pathLossGrace = .milliseconds(1)
         c.retryInterval = .milliseconds(20)
         c.maxRetryInterval = .milliseconds(40)
         var probes = 0
         c.healthCheck = { _ in probes += 1; return false }
         c.pathChanged(satisfied: false)
+        try? await Task.sleep(nanoseconds: 2_000_000)
         try? await Task.sleep(nanoseconds: 25_000_000)
         XCTAssertEqual(probes, 1)
         try? await Task.sleep(nanoseconds: 25_000_000)

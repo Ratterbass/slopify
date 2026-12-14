@@ -196,6 +196,7 @@ final class Player {
         let engine = AVAudioOutput()
         engine.accessToken = { [weak account] in account?.api.accessToken }
         engine.slopifyToken = { [weak account] in account?.api.token }
+        engine.proxyHeaders = { [weak account] url in account?.api.proxyHeaders(for: url) ?? [:] }
         engine.refreshAccess = { [weak account] in
             guard let account, await account.api.refreshAccess?() == true else { return nil }
             return account.api.accessToken

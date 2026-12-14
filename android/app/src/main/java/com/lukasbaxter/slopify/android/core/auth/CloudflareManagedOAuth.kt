@@ -56,7 +56,11 @@ internal object CloudflareManagedOAuth {
             .put("grant_types", org.json.JSONArray().put("authorization_code").put("refresh_token"))
             .put("response_types", org.json.JSONArray().put("code"))
             .put("resource", resource)
-        val clientId = fetchJson(http, registration, body.toString().toRequestBody("application/json".toMediaType())).getString("client_id")
+        val clientId = try {
+            fetchJson(http, registration, body.toString().toRequestBody("application/json".toMediaType())).getString("client_id")
+        } catch (e: Exception) {
+            throw IllegalStateException("Cloudflare client registration failed. Enable Managed OAuth and Dynamic Client Registration, and allow the exact redirect URI $CALLBACK in this Access app. ${e.message.orEmpty()}", e)
+        }
         require(clientId.isNotBlank() && clientId.length <= 512)
 
         val pending = Pending(clientId, verifier, state, authorization, token, resource)
@@ -118,8 +122,14 @@ internal object CloudflareManagedOAuth {
         val request = Request.Builder().url(secureEndpoint(url)).apply { if (body != null) post(body) }.header("Accept", "application/json").build()
         http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("Cloudflare Access setup failed (HTTP ${response.code}).")
-            return JSONObject(text)
+            if (!response.isSuccessful) {
+                val detail = if (body != null) " Enable Dynamic Client Registration and allow $CALLBACK in this Access app." else " Confirm Managed OAuth is enabled for this Access app."
+                throw IllegalStateException("Cloudflare Access setup failed (HTTP ${response.code}).$detail")
+            }
+            return try { JSONObject(text) }
+            catch (e: org.json.JSONException) {
+                throw IllegalStateException("Cloudflare returned a non-JSON response (HTTP ${response.code}). Confirm Managed OAuth is enabled and its discovery endpoint is reachable.", e)
+            }
         }
     }
 

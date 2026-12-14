@@ -4,6 +4,7 @@ import com.lukasbaxter.slopify.android.core.api.ApiClient
 import com.lukasbaxter.slopify.android.core.api.changePassword
 import com.lukasbaxter.slopify.android.core.api.demoSignIn
 import com.lukasbaxter.slopify.android.core.api.healthzOK
+import com.lukasbaxter.slopify.android.core.api.healthz
 import com.lukasbaxter.slopify.android.core.api.login
 import com.lukasbaxter.slopify.android.core.api.logout
 import com.lukasbaxter.slopify.android.core.api.exchangeOidc
@@ -70,10 +71,17 @@ class Account(
         val homeOff: Boolean = false,
         val token: String,
         val user: User,
+        /** Local last-known preferences keep theme and offline UI consistent without a server. */
+        val prefs: Prefs = emptyMap(),
         /** `/api/server/addresses` key, for the home proof. */
         val key: String? = null,
         val demo: Boolean = false,
+        val cloudflareClientId: String? = null,
+        val cloudflareClientSecret: String? = null,
     )
+
+    @Serializable
+    private data class ProxyCredential(val clientId: String, val clientSecret: String)
 
     private val stateFlow = MutableStateFlow(AccountState.SignedOut)
     private val userFlow = MutableStateFlow<User?>(null)
@@ -81,6 +89,8 @@ class Account(
     private val activeBaseFlow = MutableStateFlow<String?>(null)
     private val prefsFlow = MutableStateFlow<Prefs>(emptyMap())
     private val cloudflareAccessRequiredFlow = MutableStateFlow(false)
+    private val cloudflareAccessErrorFlow = MutableStateFlow<String?>(null)
+    @Volatile private var cloudflareAccessPromptSuppressed = false
 
     val state: StateFlow<AccountState> = stateFlow.asStateFlow()
     val user: StateFlow<User?> = userFlow.asStateFlow()
@@ -90,11 +100,13 @@ class Account(
     /** Shallow prefs object (API.md §16). Unknown keys are kept. */
     val prefs: StateFlow<Prefs> = prefsFlow.asStateFlow()
     val cloudflareAccessRequired: StateFlow<Boolean> = cloudflareAccessRequiredFlow.asStateFlow()
+    val cloudflareAccessError: StateFlow<String?> = cloudflareAccessErrorFlow.asStateFlow()
 
     val onHome: Boolean get() = savedFlow.value?.home != null && activeBaseFlow.value == savedFlow.value?.home
 
     /** Called after the base URL moves (the session reconnects there). */
     var onBaseChanged: ((String) -> Unit)? = null
+    var onAccessRestored: (() -> Unit)? = null
     /** Called after a prefs patch from this device, to relay it on the socket. */
     var onPrefsPatched: ((Prefs) -> Unit)? = null
 
@@ -102,11 +114,13 @@ class Account(
 
     init {
         api.onUnauthorized = { clear() }
-        api.onAccessRequired = { cloudflareAccessRequiredFlow.value = true }
+        api.onAccessRequired = { requestCloudflareAccessPrompt() }
         api.onPasswordChangeRequired = { stateFlow.value = AccountState.PasswordChange }
         store.loadJson(STORE_KEY, Saved.serializer())?.let { s ->
             savedFlow.value = s; userFlow.value = s.user
+            prefsFlow.value = s.prefs
             api.baseUrl = s.main; api.token = s.token; activeBaseFlow.value = s.main
+            applyProxyHeaders(s)
             stateFlow.value = if (s.user.mustChangePassword == true) AccountState.PasswordChange else AccountState.SignedIn
         }
         store.loadJson(accessStoreKey(api.baseUrl), CloudflareManagedOAuth.Stored.serializer())?.tokens?.let {
@@ -114,24 +128,78 @@ class Account(
         }
         api.refreshAccess = { refreshCloudflareAccess() }
         api.onReachability = { connectivity.note(it) }
+        connectivity.onManualChanged = { enabled ->
+            if (!enabled) scope.launch { chooseAddress() }
+        }
         connectivity.healthCheck = { timeout ->
-            activeBaseFlow.value?.let { ApiClient(it, http = api.http).healthzOK(timeout) } ?: false
+            activeBaseFlow.value?.let { base ->
+                val probe = ApiClient(base, token = api.token, http = api.http, accessToken = api.accessToken)
+                probe.proxyHeaders = api.proxyHeaders
+                probe.proxyHeaderOrigin = api.proxyHeaderOrigin
+                probe.onAccessRequired = { requestCloudflareAccessPrompt() }
+                probe.refreshAccess = {
+                    val refreshed = refreshCloudflareAccess()
+                    if (refreshed) probe.accessToken = api.accessToken
+                    refreshed
+                }
+                probe.healthzOK(timeout)
+            } ?: false
         }
         network?.let { n ->
             scope.launch {
                 n.path.filterNotNull().collect { p ->
+                    if (!connectivity.manual.value) chooseAddress()
                     connectivity.pathChanged(p.satisfied)
-                    chooseAddress()
                 }
             }
         }
     }
 
+    fun setCloudflareServiceToken(clientId: String, clientSecret: String) {
+        val s = savedFlow.value ?: return
+        val id = clientId.trim().ifEmpty { null }
+        val secret = clientSecret.trim().ifEmpty { null }
+        val proxyKey = proxyStoreKey(s.main)
+        if (id.isNullOrBlank() || secret.isNullOrBlank()) store.delete(proxyKey)
+        else store.saveJson(proxyKey, ProxyCredential.serializer(), ProxyCredential(id, secret))
+        val updated = s.copy(cloudflareClientId = id, cloudflareClientSecret = secret)
+        savedFlow.value = updated
+        persist(updated)
+        applyProxyHeaders(updated)
+        cloudflareAccessPromptSuppressed = false
+        cloudflareAccessRequiredFlow.value = false
+    }
+
+    private fun applyProxyHeaders(saved: Saved) {
+        api.proxyHeaderOrigin = runCatching { Address.origin(saved.main) }.getOrNull()
+        val credential = store.loadJson(proxyStoreKey(saved.main), ProxyCredential.serializer())
+            ?: if (!saved.cloudflareClientId.isNullOrBlank() && !saved.cloudflareClientSecret.isNullOrBlank()) ProxyCredential(saved.cloudflareClientId, saved.cloudflareClientSecret) else null
+        if (credential != null && store.load(proxyStoreKey(saved.main)) == null) store.saveJson(proxyStoreKey(saved.main), ProxyCredential.serializer(), credential)
+        api.proxyHeaders = credential?.let { mapOf("CF-Access-Client-Id" to it.clientId, "CF-Access-Client-Secret" to it.clientSecret) } ?: emptyMap()
+    }
+
+    private fun useProxyHeaders(base: String) {
+        val origin = runCatching { Address.origin(base) }.getOrNull()
+        api.proxyHeaderOrigin = origin
+        val credential = store.loadJson(proxyStoreKey(base), ProxyCredential.serializer())
+        api.proxyHeaders = credential?.let { mapOf("CF-Access-Client-Id" to it.clientId, "CF-Access-Client-Secret" to it.clientSecret) } ?: emptyMap()
+    }
+
+    private fun proxyStoreKey(base: String) = "cloudflare.service.${Address.origin(base)}"
+
     // Sign in / out
 
     /** Finds a Slopify server at what the user typed: every scheme guess probed in parallel. */
     suspend fun findServer(typed: String, timeout: Double = MAIN_PROBE_TIMEOUT): String? =
-        findServer(typed, timeout) { url, t -> ApiClient(url, http = api.http).healthzOK(t) }
+        findServer(typed, timeout) { url, t ->
+            val probe = ApiClient(url, http = api.http)
+            val credential = store.loadJson(proxyStoreKey(url), ProxyCredential.serializer())
+            if (credential != null) {
+                probe.proxyHeaderOrigin = Address.origin(url)
+                probe.proxyHeaders = mapOf("CF-Access-Client-Id" to credential.clientId, "CF-Access-Client-Secret" to credential.clientSecret)
+            }
+            probe.healthzOK(t)
+        }
 
     /**
      * Signs in through `base`. `main` is the address to keep as the server address when it
@@ -139,12 +207,14 @@ class Account(
      * kept as the home address.
      */
     suspend fun signIn(base: String, main: String? = null, username: String, password: String) {
+        useProxyHeaders(base)
         api.baseUrl = base; api.token = null
         val r = api.login(username, password, deviceName)
         adopt(r, base, main ?: base)
     }
 
     suspend fun pair(base: String, main: String? = null, code: String) {
+        useProxyHeaders(base)
         api.baseUrl = base; api.token = null
         val r = api.pair(code, deviceName)
         adopt(r, base, main ?: base)
@@ -153,7 +223,10 @@ class Account(
     suspend fun startOidc(base: String): String {
         val verifier = ByteArray(32).also { SecureRandom().nextBytes(it) }.base64Url()
         val challenge = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.UTF_8)).base64Url()
-        val url = ApiClient(base, http = api.http, accessToken = api.accessToken).startNativeOidc("Slopify · $deviceName", challenge)
+        useProxyHeaders(base)
+        val client = ApiClient(base, http = api.http, accessToken = api.accessToken)
+        client.proxyHeaderOrigin = api.proxyHeaderOrigin; client.proxyHeaders = api.proxyHeaders
+        val url = client.startNativeOidc("Slopify · $deviceName", challenge)
         store.save("oidc.pending", "$base\n$verifier")
         return url
     }
@@ -168,7 +241,49 @@ class Account(
         api.accessToken = store.loadJson(accessStoreKey(base), CloudflareManagedOAuth.Stored.serializer())?.tokens?.accessToken
     }
 
-    fun dismissCloudflareAccessPrompt() { cloudflareAccessRequiredFlow.value = false }
+    private fun requestCloudflareAccessPrompt() {
+        if (!cloudflareAccessPromptSuppressed) cloudflareAccessRequiredFlow.value = true
+    }
+    fun dismissCloudflareAccessPrompt() {
+        cloudflareAccessPromptSuppressed = true
+        cloudflareAccessRequiredFlow.value = false
+    }
+    suspend fun acceptCloudflareAccessCookies(cookieHeader: String, base: String): Boolean {
+        val allowed = setOf("CF_Authorization", "CF_Binding", "CF_AppSession", "CF_Session", "CF_Device", "cf_clearance")
+        val filtered = cookieHeader.split(';').map(String::trim).filter { part ->
+            val name = part.substringBefore('=', "")
+            name in allowed && part.contains('=')
+        }.joinToString("; ")
+        if (filtered.isBlank()) throw IllegalStateException("Cloudflare did not provide an Access session cookie for this server.")
+        api.accessCookieOrigin = runCatching { Address.origin(base) }.getOrNull()
+            ?: throw IllegalArgumentException("The configured server address is invalid.")
+        api.accessCookieHeader = filtered
+        val probe = ApiClient(base, http = api.http).apply {
+            accessCookieOrigin = api.accessCookieOrigin
+            accessCookieHeader = filtered
+        }
+        if (runCatching { probe.healthz() }.getOrDefault(false).not()) {
+            api.accessCookieHeader = null; api.accessCookieOrigin = null
+            throw IllegalStateException("Cloudflare sign-in did not unlock the Slopify server. Check that you completed the Access login and try again.")
+        }
+        cloudflareAccessRequiredFlow.value = false
+        cloudflareAccessErrorFlow.value = null
+        cloudflareAccessPromptSuppressed = false
+        onAccessRestored?.invoke()
+        return true
+    }
+    fun dismissCloudflareAccessError() { cloudflareAccessErrorFlow.value = null }
+    fun retryCloudflareAccessLogin() {
+        cloudflareAccessErrorFlow.value = null
+        cloudflareAccessPromptSuppressed = false
+        cloudflareAccessRequiredFlow.value = true
+    }
+    fun reportCloudflareAccessError(error: Throwable) {
+        cloudflareAccessPromptSuppressed = true
+        cloudflareAccessRequiredFlow.value = false
+        cloudflareAccessErrorFlow.value = error.message?.takeIf(String::isNotBlank)
+            ?: "Cloudflare Access sign-in did not complete. Please try again."
+    }
 
     suspend fun completeCloudflareAccess(callback: String, base: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val saved = store.loadJson(accessStoreKey(base), CloudflareManagedOAuth.Stored.serializer())
@@ -177,6 +292,8 @@ class Account(
         store.saveJson(accessStoreKey(base), CloudflareManagedOAuth.Stored.serializer(), CloudflareManagedOAuth.Stored(saved.pending, tokens))
         api.accessToken = tokens.accessToken
         cloudflareAccessRequiredFlow.value = false
+        cloudflareAccessErrorFlow.value = null
+        cloudflareAccessPromptSuppressed = false
     }
 
     private suspend fun refreshCloudflareAccess(): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -199,6 +316,7 @@ class Account(
     suspend fun completeOidc(ticket: String, base: String, main: String? = null) {
         val pending = store.load("oidc.pending")?.split('\n', limit = 2)
         val proof = pending?.takeIf { it.size == 2 && it[0] == base }?.get(1)
+        useProxyHeaders(base)
         api.baseUrl = base; api.token = null
         adopt(api.exchangeOidc(ticket, proof), base, main ?: base)
         if (proof != null) store.delete("oidc.pending")
@@ -208,12 +326,16 @@ class Account(
 
     /** Invite sign-up, then the normal sign-in so the token carries this device's name. */
     suspend fun register(base: String, main: String? = null, invite: String, username: String, password: String) {
-        ApiClient(base, http = api.http, accessToken = api.accessToken).register(invite, username, password)
+        useProxyHeaders(base)
+        val client = ApiClient(base, http = api.http, accessToken = api.accessToken)
+        client.proxyHeaderOrigin = api.proxyHeaderOrigin; client.proxyHeaders = api.proxyHeaders
+        client.register(invite, username, password)
         signIn(base, main, username, password)
     }
 
     /** Demo servers hand out a guest; false on a normal server. */
     suspend fun tryDemo(base: String): Boolean {
+        useProxyHeaders(base)
         api.baseUrl = base
         val r = attempt { api.demoSignIn(deviceName) } ?: return false
         adopt(r, base, base); return true
@@ -221,8 +343,11 @@ class Account(
 
     private fun adopt(r: LoginResponse, base: String, main: String) {
         val viaHome = Address.origin(main) != Address.origin(base) || Address.path(main) != Address.path(base)
-        val s = Saved(main = main, home = if (viaHome) base else null, homeAuto = !viaHome, token = r.token, user = r.user, demo = r.demo ?: false)
+        val credential = store.loadJson(proxyStoreKey(main), ProxyCredential.serializer())
+        val s = Saved(main = main, home = if (viaHome) base else null, homeAuto = !viaHome, token = r.token, user = r.user, demo = r.demo ?: false,
+            cloudflareClientId = credential?.clientId, cloudflareClientSecret = credential?.clientSecret)
         savedFlow.value = s; userFlow.value = r.user; api.token = r.token; activeBaseFlow.value = base
+        applyProxyHeaders(s)
         persist(s)
         stateFlow.value = if (r.user.mustChangePassword == true) AccountState.PasswordChange else AccountState.SignedIn
         scope.launch { refreshAfterSignIn() }
@@ -251,6 +376,7 @@ class Account(
 
     private fun clear() {
         store.delete(STORE_KEY)
+        api.accessCookieHeader = null; api.accessCookieOrigin = null
         savedFlow.value = null; userFlow.value = null; prefsFlow.value = emptyMap(); api.token = null
         stateFlow.value = AccountState.SignedOut
     }
@@ -271,7 +397,7 @@ class Account(
             if (s.homeAuto && !s.homeOff && lan != null && Address.origin(lan) != Address.origin(s.main)) s = s.copy(home = lan)
             savedFlow.value = s; persist(s)
         }
-        attempt { api.prefs() }?.let { prefsFlow.value = it }
+        attempt { api.prefs() }?.let { prefsFlow.value = it; persistPrefs() }
         chooseAddress()
     }
 
@@ -298,6 +424,8 @@ class Account(
         }
         if (target != activeBaseFlow.value) {
             activeBaseFlow.value = target; api.baseUrl = target
+            savedFlow.value?.let(::applyProxyHeaders)
+            useCloudflareAccess(target)
             onBaseChanged?.invoke(target)
         }
     }
@@ -317,13 +445,20 @@ class Account(
      */
     suspend fun patchPrefsThrowing(patch: Prefs) {
         prefsFlow.update { it + patch }
+        persistPrefs()
         onPrefsPatched?.invoke(patch)
         prefsFlow.value = api.patchPrefs(patch)
+        persistPrefs()
     }
 
     /** A patch from another device (socket `prefs`). Keys starting with `_` are signals, not prefs. */
     fun applyRemotePrefs(patch: Prefs) {
         prefsFlow.update { it + patch.filterKeys { k -> !k.startsWith("_") } }
+        persistPrefs()
+    }
+
+    private fun persistPrefs() {
+        savedFlow.value?.let { s -> s.copy(prefs = prefsFlow.value).also { savedFlow.value = it; persist(it) } }
     }
 
     private fun persist(s: Saved) = store.saveJson(STORE_KEY, Saved.serializer(), s)

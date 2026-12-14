@@ -15,8 +15,12 @@ final class Account {
         var homeOff: Bool = false
         var token: String
         var user: User
+        /// Local last-known preferences keep theme and offline UI consistent without a server.
+        var prefs: [String: JSONValue]? = nil
         var key: String?       // /api/server/addresses key, for the home proof
         var demo: Bool = false
+        var cloudflareClientId: String? = nil
+        var cloudflareClientSecret: String? = nil
     }
 
     enum State: Equatable { case signedOut, passwordChange, signedIn }
@@ -30,10 +34,14 @@ final class Account {
     /// Shallow prefs object (API.md §16). Unknown keys are kept.
     private(set) var prefs: [String: JSONValue] = [:]
     private(set) var cloudflareAccessNeedsLogin = false
+    private(set) var cloudflareAccessError: String?
+    private var cloudflareAccessPromptSuppressed = false
 
     let api: APIClient
     /// Called after the base URL moves (the session reconnects there).
     var onBaseChanged: ((URL) -> Void)?
+    /// Called after browser authentication succeeds so app-owned views can retry their loads.
+    var onAccessRestored: (() -> Void)?
     /// Called after a prefs patch from this device, to relay it on the socket.
     var onPrefsPatched: (([String: JSONValue]) -> Void)?
 
@@ -41,16 +49,26 @@ final class Account {
     private var path: NWPath?
     private static let key = "account"
     private struct PendingOIDC: Codable { let base: String; let verifier: String }
+    private struct ProxyCredential: Codable { let clientId: String; let clientSecret: String }
     private static let oidcPendingKey = "oidc.pending"
 
     init() {
         api = APIClient(baseURL: URL(string: "http://localhost")!)
         api.onUnauthorized = { [weak self] in self?.signedOutRemotely() }
-        api.onAccessRequired = { [weak self] in self?.cloudflareAccessNeedsLogin = true }
+        api.onAccessRequired = { [weak self] in
+            guard let self, !self.cloudflareAccessPromptSuppressed else { return }
+            self.cloudflareAccessNeedsLogin = true
+        }
         api.onPasswordChangeRequired = { [weak self] in self?.state = .passwordChange }
+        Connectivity.shared.onManualChanged = { [weak self] enabled in
+            guard !enabled else { return }
+            Task { @MainActor in await self?.chooseAddress() }
+        }
         if let s = Keychain.load(Saved.self, for: Self.key), let main = URL(string: s.main) {
             saved = s; user = s.user
+            prefs = s.prefs ?? [:]
             api.baseURL = main; api.token = s.token; activeBase = main
+            applyProxyHeaders(s)
             state = s.user.mustChangePassword == true ? .passwordChange : .signedIn
         }
         if let base = URL(string: api.baseURL.absoluteString),
@@ -61,17 +79,64 @@ final class Account {
         api.onReachability = { reachable in Connectivity.shared.note(reachable: reachable) }
         Connectivity.shared.healthCheck = { [weak self] timeout in
             guard let self, let base = self.activeBase else { return false }
-            return await APIClient(baseURL: base, session: self.api.session).healthzOK(timeout: timeout)
+            let probe = APIClient(baseURL: base, session: self.api.session)
+            probe.token = self.api.token
+            probe.accessToken = self.api.accessToken
+            probe.onAccessRequired = { [weak self] in
+                guard let self, !self.cloudflareAccessPromptSuppressed else { return }
+                self.cloudflareAccessNeedsLogin = true
+            }
+            probe.refreshAccess = { [weak self, weak probe] in
+                guard let self, await self.refreshCloudflareAccess() else { return false }
+                probe?.accessToken = self.api.accessToken
+                return true
+            }
+            return await probe.healthzOK(timeout: timeout)
         }
         monitor.pathUpdateHandler = { [weak self] p in
             Task { @MainActor in
                 self?.path = p
+                if Connectivity.shared.manual == false { await self?.chooseAddress() }
                 Connectivity.shared.pathChanged(satisfied: p.status == .satisfied)
-                await self?.chooseAddress()
             }
         }
         monitor.start(queue: .global(qos: .utility))
     }
+
+    func setCloudflareServiceToken(clientId: String, clientSecret: String) {
+        guard var s = saved else { return }
+        let id = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        s.cloudflareClientId = id.isEmpty ? nil : id
+        s.cloudflareClientSecret = secret.isEmpty ? nil : secret
+        let credentialKey = Self.proxyKey(URL(string: s.main)!)
+        if id.isEmpty || secret.isEmpty { Keychain.delete(credentialKey) }
+        else { Keychain.save(ProxyCredential(clientId: id, clientSecret: secret), for: credentialKey) }
+        saved = s
+        applyProxyHeaders(s)
+        Keychain.save(s, for: Self.key)
+        cloudflareAccessPromptSuppressed = false
+        cloudflareAccessNeedsLogin = false
+    }
+
+    private func applyProxyHeaders(_ saved: Saved) {
+        api.proxyHeaderOrigin = URL(string: saved.main)
+        let stored = URL(string: saved.main).flatMap { Keychain.load(ProxyCredential.self, for: Self.proxyKey($0)) }
+        let id = stored?.clientId ?? saved.cloudflareClientId
+        let secret = stored?.clientSecret ?? saved.cloudflareClientSecret
+        guard let id, let secret,
+              !id.isEmpty, !secret.isEmpty else { api.proxyHeaders = [:]; return }
+        if stored == nil { Keychain.save(ProxyCredential(clientId: id, clientSecret: secret), for: Self.proxyKey(URL(string: saved.main)!)) }
+        api.proxyHeaders = ["CF-Access-Client-Id": id, "CF-Access-Client-Secret": secret]
+    }
+
+    private func useProxyHeaders(base: URL) {
+        api.proxyHeaderOrigin = base
+        guard let credential = Keychain.load(ProxyCredential.self, for: Self.proxyKey(base)) else { api.proxyHeaders = [:]; return }
+        api.proxyHeaders = ["CF-Access-Client-Id": credential.clientId, "CF-Access-Client-Secret": credential.clientSecret]
+    }
+
+    private static func proxyKey(_ base: URL) -> String { "cloudflare.service.\(Address.origin(base))" }
 
     static var deviceName: String { UIDevice.current.name.isEmpty ? UIDevice.current.model : UIDevice.current.name }
 
@@ -84,7 +149,14 @@ final class Account {
     /// Finds a Slopify server at what the user typed: every scheme guess probed in parallel,
     /// the first in guess order that answers wins.
     func findServer(_ typed: String, timeout: TimeInterval = Account.mainProbeTimeout) async -> URL? {
-        await Self.findServer(typed, timeout: timeout) { await Account.probe($0, timeout: $1) }
+        await Self.findServer(typed, timeout: timeout) { [weak self] url, seconds in
+            let client = APIClient(baseURL: url, session: self?.api.session)
+            if let credential = Keychain.load(ProxyCredential.self, for: Self.proxyKey(url)) {
+                client.proxyHeaderOrigin = url
+                client.proxyHeaders = ["CF-Access-Client-Id": credential.clientId, "CF-Access-Client-Secret": credential.clientSecret]
+            }
+            return await client.healthzOK(timeout: seconds)
+        }
     }
 
     static func findServer(_ typed: String, timeout: TimeInterval,
@@ -108,12 +180,14 @@ final class Account {
     /// differs from `base` (set up at home: only the home address answered); `base` is then
     /// kept as the home address.
     func signIn(base: URL, main: URL? = nil, username: String, password: String) async throws {
+        useProxyHeaders(base: base)
         api.baseURL = base; api.token = nil
         let r = try await api.login(username: username, password: password, device: Self.deviceName)
         adopt(r, base: base, main: main ?? base)
     }
 
     func pair(base: URL, main: URL? = nil, code: String) async throws {
+        useProxyHeaders(base: base)
         api.baseURL = base; api.token = nil
         let r = try await api.pair(code: code, device: Self.deviceName)
         adopt(r, base: base, main: main ?? base)
@@ -126,7 +200,10 @@ final class Account {
         }
         let verifier = Self.base64URL(Data(bytes))
         let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+        useProxyHeaders(base: base)
         let client = APIClient(baseURL: base, session: api.session); client.accessToken = api.accessToken
+        client.proxyHeaderOrigin = api.proxyHeaderOrigin; client.proxyHeaders = api.proxyHeaders
+        client.proxyHeaderOrigin = api.proxyHeaderOrigin; client.proxyHeaders = api.proxyHeaders
         let start = try await client.startNativeOIDC(device: "Slopify · \(Self.deviceName)", challenge: challenge)
         Keychain.save(PendingOIDC(base: base.absoluteString, verifier: verifier), for: Self.oidcPendingKey)
         return start
@@ -150,15 +227,73 @@ final class Account {
         Keychain.save(CloudflareManagedOAuth.Stored(pending: stored.pending, tokens: tokens), for: Self.accessKey(base))
         api.accessToken = tokens.accessToken
         cloudflareAccessNeedsLogin = false
+        cloudflareAccessError = nil
+        cloudflareAccessPromptSuppressed = false
+        onAccessRestored?()
     }
 
-    func dismissCloudflareAccessPrompt() { cloudflareAccessNeedsLogin = false }
+    func dismissCloudflareAccessPrompt() {
+        cloudflareAccessNeedsLogin = false
+        cloudflareAccessPromptSuppressed = true
+    }
+    func dismissCloudflareAccessError() { cloudflareAccessError = nil }
+    func retryCloudflareAccessLogin() {
+        cloudflareAccessError = nil
+        cloudflareAccessPromptSuppressed = false
+        cloudflareAccessNeedsLogin = true
+    }
+    func reportCloudflareAccessError(_ error: Error) {
+        cloudflareAccessNeedsLogin = false
+        cloudflareAccessPromptSuppressed = true
+        cloudflareAccessError = error.localizedDescription
+    }
 
-    func reauthenticateCloudflareAccess() async throws {
-        guard let base = activeBase else { throw NSError(domain: "CloudflareAccess", code: 3) }
-        let start = try await startCloudflareAccess(base: base)
-        let callback = try await NativeOIDC.shared.authenticate(start, callbackHost: "access")
-        try await completeCloudflareAccess(callback: callback, base: base)
+    /// Accept browser-only Access cookies for this app process, verify them, and keep them
+    /// scoped to the exact server origin. The cookie is deliberately never written to Keychain.
+    func acceptCloudflareAccessCookies(_ cookies: [HTTPCookie], base: URL) async throws {
+        let allowed = Set(["CF_Authorization", "CF_Binding", "CF_AppSession", "CF_Session", "CF_Device", "cf_clearance"])
+        let host = base.host?.lowercased() ?? ""
+        let header = cookies.filter { cookie in
+            let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+            return allowed.contains(cookie.name) && (host == domain || host.hasSuffix(".\(domain)"))
+        }
+            .map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+        guard !header.isEmpty else {
+            throw NSError(domain: "CloudflareAccess", code: 4, userInfo: [NSLocalizedDescriptionKey: "Cloudflare did not provide an Access session cookie for this server."])
+        }
+        api.accessCookieOrigin = base
+        api.accessCookieHeader = header
+        let probe = APIClient(baseURL: base, session: api.session)
+        probe.accessCookieOrigin = base; probe.accessCookieHeader = header
+        guard (try? await probe.healthz()) == true else {
+            api.accessCookieOrigin = nil; api.accessCookieHeader = nil
+            throw NSError(domain: "CloudflareAccess", code: 5, userInfo: [NSLocalizedDescriptionKey: "Cloudflare sign-in did not unlock the Slopify server. Check that you completed the Access login and try again."])
+        }
+        cloudflareAccessNeedsLogin = false
+        cloudflareAccessError = nil
+        cloudflareAccessPromptSuppressed = false
+    }
+
+    func reauthenticateCloudflareAccess() async {
+        // Clear the prompt before starting so a failed preflight doesn't immediately reopen it.
+        // The previous UI swallowed thrown errors, making a failed OAuth setup look like a dead
+        // button and repeatedly presenting the same prompt.
+        cloudflareAccessNeedsLogin = false
+        cloudflareAccessError = nil
+        cloudflareAccessPromptSuppressed = true
+        do {
+            guard let base = activeBase else {
+                throw NSError(domain: "CloudflareAccess", code: 3,
+                              userInfo: [NSLocalizedDescriptionKey: "The server address is unavailable. Try reconnecting to Slopify."])
+            }
+            let start = try await startCloudflareAccess(base: base)
+            // Same system authentication web session used by Slopify SSO. It presents the
+            // Cloudflare login page and returns to the app through slopify://access/complete.
+            let callback = try await NativeOIDC.shared.authenticate(start, callbackHost: "access")
+            try await completeCloudflareAccess(callback: callback, base: base)
+        } catch {
+            cloudflareAccessError = error.localizedDescription
+        }
     }
 
     private func refreshCloudflareAccess() async -> Bool {
@@ -184,6 +319,7 @@ final class Account {
         let pending = Keychain.load(PendingOIDC.self, for: Self.oidcPendingKey)
         let verifier = pending?.base == base.absoluteString ? pending?.verifier : nil
         api.baseURL = base; api.token = nil
+        useProxyHeaders(base: base)
         let r = try await api.exchangeOIDCTicket(ticket, verifier: verifier)
         adopt(r, base: base, main: main ?? base)
         if verifier != nil { Keychain.delete(Self.oidcPendingKey) }
@@ -202,6 +338,7 @@ final class Account {
 
     /// Demo servers hand out a guest; nil on a normal server.
     func tryDemo(base: URL) async -> Bool {
+        useProxyHeaders(base: base)
         api.baseURL = base
         guard let r = try? await api.demoSignIn(device: Self.deviceName) else { return false }
         adopt(r, base: base); return true
@@ -210,9 +347,13 @@ final class Account {
     private func adopt(_ r: LoginResponse, base: URL, main: URL? = nil) {
         let main = main ?? base
         let viaHome = Address.origin(main) != Address.origin(base) || main.path != base.path
-        let s = Saved(main: main.absoluteString, home: viaHome ? base.absoluteString : nil, homeAuto: !viaHome,
+        var s = Saved(main: main.absoluteString, home: viaHome ? base.absoluteString : nil, homeAuto: !viaHome,
                       token: r.token, user: r.user, demo: r.demo ?? false)
+        let credential = Keychain.load(ProxyCredential.self, for: Self.proxyKey(main))
+        s.cloudflareClientId = credential?.clientId
+        s.cloudflareClientSecret = credential?.clientSecret
         saved = s; user = r.user; api.token = r.token; activeBase = base
+        applyProxyHeaders(s)
         Keychain.save(s, for: Self.key)
         state = r.user.mustChangePassword == true ? .passwordChange : .signedIn
         Task { await refreshAfterSignIn() }
@@ -240,6 +381,7 @@ final class Account {
 
     private func clear() {
         Keychain.delete(Self.key)
+        api.accessCookieHeader = nil; api.accessCookieOrigin = nil
         saved = nil; user = nil; prefs = [:]; api.token = nil; state = .signedOut
     }
 
@@ -255,7 +397,7 @@ final class Account {
             }
             saved = s; Keychain.save(s, for: Self.key)
         }
-        if let p = try? await api.prefs() { prefs = p }
+        if let p = try? await api.prefs() { prefs = p; persistPrefs() }
         await chooseAddress()
     }
 
@@ -281,6 +423,8 @@ final class Account {
         }
         if target != activeBase {
             activeBase = target; api.baseURL = target
+            applyProxyHeaders(s)
+            useCloudflareAccess(base: target)
             onBaseChanged?(target)
         }
     }
@@ -299,12 +443,22 @@ final class Account {
     /// the web, which toasts 'Could not save settings: {error}').
     func patchPrefsThrowing(_ patch: [String: JSONValue]) async throws {
         for (k, v) in patch { prefs[k] = v }
+        persistPrefs()
         onPrefsPatched?(patch)
         prefs = try await api.patchPrefs(patch)
+        persistPrefs()
     }
 
     /// A patch from another device (socket `prefs`).
     func applyRemotePrefs(_ patch: [String: JSONValue]) {
         for (k, v) in patch where !k.hasPrefix("_") { prefs[k] = v }
+        persistPrefs()
+    }
+
+    private func persistPrefs() {
+        guard var s = saved else { return }
+        s.prefs = prefs
+        saved = s
+        Keychain.save(s, for: Self.key)
     }
 }

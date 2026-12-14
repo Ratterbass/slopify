@@ -9,6 +9,12 @@ final class APIClient {
     var token: String?
     /// Cloudflare Access Managed OAuth credential; independent of the Slopify account token.
     var accessToken: String?
+    /// Ephemeral Cloudflare Access browser session. Never persisted; scoped to its exact origin.
+    var accessCookieHeader: String?
+    var accessCookieOrigin: URL?
+    /// Optional Cloudflare Access service-token headers, scoped to the configured server host.
+    var proxyHeaders: [String: String] = [:]
+    var proxyHeaderOrigin: URL?
     /// Called on any 401 (except login): the app signs out.
     var onUnauthorized: (() -> Void)?
     /// Access challenge is distinct from an invalid Slopify account token.
@@ -90,16 +96,20 @@ final class APIClient {
     }
 
     func applyAuth(to request: inout URLRequest) {
-        if let accessToken { request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
-        if let token { request.setValue(accessToken == nil ? "Bearer \(token)" : token, forHTTPHeaderField: accessToken == nil ? "Authorization" : "X-Slopify-Token") }
+        applyProxyHeaders(to: &request)
+        let cookieMode = request.url.map { proxyHeaders(for: $0)["Cookie"] != nil } ?? false
+        if !cookieMode, let accessToken { request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
+        if let token { request.setValue(accessToken == nil && !cookieMode ? "Bearer \(token)" : token, forHTTPHeaderField: accessToken == nil && !cookieMode ? "Authorization" : "X-Slopify-Token") }
     }
 
     private func perform<T: Decodable>(_ req: URLRequest, allowAccessRefresh: Bool) async throws -> T {
         var req = req
-        if let accessToken { req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
+        applyProxyHeaders(to: &req)
+        let cookieMode = req.url.map { proxyHeaders(for: $0)["Cookie"] != nil } ?? false
+        if !cookieMode, let accessToken { req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
         if let token {
-            req.setValue(token, forHTTPHeaderField: accessToken == nil ? "Authorization" : "X-Slopify-Token")
-            if accessToken == nil { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            req.setValue(token, forHTTPHeaderField: accessToken == nil && !cookieMode ? "Authorization" : "X-Slopify-Token")
+            if accessToken == nil && !cookieMode { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         }
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let data: Data, resp: URLResponse
@@ -111,13 +121,18 @@ final class APIClient {
         }
         onReachability?(true)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let responseURL = (resp as? HTTPURLResponse)?.url
+        let redirectedToAccess = responseURL.map { url in
+            url.path.localizedCaseInsensitiveContains("/cdn-cgi/access/login") ||
+                (url.host?.hasSuffix(".cloudflareaccess.com") == true && url.path.localizedCaseInsensitiveContains("/cdn-cgi/access/"))
+        } ?? false
+        let challenge = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "WWW-Authenticate")?.lowercased().contains("resource_metadata") == true
+        if challenge || redirectedToAccess {
+            if !cookieMode, allowAccessRefresh, let refreshAccess, await refreshAccess() { return try await perform(req, allowAccessRefresh: false) }
+            onAccessRequired?(); throw APIError.accessRequired
+        }
         guard (200..<300).contains(status) else {
             let msg = (try? decoder.decode(ErrorBody.self, from: data))?.error ?? HTTPURLResponse.localizedString(forStatusCode: status)
-            let challenge = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "WWW-Authenticate")?.contains("resource_metadata") == true
-            if status == 401 && challenge {
-                if allowAccessRefresh, let refreshAccess, await refreshAccess() { return try await perform(req, allowAccessRefresh: false) }
-                onAccessRequired?(); throw APIError.accessRequired
-            }
             if status == 401 && !(req.url?.path.hasSuffix("/auth/login") ?? false) { onUnauthorized?(); throw APIError.unauthorized }
             if status == 403 && msg == "password change required" { onPasswordChangeRequired?(); throw APIError.passwordChangeRequired }
             throw APIError.http(status, msg)
@@ -125,6 +140,27 @@ final class APIClient {
         if T.self == Empty.self || data.isEmpty, let e = Empty() as? T { return e }
         do { return try decoder.decode(T.self, from: data) }
         catch { throw APIError.decoding("\(req.url?.path ?? ""): \(error)") }
+    }
+
+    func applyProxyHeaders(to request: inout URLRequest) {
+        for (name, value) in proxyHeaders(for: request.url) {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+    }
+
+    func proxyHeaders(for requestURL: URL?) -> [String: String] {
+        guard let requestURL else { return [:] }
+        if let cookieOrigin = accessCookieOrigin,
+           (requestURL.scheme == cookieOrigin.scheme || (requestURL.scheme == "wss" && cookieOrigin.scheme == "https") || (requestURL.scheme == "ws" && cookieOrigin.scheme == "http")),
+           requestURL.host?.lowercased() == cookieOrigin.host?.lowercased(), requestURL.port == cookieOrigin.port,
+           let cookie = accessCookieHeader, !cookie.isEmpty {
+            // Cloudflare strict Service Auth mode ignores browser cookies. Use one auth mode.
+            return ["Cookie": cookie]
+        }
+        guard let origin = proxyHeaderOrigin,
+              (requestURL.scheme == origin.scheme || (requestURL.scheme == "wss" && origin.scheme == "https") || (requestURL.scheme == "ws" && origin.scheme == "http")), requestURL.host?.lowercased() == origin.host?.lowercased(),
+              requestURL.port == origin.port else { return [:] }
+        return proxyHeaders.filter { !$0.value.isEmpty }
     }
 
     private struct ErrorBody: Decodable { var error: String }

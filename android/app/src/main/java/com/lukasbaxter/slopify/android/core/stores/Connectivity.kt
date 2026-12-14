@@ -29,15 +29,20 @@ class Connectivity(private val scope: CoroutineScope, private val kv: KeyValueSt
     @Volatile var healthCheck: (suspend (Double) -> Boolean)? = null
     /** Called on every change. */
     @Volatile var onChange: ((Boolean) -> Unit)? = null
+    /** Called when the user explicitly changes forced-offline mode. */
+    @Volatile var onManualChanged: ((Boolean) -> Unit)? = null
     var retryInterval: Duration = 15.seconds
     var maxRetryInterval: Duration = 300.seconds
     var failureThreshold: Int = 2
     var successThreshold: Int = 2
     var confirmTimeout: Double = 4.0
+    var pathLossGrace: Duration = 2.seconds
 
     private val lock = Any()
     private var confirming: Job? = null
     private var retrying: Job? = null
+    private var pathLossJob: Job? = null
+    private var pathSatisfied = true
     private var failures = 0
     private var successes = 0
 
@@ -48,15 +53,51 @@ class Connectivity(private val scope: CoroutineScope, private val kv: KeyValueSt
         manualState.value = enabled
         kv?.putString(MANUAL_KEY, if (enabled) "1" else null)
         updateOffline()
+        synchronized(lock) {
+            if (enabled) {
+                confirming?.cancel(); confirming = null
+                retrying?.cancel(); retrying = null
+            } else if (state.value) {
+                startRetryingLocked()
+            }
+        }
+        if (!enabled && !pathSatisfied && !state.value) goOffline()
         if (wasOffline != offline.value) onChange?.invoke(offline.value)
+        onManualChanged?.invoke(enabled)
     }
 
-    /** From the network monitor: no path is offline at once; a path back is checked first. */
+    /** Debounce path handoffs; a returning path is checked immediately. */
     fun pathChanged(satisfied: Boolean) {
         if (!satisfied) {
-            synchronized(lock) { failures = failureThreshold; successes = 0 }
-            goOffline()
-        } else if (state.value) scope.launch { check(8.0) }
+            synchronized(lock) {
+                pathSatisfied = false
+                pathLossJob?.cancel()
+                pathLossJob = scope.launch {
+                    delay(pathLossGrace)
+                    val stillUnavailable = synchronized(lock) { !pathSatisfied }
+                    if (stillUnavailable && !manualState.value) {
+                        synchronized(lock) { failures = failureThreshold; successes = 0 }
+                        goOffline()
+                    }
+                }
+            }
+        } else if (!manualState.value) {
+            synchronized(lock) {
+                pathSatisfied = true
+                pathLossJob?.cancel(); pathLossJob = null
+            }
+            // Wi-Fi-to-cellular is still a satisfied path. Probe on every path change so an
+            // expired Cloudflare Access session can request sign-in immediately.
+            scope.launch {
+                val recovered = check(8.0)
+                if (recovered && offline.value) check(8.0)
+            }
+        } else {
+            synchronized(lock) {
+                pathSatisfied = true
+                pathLossJob?.cancel(); pathLossJob = null
+            }
+        }
     }
 
     /**

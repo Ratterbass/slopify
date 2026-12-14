@@ -4,6 +4,8 @@ import SwiftUI
 /// the sign-up form.
 struct LoginForm: View {
     @Bindable var model: SignInModel
+    let account: Account
+    @State private var showAccessBrowser = false
     @FocusState private var focus: Field?
     @Environment(\.theme) private var theme
 
@@ -45,7 +47,7 @@ struct LoginForm: View {
             if let e = model.loginError { ErrorBanner(message: e) }
             if model.cloudflareAccessRequired {
                 LoginButton(title: L("Continue with Cloudflare Access"), enabled: !model.busy) {
-                    Task { await model.signInWithCloudflareAccess() }
+                    showAccessBrowser = true
                 }
                 Text(L("This server is protected by Cloudflare Access. Authenticate to continue, then sign in to Slopify."))
                     .font(.system(size: 12)).foregroundStyle(theme.fgDim).padding(.top, 2)
@@ -70,6 +72,14 @@ struct LoginForm: View {
                 .disabled(model.busy)
         }
         .onAppear { focus = .username }
+        .sheet(isPresented: $showAccessBrowser) {
+            if let base = model.base {
+                CloudflareAccessLoginSheet(base: base, account: account) {
+                    showAccessBrowser = false
+                    Task { await model.accessLoginCompleted() }
+                }
+            }
+        }
     }
 
     private var buttonTitle: String {

@@ -14,6 +14,7 @@ class StubServer : AutoCloseable {
     /** Path suffix -> (status, body). The first match in insertion order wins. */
     val answers = LinkedHashMap<String, Pair<Int, String>>()
     val accessChallenges = mutableSetOf<String>()
+    val accessRedirects = mutableSetOf<String>()
 
     init {
         server.dispatcher = object : Dispatcher() {
@@ -24,6 +25,9 @@ class StubServer : AutoCloseable {
                 val response = MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
                 if (synchronized(accessChallenges) { accessChallenges.any(path::endsWith) }) {
                     response.setHeader("WWW-Authenticate", "Bearer resource_metadata=\"https://example.test/.well-known/protected\"")
+                }
+                if (synchronized(accessRedirects) { accessRedirects.any(path::endsWith) }) {
+                    response.setResponseCode(302).setHeader("Location", server.url("/cdn-cgi/access/login/test"))
                 }
                 return response
             }

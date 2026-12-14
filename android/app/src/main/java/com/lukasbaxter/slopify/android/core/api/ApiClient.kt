@@ -43,6 +43,11 @@ class ApiClient(
     val http: OkHttpClient = defaultHttp(),
     /** Cloudflare Access Managed OAuth credential; independent of the Slopify account token. */
     @Volatile var accessToken: String? = null,
+    /** In-memory Cloudflare browser session, restricted to [accessCookieOrigin]. */
+    @Volatile var accessCookieHeader: String? = null,
+    @Volatile var accessCookieOrigin: String? = null,
+    @Volatile var proxyHeaders: Map<String, String> = emptyMap(),
+    @Volatile var proxyHeaderOrigin: String? = null,
 ) {
     /** Any 401 (except login): the app signs out. */
     var onUnauthorized: (() -> Unit)? = null
@@ -113,8 +118,12 @@ class ApiClient(
         perform(builder, strategy, timeout, allowAccessRefresh = true)
 
     private suspend fun <T> perform(builder: Request.Builder, strategy: DeserializationStrategy<T>, timeout: Double?, allowAccessRefresh: Boolean): T {
-        accessToken?.let { builder.header("Authorization", "Bearer $it") }
-        token?.let { if (accessToken == null) builder.header("Authorization", "Bearer $it") else builder.header("X-Slopify-Token", it) }
+        val initialUrl = builder.build().url.toString()
+        val accessHeaders = proxyHeadersFor(initialUrl)
+        accessHeaders.forEach { (name, value) -> builder.header(name, value) }
+        val cookieMode = accessHeaders.containsKey("Cookie")
+        if (!cookieMode) accessToken?.let { builder.header("Authorization", "Bearer $it") }
+        token?.let { if (accessToken == null && !cookieMode) builder.header("Authorization", "Bearer $it") else builder.header("X-Slopify-Token", it) }
         builder.header("Accept", "application/json")
         val req = builder.build()
         val client = if (timeout == null) http else {
@@ -123,7 +132,10 @@ class ApiClient(
         }
         val (status, message, data, accessChallenge) = try {
             client.newCall(req).awaitUse { r ->
-                val challenge = r.header("WWW-Authenticate").orEmpty().contains("resource_metadata")
+                val finalUrl = r.request.url
+                val redirectedToAccess = finalUrl.encodedPath.contains("/cdn-cgi/access/login", ignoreCase = true) ||
+                    (finalUrl.host.endsWith(".cloudflareaccess.com") && finalUrl.encodedPath.contains("/cdn-cgi/access/", ignoreCase = true))
+                val challenge = r.header("WWW-Authenticate").orEmpty().lowercase().contains("resource_metadata") || redirectedToAccess
                 listOf(r.code, r.message, r.body?.string() ?: "", challenge)
             }.let { list -> Quad(list[0] as Int, list[1] as String, list[2] as String, list[3] as Boolean) }
         } catch (e: IOException) {
@@ -132,13 +144,13 @@ class ApiClient(
             throw ApiError.Offline(e)
         }
         onReachability?.invoke(true)
+        if (accessChallenge) {
+            if (!cookieMode && allowAccessRefresh && refreshAccess?.invoke() == true) return perform(builder, strategy, timeout, allowAccessRefresh = false)
+            onAccessRequired?.invoke(); throw ApiError.AccessRequired()
+        }
         if (status !in 200..299) {
             val msg = runCatching { (SlopifyJson.parseToJsonElement(data) as? JsonObject)?.get("error").asString() }.getOrNull()
                 ?: message.ifEmpty { "HTTP $status" }
-            if (status == 401 && accessChallenge) {
-                if (allowAccessRefresh && refreshAccess?.invoke() == true) return perform(builder, strategy, timeout, allowAccessRefresh = false)
-                onAccessRequired?.invoke(); throw ApiError.AccessRequired()
-            }
             if (status == 401 && !req.url.encodedPath.endsWith("/auth/login")) {
                 onUnauthorized?.invoke(); throw ApiError.Unauthorized()
             }
@@ -152,6 +164,22 @@ class ApiClient(
         } catch (e: Exception) {
             throw ApiError.Decoding("${req.url.encodedPath}: ${e.message}", e)
         }
+    }
+
+    fun proxyHeadersFor(url: String): Map<String, String> {
+        val requestOrigin = runCatching {
+            val normalized = when {
+                url.startsWith("wss:", ignoreCase = true) -> "https" + url.substring(3)
+                url.startsWith("ws:", ignoreCase = true) -> "http" + url.substring(2)
+                else -> url
+            }
+            normalized.toHttpUrl().newBuilder().encodedPath("/").query(null).fragment(null).build().toString().trimEnd('/')
+        }.getOrNull()
+        if (!requestOrigin.isNullOrBlank() && requestOrigin.equals(accessCookieOrigin?.trimEnd('/'), ignoreCase = true) && !accessCookieHeader.isNullOrBlank()) {
+            // Strict Service Auth mode ignores cookies, so never send both auth methods.
+            return mapOf("Cookie" to accessCookieHeader.orEmpty())
+        }
+        return if (!requestOrigin.isNullOrBlank() && requestOrigin.equals(proxyHeaderOrigin?.trimEnd('/'), ignoreCase = true)) proxyHeaders else emptyMap()
     }
 
     // Media URLs (token in the query: GET only)

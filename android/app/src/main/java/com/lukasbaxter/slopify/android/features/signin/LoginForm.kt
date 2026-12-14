@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -36,6 +37,8 @@ internal fun LoginForm(model: SignInModel) {
     val scope = LocalAppModel.current.scope // outlives this form (the stage change removes it)
     val focus = LocalFocusManager.current
     val context = LocalContext.current
+    val showAccessLogin = remember { mutableStateOf(false) }
+    val account = LocalAppModel.current.account
     val userFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { userFocus.requestFocus() } }
@@ -69,12 +72,7 @@ internal fun LoginForm(model: SignInModel) {
         s.loginError?.let { ErrorBanner(it) }
         if (s.cloudflareAccessRequired) {
             LoginButton(L("Continue with Cloudflare Access"), enabled = !s.busy) {
-                scope.launch {
-                    model.startCloudflareAccess()?.let { url ->
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            .onFailure { model.oidcBrowserLaunchFailed() }
-                    }
-                }
+                showAccessLogin.value = true
             }
             Text(L("This server is protected by Cloudflare Access. Authenticate to continue, then sign in to Slopify."), style = TextStyles.marginal, color = theme.fgDim)
         }
@@ -106,4 +104,14 @@ internal fun LoginForm(model: SignInModel) {
         // screen from Settings. This is the way back before signing in.
         SignInTextLink(L("Server address"), enabled = !s.busy, modifier = Modifier.fillMaxWidth().wrapContentWidth()) { model.editServer() }
     }
+    val accessBase = s.base
+    if (showAccessLogin.value && accessBase != null) CloudflareAccessLoginDialog(
+        base = accessBase,
+        account = account,
+        onCancel = { showAccessLogin.value = false },
+        onAuthenticated = {
+            showAccessLogin.value = false
+            scope.launch { model.accessLoginCompleted() }
+        },
+    )
 }

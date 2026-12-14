@@ -63,7 +63,7 @@ class AppModel(
     val account = Account(secureStore, connectivity, network, scope, deviceName)
     val session = SessionClient(
         scope, kv, deviceName, form,
-        makeSocket ?: { url -> OkHttpSocket(account.api.http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build(), url) { account.api.accessToken } },
+        makeSocket ?: { url -> OkHttpSocket(account.api.http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build(), url, { account.api.accessToken }, { account.api.proxyHeadersFor(url) }) },
     )
     val likes = Likes()
     val nav = Navigator()
@@ -87,13 +87,14 @@ class AppModel(
 
     init {
         com.lukasbaxter.slopify.android.design.image.ImageLoader.shared.accessAuthorization = {
-            runCatching { account.api.baseUrl.toHttpUrl().host to account.api.accessToken }.getOrNull()
+            runCatching { Triple(account.api.baseUrl.toHttpUrl().newBuilder().encodedPath("/").query(null).fragment(null).build().toString().trimEnd('/'), account.api.accessToken, account.api.proxyHeadersFor(account.api.baseUrl)) }.getOrNull()
         }
         connectivity.onChange = { offline ->
             player.offlineChanged(offline)
             if (!offline) syncOnline()
         }
         account.onBaseChanged = { base -> session.move(base) }
+        account.onAccessRestored = { scope.launch { start() } }
         account.onPrefsPatched = { patch -> session.sendPrefs(patch) }
         session.onLike = { id, liked -> likes.remote(id, liked) }
         session.onPrefs = { patch ->

@@ -29,7 +29,7 @@ private struct SignInFlowContent: View {
                 switch model.stage {
                 case .server: ServerAddressForm(model: model)
                 case .starting: StartingView()
-                case .login: LoginForm(model: model)
+                case .login: LoginForm(model: model, account: account)
                 }
             }
         }

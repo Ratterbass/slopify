@@ -8,6 +8,7 @@ import AVFoundation
 final class AVAudioOutput: NSObject, AudioEngine {
     var accessToken: (() -> String?)?
     var slopifyToken: (() -> String?)?
+    var proxyHeaders: ((URL) -> [String: String])?
     var refreshAccess: (() async -> String?)?
     private var resourceLoaders: [ObjectIdentifier: CloudflareAssetLoader] = [:]
     weak var events: AudioEngineEvents?
@@ -190,11 +191,11 @@ final class AVAudioOutput: NSObject, AudioEngine {
 
     private func makeItem(_ item: AudioItem) -> AVPlayerItem {
         let asset: AVURLAsset
-        if accessToken?() != nil, var parts = URLComponents(url: item.url, resolvingAgainstBaseURL: false) {
+        if accessToken?() != nil || !(proxyHeaders?(item.url).isEmpty ?? true), var parts = URLComponents(url: item.url, resolvingAgainstBaseURL: false) {
             parts.scheme = "slopify-access"
             if let protectedURL = parts.url {
                 let protectedAsset = AVURLAsset(url: protectedURL)
-                let loader = CloudflareAssetLoader(accessToken: { [weak self] in self?.accessToken?() }, slopifyToken: { [weak self] in self?.slopifyToken?() }, refresh: { [weak self] in await self?.refreshAccess?() ?? nil })
+                let loader = CloudflareAssetLoader(accessToken: { [weak self] in self?.accessToken?() }, slopifyToken: { [weak self] in self?.slopifyToken?() }, proxyHeaders: { [weak self] url in self?.proxyHeaders?(url) ?? [:] }, refresh: { [weak self] in await self?.refreshAccess?() ?? nil })
                 protectedAsset.resourceLoader.setDelegate(loader, queue: DispatchQueue(label: "slopify.access.asset"))
                 asset = protectedAsset
                 resourceLoaders[ObjectIdentifier(asset)] = loader

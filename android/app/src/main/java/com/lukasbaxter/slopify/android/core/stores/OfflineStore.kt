@@ -180,8 +180,11 @@ class OfflineStore(
                 val result = withContext(Dispatchers.IO) {
                     val offset = temp.length()
                     val builder = okhttp3.Request.Builder().url(url).header("Accept", "*/*")
-                    api.accessToken?.let { builder.header("Authorization", "Bearer $it") }
-                    api.token?.let { builder.header(if (api.accessToken == null) "Authorization" else "X-Slopify-Token", if (api.accessToken == null) "Bearer $it" else it) }
+                    val accessHeaders = api.proxyHeadersFor(url.toString())
+                    accessHeaders.forEach { (name, value) -> builder.header(name, value) }
+                    val cookieMode = accessHeaders.containsKey("Cookie")
+                    if (!cookieMode) api.accessToken?.let { builder.header("Authorization", "Bearer $it") }
+                    api.token?.let { builder.header(if (api.accessToken == null && !cookieMode) "Authorization" else "X-Slopify-Token", if (api.accessToken == null && !cookieMode) "Bearer $it" else it) }
                     if (offset > 0) {
                         builder.header("Range", "bytes=$offset-")
                         temp.resolveSibling(temp.name + ".etag").takeIf { it.isFile }?.readText()?.takeIf { it.isNotBlank() }?.let { builder.header("If-Range", it) }
