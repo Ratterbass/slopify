@@ -4,6 +4,8 @@ package com.lukasbaxter.slopify.android.core.api
 sealed class ApiError(message: String, cause: Throwable? = null) : Exception(message, cause) {
     /** 401: signed out. */
     class Unauthorized : ApiError("unauthorized")
+    /** Access rejected a request before it reached Slopify; do not clear the Slopify session. */
+    class AccessRequired : ApiError("Cloudflare Access sign-in required")
     /** 403 "password change required". */
     class PasswordChangeRequired : ApiError(PASSWORD_CHANGE)
     /** Any other non-2xx; `error` is the server's `error` text. */

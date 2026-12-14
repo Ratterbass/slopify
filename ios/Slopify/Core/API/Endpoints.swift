@@ -80,7 +80,9 @@ extension APIClient {
     /// healthz with its own timeout; any failure is false.
     func healthzOK(timeout: TimeInterval) async -> Bool {
         struct R: Decodable { var ok: Bool }
-        return (try? await get("api/healthz", as: R.self, timeout: timeout))?.ok == true
+        do { return try await get("api/healthz", as: R.self, timeout: timeout).ok }
+        catch APIError.accessRequired { return true }
+        catch { return false }
     }
     func serverInfo() async throws -> ServerInfo { try await get("api/server") }
     func serverCapabilities() async throws -> ServerCapabilities { try await get("api/capabilities") }

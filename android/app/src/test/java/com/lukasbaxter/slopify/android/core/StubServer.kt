@@ -13,6 +13,7 @@ class StubServer : AutoCloseable {
     val seen = CopyOnWriteArrayList<RecordedRequest>()
     /** Path suffix -> (status, body). The first match in insertion order wins. */
     val answers = LinkedHashMap<String, Pair<Int, String>>()
+    val accessChallenges = mutableSetOf<String>()
 
     init {
         server.dispatcher = object : Dispatcher() {
@@ -20,7 +21,11 @@ class StubServer : AutoCloseable {
                 seen += request
                 val path = request.requestUrl?.encodedPath ?: ""
                 val (status, body) = synchronized(answers) { answers.entries.firstOrNull { path.endsWith(it.key) }?.value } ?: (200 to "{}")
-                return MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
+                val response = MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
+                if (synchronized(accessChallenges) { accessChallenges.any(path::endsWith) }) {
+                    response.setHeader("WWW-Authenticate", "Bearer resource_metadata=\"https://example.test/.well-known/protected\"")
+                }
+                return response
             }
         }
         server.start()

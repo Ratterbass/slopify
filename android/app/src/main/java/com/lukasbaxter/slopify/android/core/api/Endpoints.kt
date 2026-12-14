@@ -131,7 +131,9 @@ suspend fun ApiClient.healthz(): Boolean = get<HealthR>("api/healthz", timeout =
 
 /** healthz with its own timeout (seconds); any failure is false. */
 suspend fun ApiClient.healthzOK(timeout: Double): Boolean =
-    attempt { get<HealthR>("api/healthz", timeout = timeout).ok } ?: false
+    try { get<HealthR>("api/healthz", timeout = timeout).ok }
+    catch (e: ApiError.AccessRequired) { true }
+    catch (_: Exception) { false }
 
 suspend fun ApiClient.serverInfo(): ServerInfo = get("api/server")
 suspend fun ApiClient.serverCapabilities(): ServerCapabilities = get("api/capabilities")

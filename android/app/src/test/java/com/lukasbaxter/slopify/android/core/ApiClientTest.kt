@@ -13,6 +13,7 @@ import com.lukasbaxter.slopify.android.core.api.genre
 import com.lukasbaxter.slopify.android.core.api.genreMix
 import com.lukasbaxter.slopify.android.core.api.genreTracks
 import com.lukasbaxter.slopify.android.core.api.historyStats
+import com.lukasbaxter.slopify.android.core.api.healthzOK
 import com.lukasbaxter.slopify.android.core.api.login
 import com.lukasbaxter.slopify.android.core.api.lyricJobs
 import com.lukasbaxter.slopify.android.core.api.lyrics
@@ -78,6 +79,18 @@ class ApiClientUrlTest {
 }
 
 class ApiClientCallTest {
+    @Test fun accessChallengeMeansReachableAndDoesNotSignOutSlopify() = runTest {
+        StubServer().use { s ->
+            s.answers["/api/healthz"] = 401 to "{}"
+            s.accessChallenges += "/api/healthz"
+            val api = s.client()
+            var signedOut = false
+            api.onUnauthorized = { signedOut = true }
+            assertTrue(api.healthzOK(2.0))
+            assertEquals(false, signedOut)
+        }
+    }
+
     @Test fun accessAndSlopifyCredentialsUseSeparateHeaders() = runTest {
         StubServer().use { s ->
             val api = s.client().apply { accessToken = "cf-oauth" }

@@ -46,6 +46,8 @@ class ApiClient(
 ) {
     /** Any 401 (except login): the app signs out. */
     var onUnauthorized: (() -> Unit)? = null
+    /** Access challenge is distinct from an invalid Slopify account token. */
+    var onAccessRequired: (() -> Unit)? = null
     /** 403 "password change required". */
     var onPasswordChangeRequired: (() -> Unit)? = null
     /** true after any server answer, false when the server could not be reached (Connectivity). */
@@ -114,8 +116,11 @@ class ApiClient(
             val ms = (timeout * 1000).toLong()
             http.newBuilder().callTimeout(ms, TimeUnit.MILLISECONDS).readTimeout(ms, TimeUnit.MILLISECONDS).build()
         }
-        val (status, message, data) = try {
-            client.newCall(req).awaitUse { r -> Triple(r.code, r.message, r.body?.string() ?: "") }
+        val (status, message, data, accessChallenge) = try {
+            client.newCall(req).awaitUse { r ->
+                val challenge = r.header("WWW-Authenticate").orEmpty().contains("resource_metadata")
+                listOf(r.code, r.message, r.body?.string() ?: "", challenge)
+            }.let { list -> Quad(list[0] as Int, list[1] as String, list[2] as String, list[3] as Boolean) }
         } catch (e: IOException) {
             // Like the web, a timeout alone says nothing about the link (a slow server).
             if (!isTimeout(e) && isUnreachable(e)) onReachability?.invoke(false)
@@ -125,6 +130,9 @@ class ApiClient(
         if (status !in 200..299) {
             val msg = runCatching { (SlopifyJson.parseToJsonElement(data) as? JsonObject)?.get("error").asString() }.getOrNull()
                 ?: message.ifEmpty { "HTTP $status" }
+            if (status == 401 && accessChallenge) {
+                onAccessRequired?.invoke(); throw ApiError.AccessRequired()
+            }
             if (status == 401 && !req.url.encodedPath.endsWith("/auth/login")) {
                 onUnauthorized?.invoke(); throw ApiError.Unauthorized()
             }
@@ -175,6 +183,7 @@ class ApiClient(
     val webSocketUrl: String get() = SocketIdentity.webSocketUrl(baseUrl)
 
     companion object {
+        private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
         private val JSON = "application/json".toMediaType()
 
         fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()

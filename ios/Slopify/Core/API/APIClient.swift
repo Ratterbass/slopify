@@ -11,6 +11,8 @@ final class APIClient {
     var accessToken: String?
     /// Called on any 401 (except login): the app signs out.
     var onUnauthorized: (() -> Void)?
+    /// Access challenge is distinct from an invalid Slopify account token.
+    var onAccessRequired: (() -> Void)?
     /// Called on 403 "password change required".
     var onPasswordChangeRequired: (() -> Void)?
     /// true after any server answer, false when the server could not be reached (Connectivity).
@@ -100,6 +102,8 @@ final class APIClient {
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let msg = (try? decoder.decode(ErrorBody.self, from: data))?.error ?? HTTPURLResponse.localizedString(forStatusCode: status)
+            let challenge = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "WWW-Authenticate")?.contains("resource_metadata") == true
+            if status == 401 && challenge { onAccessRequired?(); throw APIError.accessRequired }
             if status == 401 && !(req.url?.path.hasSuffix("/auth/login") ?? false) { onUnauthorized?(); throw APIError.unauthorized }
             if status == 403 && msg == "password change required" { onPasswordChangeRequired?(); throw APIError.passwordChangeRequired }
             throw APIError.http(status, msg)
