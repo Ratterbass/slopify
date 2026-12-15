@@ -9,9 +9,6 @@ final class APIClient {
     var token: String?
     /// Cloudflare Access Managed OAuth credential; independent of the Slopify account token.
     var accessToken: String?
-    /// Ephemeral Cloudflare Access browser session. Never persisted; scoped to its exact origin.
-    var accessCookieHeader: String?
-    var accessCookieOrigin: URL?
     /// Optional Cloudflare Access service-token headers, scoped to the configured server host.
     var proxyHeaders: [String: String] = [:]
     var proxyHeaderOrigin: URL?
@@ -150,13 +147,6 @@ final class APIClient {
 
     func proxyHeaders(for requestURL: URL?) -> [String: String] {
         guard let requestURL else { return [:] }
-        if let cookieOrigin = accessCookieOrigin,
-           (requestURL.scheme == cookieOrigin.scheme || (requestURL.scheme == "wss" && cookieOrigin.scheme == "https") || (requestURL.scheme == "ws" && cookieOrigin.scheme == "http")),
-           requestURL.host?.lowercased() == cookieOrigin.host?.lowercased(), requestURL.port == cookieOrigin.port,
-           let cookie = accessCookieHeader, !cookie.isEmpty {
-            // Cloudflare strict Service Auth mode ignores browser cookies. Use one auth mode.
-            return ["Cookie": cookie]
-        }
         guard let origin = proxyHeaderOrigin,
               (requestURL.scheme == origin.scheme || (requestURL.scheme == "wss" && origin.scheme == "https") || (requestURL.scheme == "ws" && origin.scheme == "http")), requestURL.host?.lowercased() == origin.host?.lowercased(),
               requestURL.port == origin.port else { return [:] }

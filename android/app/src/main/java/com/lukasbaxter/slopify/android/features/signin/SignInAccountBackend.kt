@@ -26,7 +26,8 @@ internal class SignInAccountBackend(private val account: Account) : SignInBacken
     override suspend fun pair(base: String, main: String?, code: String) = account.pair(base, main, code)
     override suspend fun passwordLoginEnabled(base: String): Boolean = runCatching { client(base).passwordLoginEnabled() }.getOrDefault(true)
     override suspend fun oidcConfig(base: String): Pair<Boolean, String?> = runCatching {
-        client(base).oidcConfig().let { it.enabled to it.providerName }
+        client(base).also { it.onAccessRequired = { accessRequired = true } }
+            .oidcConfig().let { it.enabled to it.providerName }
     }.getOrDefault(false to null)
     override suspend fun startOidc(base: String): String = account.startOidc(base)
     override suspend fun completeOidc(ticket: String, base: String, main: String?) = account.completeOidc(ticket, base, main)

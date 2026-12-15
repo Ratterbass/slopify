@@ -11,6 +11,17 @@ final class SignInRulesTests: XCTestCase {
         XCTAssertNil(CloudflareManagedOAuth.callbackCode(URL(string: "slopify://access/complete?state=\(state)&error=denied")!, expectedState: state))
     }
 
+    func testCloudflarePKCERetriesChallengesWithNonAlphanumericPrefix() {
+        var candidates = ["first", "second", "third"].makeIterator()
+        var challenges = ["_bad", "-bad", "Avalid"].makeIterator()
+        let pkce = CloudflareManagedOAuth.makePKCE(
+            verifierCandidates: { candidates.next()! },
+            challengeFor: { _ in challenges.next()! }
+        )
+        XCTAssertEqual(pkce.verifier, "third")
+        XCTAssertEqual(pkce.challenge, "Avalid")
+    }
+
     func testNativeOIDCCallbackValidatesSchemeErrorAndSingleBoundedTicket() {
         XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?ticket=a%2Bb")!), .ticket("a+b"))
         XCTAssertEqual(NativeOIDCCallback.parse(URL(string: "slopify://oidc/complete?error=sso")!), .providerError)
@@ -73,6 +84,8 @@ private final class SignInFakeBackend: SignInBackend {
     var signInError: Error?
     var oidcEnabled = false
     var oidcError: Error?
+    var oidcConfigCalls = 0
+    var accessRequired = false
     var probes: [(String, TimeInterval)] = []
     var signIns: [(URL, String, String)] = []
     var registers: [(URL, String, String)] = []
@@ -83,8 +96,9 @@ private final class SignInFakeBackend: SignInBackend {
     func probe(_ url: URL, timeout: TimeInterval) async -> Bool {
         probes.append((url.absoluteString, timeout)); return answering.contains(url.absoluteString)
     }
+    func cloudflareAccessRequired(base: URL) -> Bool { accessRequired }
     func tryDemo(base: URL) async -> Bool { demo }
-    func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?) { (oidcEnabled, "Test SSO") }
+    func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?) { oidcConfigCalls += 1; return (oidcEnabled, "Test SSO") }
     func oidcSignIn(base: URL, main: URL?) async throws {
         if let oidcError { throw oidcError }
         oidcSignInCalls.append((base, main))
@@ -196,15 +210,27 @@ final class SignInModelTests: XCTestCase {
 
     func testRememberedServerSkipsServerScreen() async {
         defaults.set("https://music.example.com", forKey: SignInModel.rememberKey)
-        let m = make(SignInFakeBackend())
+        let b = SignInFakeBackend()
+        let m = make(b)
         XCTAssertEqual(m.main, "https://music.example.com")
         await m.start()
         XCTAssertEqual(m.stage, .login)
         XCTAssertTrue(m.canCancelServer)
+        XCTAssertEqual(b.probes.count, 1)
         m.editServer()
         XCTAssertEqual(m.stage, .server)
         m.cancelServerEdit()
         XCTAssertEqual(m.stage, .login)
+    }
+
+    func testRememberedServerDetectsCloudflareBeforeLoadingLoginOptions() async {
+        defaults.set("https://music.example.com", forKey: SignInModel.rememberKey)
+        let b = SignInFakeBackend(); b.accessRequired = true
+        let m = make(b)
+        await m.start()
+        XCTAssertEqual(m.stage, .login)
+        XCTAssertTrue(m.cloudflareAccessRequired)
+        XCTAssertEqual(b.oidcConfigCalls, 0)
     }
 
     func testLoginNeedsAUsernameAndShowsServerError() async {

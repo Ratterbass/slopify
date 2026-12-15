@@ -38,8 +38,9 @@ struct CloudflareManagedOAuth {
               let auth = secure(authText), let token = secure(tokenText), let registration = secure(registrationText) else {
             throw error("Cloudflare Access did not provide valid OAuth endpoints.")
         }
-        let verifier = random(bytes: 32)
-        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
+        let pkce = makePKCE()
+        let verifier = pkce.verifier
+        let challenge = pkce.challenge
         let state = random(bytes: 24)
         let payload: [String: Any] = ["client_name": "Slopify iOS", "redirect_uris": [callback.absoluteString],
                                       "token_endpoint_auth_method": "none", "grant_types": ["authorization_code", "refresh_token"],
@@ -61,7 +62,7 @@ struct CloudflareManagedOAuth {
         let pending = Pending(clientId: clientId, verifier: verifier, state: state, authorizationEndpoint: auth, tokenEndpoint: token, resource: origin.absoluteString)
         var c = URLComponents(url: auth, resolvingAgainstBaseURL: false)!
         c.queryItems = (c.queryItems ?? []) + [URLQueryItem(name: "client_id", value: clientId), URLQueryItem(name: "redirect_uri", value: callback.absoluteString),
-            URLQueryItem(name: "response_type", value: "code"), URLQueryItem(name: "scope", value: "openid email profile"), URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "response_type", value: "code"), URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "code_challenge", value: challenge), URLQueryItem(name: "code_challenge_method", value: "S256"), URLQueryItem(name: "resource", value: origin.absoluteString)]
         guard let url = c.url else { throw error("Could not build the Cloudflare Access sign-in URL.") }
         return (url, pending)
@@ -82,6 +83,19 @@ struct CloudflareManagedOAuth {
               let code = items.filter({ $0.name == "code" }).compactMap(\.value).only,
               !code.isEmpty, code.count <= 2048 else { return nil }
         return code
+    }
+
+    /// Cloudflare's authorization endpoint requires an S256 challenge whose first
+    /// character is alphanumeric. Retry rather than sending a URL it may parse badly.
+    static func makePKCE(verifierCandidates: () -> String = { random(bytes: 32) },
+                         challengeFor: (String) -> String = { Data(SHA256.hash(data: Data($0.utf8))).base64URL }) -> (verifier: String, challenge: String) {
+        while true {
+            let verifier = verifierCandidates()
+            let challenge = challengeFor(verifier)
+            guard let first = challenge.utf8.first,
+                  (first >= 48 && first <= 57) || (first >= 65 && first <= 90) || (first >= 97 && first <= 122) else { continue }
+            return (verifier, challenge)
+        }
     }
 
     static func refresh(_ pending: Pending, refreshToken: String, session: URLSession) async throws -> Tokens {

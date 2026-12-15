@@ -68,7 +68,6 @@ internal object CloudflareManagedOAuth {
             .appendQueryParameter("client_id", clientId)
             .appendQueryParameter("redirect_uri", CALLBACK)
             .appendQueryParameter("response_type", "code")
-            .appendQueryParameter("scope", "openid email profile")
             .appendQueryParameter("state", state)
             .appendQueryParameter("code_challenge", challenge)
             .appendQueryParameter("code_challenge_method", "S256")

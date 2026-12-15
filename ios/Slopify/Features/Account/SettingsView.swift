@@ -76,9 +76,9 @@ struct SettingsView: View {
                 showCloudflareHeaders = true
             }
             AccountSettingsRow(title: L("Sign in with browser"), subtitle: L("Authenticate with Cloudflare Access"), chevron: false) {
-                account.retryCloudflareAccessLogin()
+                Task { await account.reauthenticateCloudflareAccess() }
             }
-            AccountSettingsCaption(L("Cloudflare Access opens in an in-app browser. Service Auth credentials are an optional alternative. PocketID still handles your Slopify login."))
+            AccountSettingsCaption(L("Cloudflare Access opens in the system authentication browser, which supports passkeys. Service Auth credentials are an optional alternative. PocketID still handles your Slopify login."))
 
             AccountSettingsHeading(L("Language"))
             AccountSettingsRow(title: L("Language"), subtitle: AccountSettingsLogic.languageLabel(pick: languagePick)) {

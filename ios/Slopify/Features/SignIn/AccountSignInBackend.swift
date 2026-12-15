@@ -15,13 +15,16 @@ final class AccountSignInBackend: SignInBackend {
         return await client.healthzOK(timeout: timeout)
     }
     func cloudflareAccessRequired(base: URL) -> Bool { accessRequired }
-    func cloudflareAccessCompleted() { accessRequired = false }
     func cloudflareAccessSignIn(base: URL) async throws {
         let start = try await account.startCloudflareAccess(base: base)
         let callback = try await NativeOIDC.shared.authenticate(start, callbackHost: "access")
         try await account.completeCloudflareAccess(callback: callback, base: base)
+        accessRequired = false
     }
-    func completeCloudflareAccess(callback: URL, base: URL) async throws { try await account.completeCloudflareAccess(callback: callback, base: base) }
+    func completeCloudflareAccess(callback: URL, base: URL) async throws {
+        try await account.completeCloudflareAccess(callback: callback, base: base)
+        accessRequired = false
+    }
 
     func tryDemo(base: URL) async -> Bool { await account.tryDemo(base: base) }
 
@@ -41,8 +44,13 @@ final class AccountSignInBackend: SignInBackend {
     }
     func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?) {
         let client = client(base: base)
-        guard let config = try? await client.oidcConfig() else { return (false, nil) }
-        return (config.enabled, config.providerName)
+        client.onAccessRequired = { [weak self] in self?.accessRequired = true }
+        do {
+            let config = try await client.oidcConfig()
+            return (config.enabled, config.providerName)
+        } catch {
+            return (false, nil)
+        }
     }
     func oidcSignIn(base: URL, main: URL?) async throws {
         let start = try await account.startOIDC(base: base)
@@ -80,8 +88,6 @@ final class AccountSignInBackend: SignInBackend {
 private extension APIClient {
     func withAccess(from source: APIClient) -> APIClient {
         accessToken = source.accessToken
-        accessCookieHeader = source.accessCookieHeader
-        accessCookieOrigin = source.accessCookieOrigin
         proxyHeaders = source.proxyHeaders
         proxyHeaderOrigin = source.proxyHeaderOrigin
         return self

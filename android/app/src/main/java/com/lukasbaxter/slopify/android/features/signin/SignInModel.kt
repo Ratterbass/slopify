@@ -110,12 +110,13 @@ internal class SignInModel(private val backend: SignInBackend, private val store
     fun setNewPassword(v: String) = set { copy(newPassword = v) }
     fun setAgain(v: String) = set { copy(again = v) }
 
-    /** First appearance: a remembered server goes straight to the demo check and the form. */
+    /** Probe remembered servers first so an Access challenge is shown before loading login options. */
     suspend fun start() {
         if (started) return
         started = true
         val s = flow.value
         if (s.base == null || s.invite != null || s.stage != SignInStage.Starting) return
+        backend.probe(s.base, Account.MAIN_PROBE_TIMEOUT)
         enter()
     }
 
@@ -174,13 +175,12 @@ internal class SignInModel(private val backend: SignInBackend, private val store
             set { copy(stage = SignInStage.Login, cloudflareAccessRequired = true) }
             return
         }
-        val passwordEnabled = backend.passwordLoginEnabled(base)
         val (oidcEnabled, oidcProviderName) = backend.oidcConfig(base)
         if (s.invite == null) {
             set { copy(stage = SignInStage.Starting) }
             if (backend.tryDemo(base)) return
         }
-        set { copy(stage = SignInStage.Login, passwordLoginEnabled = passwordEnabled, oidcEnabled = oidcEnabled, oidcProviderName = oidcProviderName, cloudflareAccessRequired = backend.cloudflareAccessRequired(base)) }
+        set { copy(stage = SignInStage.Login, oidcEnabled = oidcEnabled, oidcProviderName = oidcProviderName, cloudflareAccessRequired = backend.cloudflareAccessRequired(base)) }
     }
 
     suspend fun startCloudflareAccess(): String? {
@@ -212,14 +212,14 @@ internal class SignInModel(private val backend: SignInBackend, private val store
     // Invite
 
     /** True when `url` was an invite link (the caller then consumes it). */
-    fun acceptInvite(url: String): Boolean {
+    suspend fun acceptInvite(url: String): Boolean {
         val link = SignInRules.invite(url) ?: return false
         store.putString(REMEMBER_KEY, link.base)
         set {
             copy(invite = link.code, base = link.base, main = link.base, awayMain = null, loginError = null, stage = SignInStage.Login)
         }
-        // The API check is performed when the normal server-entry flow starts; invite links can
-        // open directly, so the form submit still remains protected by the server's hard gate.
+        backend.probe(link.base, Account.MAIN_PROBE_TIMEOUT)
+        enter()
         return true
     }
 
@@ -266,7 +266,7 @@ internal class SignInModel(private val backend: SignInBackend, private val store
 
     suspend fun startOidc(): String? {
         val s = flow.value; val base = s.base ?: return null
-        if (!s.oidcEnabled || s.busy || s.invite != null) return null
+        if (!s.oidcEnabled || s.busy) return null
         set { copy(busy = true, loginError = null) }
         return try { backend.startOidc(base) }
         catch (e: CancellationException) { throw e }

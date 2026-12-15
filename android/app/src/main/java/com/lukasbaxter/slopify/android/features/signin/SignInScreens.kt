@@ -97,10 +97,12 @@ private fun SignInInviteLinks(model: SignInModel) {
     DisposableEffect(activity, model) {
         val listener = Consumer<Intent> { intent ->
             intent.dataString?.let { url ->
-                if (model.acceptInvite(url)) activity.intent = Intent(intent).setData(null)
-                else if (url.startsWith("slopify://oidc/complete")) {
-                    activity.intent = Intent(intent).setData(null)
-                    scope.launch { model.completeOidc(url) }
+                scope.launch {
+                    if (model.acceptInvite(url)) activity.intent = Intent(intent).setData(null)
+                    else if (url.startsWith("slopify://oidc/complete")) {
+                        activity.intent = Intent(intent).setData(null)
+                        model.completeOidc(url)
+                    }
                 }
             }
         }

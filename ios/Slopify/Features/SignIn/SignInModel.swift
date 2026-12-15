@@ -42,7 +42,6 @@ protocol SignInBackend: AnyObject {
     /// A home address typed before sign-in, applied once signed in.
     func setHome(_ url: URL)
     func cloudflareAccessRequired(base: URL) -> Bool
-    func cloudflareAccessCompleted()
     func cloudflareAccessSignIn(base: URL) async throws
     func completeCloudflareAccess(callback: URL, base: URL) async throws
 }
@@ -54,7 +53,6 @@ extension SignInBackend {
     func oidcConfig(base: URL) async -> (enabled: Bool, providerName: String?) { (false, nil) }
     func oidcSignIn(base: URL, main: URL?) async throws { throw NSError(domain: "SlopifyOIDC", code: 1) }
     func cloudflareAccessRequired(base: URL) -> Bool { false }
-    func cloudflareAccessCompleted() {}
     func cloudflareAccessSignIn(base: URL) async throws { throw NSError(domain: "CloudflareAccess", code: 1) }
     func completeCloudflareAccess(callback: URL, base: URL) async throws { throw NSError(domain: "CloudflareAccess", code: 1) }
     func signIn(base: URL, main: URL, username: String, password: String) async throws {
@@ -128,9 +126,13 @@ final class SignInModel {
     var canPair: Bool { !busy && !pairCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var canSavePassword: Bool { !saving && !newPassword.isEmpty }
 
-    /// First appearance: a remembered server goes straight to the demo check and the form.
+    /// First appearance: check a remembered server for Access before loading its login options.
     func start() async {
         guard stage == .server, base != nil, !probing else { return }
+        // A remembered address bypasses `connect()`, so detect an Access challenge before
+        // loading login options. Otherwise the config request can be redirected to the
+        // browser login page and the native UI incorrectly hides the OIDC button.
+        if let base { _ = await backend.probe(base, timeout: Self.mainTimeout) }
         await enter()
     }
 
@@ -191,8 +193,12 @@ final class SignInModel {
         guard let base else { return }
         cloudflareAccessRequired = backend.cloudflareAccessRequired(base: base)
         if cloudflareAccessRequired { stage = .login; return }
-        passwordLoginEnabled = await backend.passwordLoginEnabled(base: base)
         let oidc = await backend.oidcConfig(base: base)
+        if backend.cloudflareAccessRequired(base: base) {
+            cloudflareAccessRequired = true
+            stage = .login
+            return
+        }
         oidcEnabled = oidc.enabled
         oidcProviderName = oidc.providerName
         if invite == nil {
@@ -208,13 +214,6 @@ final class SignInModel {
         defer { busy = false }
         do { try await backend.cloudflareAccessSignIn(base: base); cloudflareAccessRequired = false; await enter() }
         catch { loginError = error.localizedDescription }
-    }
-
-    func accessLoginCompleted() async {
-        guard base != nil else { return }
-        backend.cloudflareAccessCompleted()
-        cloudflareAccessRequired = false
-        await enter()
     }
 
     func completeCloudflareAccess(_ callback: URL) async {
@@ -233,8 +232,7 @@ final class SignInModel {
         base = link.base; main = link.base.absoluteString; awayMain = nil
         defaults.set(link.base.absoluteString, forKey: Self.rememberKey)
         loginError = nil
-        passwordLoginEnabled = await backend.passwordLoginEnabled(base: link.base)
-        stage = .login
+        await enter()
     }
 
     // MARK: sign in

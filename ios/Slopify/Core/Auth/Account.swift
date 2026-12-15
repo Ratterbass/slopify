@@ -232,48 +232,7 @@ final class Account {
         onAccessRestored?()
     }
 
-    func dismissCloudflareAccessPrompt() {
-        cloudflareAccessNeedsLogin = false
-        cloudflareAccessPromptSuppressed = true
-    }
     func dismissCloudflareAccessError() { cloudflareAccessError = nil }
-    func retryCloudflareAccessLogin() {
-        cloudflareAccessError = nil
-        cloudflareAccessPromptSuppressed = false
-        cloudflareAccessNeedsLogin = true
-    }
-    func reportCloudflareAccessError(_ error: Error) {
-        cloudflareAccessNeedsLogin = false
-        cloudflareAccessPromptSuppressed = true
-        cloudflareAccessError = error.localizedDescription
-    }
-
-    /// Accept browser-only Access cookies for this app process, verify them, and keep them
-    /// scoped to the exact server origin. The cookie is deliberately never written to Keychain.
-    func acceptCloudflareAccessCookies(_ cookies: [HTTPCookie], base: URL) async throws {
-        let allowed = Set(["CF_Authorization", "CF_Binding", "CF_AppSession", "CF_Session", "CF_Device", "cf_clearance"])
-        let host = base.host?.lowercased() ?? ""
-        let header = cookies.filter { cookie in
-            let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
-            return allowed.contains(cookie.name) && (host == domain || host.hasSuffix(".\(domain)"))
-        }
-            .map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
-        guard !header.isEmpty else {
-            throw NSError(domain: "CloudflareAccess", code: 4, userInfo: [NSLocalizedDescriptionKey: "Cloudflare did not provide an Access session cookie for this server."])
-        }
-        api.accessCookieOrigin = base
-        api.accessCookieHeader = header
-        let probe = APIClient(baseURL: base, session: api.session)
-        probe.accessCookieOrigin = base; probe.accessCookieHeader = header
-        guard (try? await probe.healthz()) == true else {
-            api.accessCookieOrigin = nil; api.accessCookieHeader = nil
-            throw NSError(domain: "CloudflareAccess", code: 5, userInfo: [NSLocalizedDescriptionKey: "Cloudflare sign-in did not unlock the Slopify server. Check that you completed the Access login and try again."])
-        }
-        cloudflareAccessNeedsLogin = false
-        cloudflareAccessError = nil
-        cloudflareAccessPromptSuppressed = false
-    }
-
     func reauthenticateCloudflareAccess() async {
         // Clear the prompt before starting so a failed preflight doesn't immediately reopen it.
         // The previous UI swallowed thrown errors, making a failed OAuth setup look like a dead
@@ -381,7 +340,6 @@ final class Account {
 
     private func clear() {
         Keychain.delete(Self.key)
-        api.accessCookieHeader = nil; api.accessCookieOrigin = nil
         saved = nil; user = nil; prefs = [:]; api.token = nil; state = .signedOut
     }
 
